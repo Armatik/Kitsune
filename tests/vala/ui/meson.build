@@ -43,4 +43,14 @@ test('vala_catalog_view', vala_catalog_view_tests,
   is_parallel: false,
 )
 
+vala_window_tests = executable('vala-window-tests',
+  'test_window.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_window', vala_window_tests,
+  timeout: 120,
+  is_parallel: false,
+)
+
 subdir('widgets')

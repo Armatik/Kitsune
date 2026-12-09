@@ -56,15 +56,21 @@ public class Kitsune.ValaApplication : Adw.Application {
             Gdk.Display.get_default (), provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         );
+
+        var about = new GLib.SimpleAction ("about", null);
+        about.activate.connect (() => {});
+        add_action (about);
     }
 
     protected override void activate () {
-        var window = new Adw.Window () {
-            application = this,
-            title = "Kitsune Vala Preview",
-            default_width = 960,
-            default_height = 640,
-            content = new Gtk.Label ("Vala foundation")
+        string base_url = GLib.Environment.get_variable ("KITSUNE_API_BASE_URL") ?? Kitsune.ApiClient.BASE_URL;
+        var transport = new Kitsune.ApiTransport (base_url, "1.0.0");
+        var client = new Kitsune.ApiClient (transport);
+        var cache_root = GLib.File.new_build_filename (
+            GLib.Environment.get_user_cache_dir (), "kitsune-devel", "posters"
+        );
+        var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root)) {
+            application = this
         };
         window.present ();
     }

@@ -44,6 +44,7 @@ kitsune_vala_resources = gnome.compile_resources(
 
 kitsune_vala_lib = static_library('kitsune-vala-lib',
   'application.vala',
+  'window.vala',
   kitsune_vala_resources,
   kitsune_core_sources,
   kitsune_api_sources,

@@ -1,32 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Test-local template types. Blueprint compiles each view into a
-// `<template class="Kitsune…">` element, and Gtk.Builder only instantiates a
-// template when a GType with that exact name is registered. These minimal
-// subclasses register the names so the embedded resources can be exercised
-// natively; the no-op callbacks satisfy the signal handlers the templates
-// declare (an unbound handler is a critical at instantiation time).
-// ContentGrid is the real widget from kitsune_vala_lib; its stub was dropped
-// when the widget landed. The remaining stubs go away as their tasks land.
-
-[GtkTemplate (ui = "/net/armatik/Kitsune/window.ui")]
-private class Kitsune.Window : Adw.ApplicationWindow {
-    [GtkCallback] private void on_filter_clicked () {}
-    [GtkCallback] private void on_refresh_clicked () {}
-    [GtkCallback] private void on_mode_toggled () {}
-    [GtkCallback] private void on_add_tag_clicked () {}
-    [GtkCallback] private void on_delete_tag_clicked () {}
-    [GtkCallback] private void on_search_clicked () {}
-    [GtkCallback] private void on_sidebar_row_selected (Gtk.ListBoxRow? row) {}
-    [GtkCallback] private void on_back_clicked () {}
-    [GtkCallback] private void on_session_banner_login () {}
-    [GtkCallback] private void on_retry () {}
-    [GtkCallback] private void on_narrow_apply () {}
-    [GtkCallback] private void on_narrow_unapply () {}
-}
-
-// ReleaseView is the real widget from kitsune_vala_lib; its stub was dropped
-// when the view landed.
+// All template types are real widgets from kitsune_vala_lib.
 
 private int critical_count = 0;
 
@@ -39,9 +13,18 @@ private void count_critical (string? domain, GLib.LogLevelFlags level, string me
 
 private void test_window_template () {
     critical_count = 0;
-    var window = new Kitsune.Window ();
+    var cache_root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-resources-XXXXXX"));
+    var transport = new Kitsune.ApiTransport ("http://127.0.0.1:1");
+    var client = new Kitsune.ApiClient (transport);
+    var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root));
     assert (window != null);
     assert (critical_count == 0);
+    window.destroy ();
+    try {
+        cache_root.delete (null);
+    } catch (GLib.Error error) {
+        GLib.error ("Could not remove Window test cache: %s", error.message);
+    }
 }
 
 private void test_release_view_template () {
