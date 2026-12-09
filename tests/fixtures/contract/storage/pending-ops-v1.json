@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "ops": [
+    {
+      "id": "op-save-timecode-1",
+      "op": "save_timecode",
+      "release_id": 42,
+      "user_id": 7,
+      "payload": {
+        "episode_id": "episode-42-1",
+        "time": 120.5,
+        "is_watched": false
+      },
+      "created_at": 1700000000.5,
+      "attempt_count": 2,
+      "next_retry_at": 1700000030.5,
+      "last_error": "temporary network error"
+    },
+    {
+      "id": "op-future-1",
+      "op": "future_operation",
+      "release_id": 43,
+      "user_id": 7,
+      "payload": {
+        "future_field": "preserve me"
+      },
+      "created_at": 1700000001.5,
+      "attempt_count": 0,
+      "next_retry_at": 0.0,
+      "last_error": null
+    }
+  ]
+}

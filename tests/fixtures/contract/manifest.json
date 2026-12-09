@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "normalization": "semantic-json-except-fifo-and-unknown-version-bytes",
+  "cases": [
+    {"id": "storage.watch_positions.v1", "path": "storage/watch-positions-v1.json"},
+    {"id": "storage.watch_positions.v2", "path": "storage/watch-positions-v2.json"},
+    {"id": "storage.pending_ops.v1", "path": "storage/pending-ops-v1.json"},
+    {"id": "models.release.defensive", "path": "models/release-defensive.json"}
+  ]
+}
