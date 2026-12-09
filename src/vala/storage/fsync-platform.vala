@@ -33,9 +33,16 @@ namespace Kitsune.StoragePlatform {
 
     [CCode (cname = "O_DIRECTORY", cheader_filename = "fcntl.h")]
     private extern const int DIRECTORY_ONLY;
+
+    [CCode (cname = "EINTR", cheader_filename = "errno.h")]
+    private extern const int INTERRUPTED;
 }
 
 namespace Kitsune {
+    public errordomain AtomicFileError {
+        INTERRUPTED
+    }
+
     public interface AtomicFileOperations : Object {
         public abstract int create_temp (string directory, string basename,
                                          out string temp_path) throws GLib.Error;
@@ -49,6 +56,9 @@ namespace Kitsune {
 
     public class PosixAtomicFileOperations : Object, AtomicFileOperations {
         private static GLib.Error error_for_errno (string operation, int error_number) {
+            if (error_number == StoragePlatform.INTERRUPTED) {
+                return new AtomicFileError.INTERRUPTED ("%s: interrupted", operation);
+            }
             return new GLib.IOError.FAILED ("%s: %s", operation, StoragePlatform.strerror (error_number));
         }
 

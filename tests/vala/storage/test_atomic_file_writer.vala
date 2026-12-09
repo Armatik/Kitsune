@@ -4,11 +4,20 @@ private class RecordingOperations : GLib.Object, Kitsune.AtomicFileOperations {
     private Kitsune.AtomicFileOperations real = new Kitsune.PosixAtomicFileOperations ();
 
     public string fail_at = "";
+    public string interrupt_at = "";
     public size_t max_write = size_t.MAX;
     public string events = "";
     public string written = "";
     public string? temp_path = null;
     public int close_count = 0;
+    public string directory_events = "";
+
+    private void maybe_interrupt (string operation) throws GLib.Error {
+        if (interrupt_at == operation) {
+            interrupt_at = "";
+            throw new Kitsune.AtomicFileError.INTERRUPTED ("injected EINTR");
+        }
+    }
 
     public int create_temp (string directory, string basename, out string temp_path) throws GLib.Error {
         events += "mkstemp;";
@@ -19,6 +28,7 @@ private class RecordingOperations : GLib.Object, Kitsune.AtomicFileOperations {
 
     public ssize_t write (int fd, uint8[] data) throws GLib.Error {
         events += "write;";
+        maybe_interrupt ("write");
         if (fail_at == "write") {
             throw new GLib.IOError.FAILED ("injected write failure");
         }
@@ -33,6 +43,7 @@ private class RecordingOperations : GLib.Object, Kitsune.AtomicFileOperations {
 
     public void fsync_file (int fd) throws GLib.Error {
         events += "file-fsync;";
+        maybe_interrupt ("file-fsync");
         if (fail_at == "file-fsync") {
             throw new GLib.IOError.FAILED ("injected file fsync failure");
         }
@@ -42,14 +53,18 @@ private class RecordingOperations : GLib.Object, Kitsune.AtomicFileOperations {
     public void close (int fd) throws GLib.Error {
         events += "close;";
         close_count++;
-        if (fail_at == "close" && close_count == 1) {
-            throw new GLib.IOError.FAILED ("injected close failure");
-        }
         real.close (fd);
+        if (fail_at == "close" && close_count == 1) {
+            throw new GLib.IOError.FAILED ("injected close failure after fd release");
+        }
+        if (fail_at == "close-eintr" && close_count == 1) {
+            throw new Kitsune.AtomicFileError.INTERRUPTED ("injected close EINTR after fd release");
+        }
     }
 
     public void rename (string source, string destination) throws GLib.Error {
         events += "rename;";
+        maybe_interrupt ("rename");
         if (fail_at == "rename") {
             throw new GLib.IOError.FAILED ("injected rename failure");
         }
@@ -58,6 +73,8 @@ private class RecordingOperations : GLib.Object, Kitsune.AtomicFileOperations {
 
     public void fsync_directory (string directory) throws GLib.Error {
         events += "directory-fsync;";
+        directory_events += "%s;".printf (directory);
+        maybe_interrupt ("directory-fsync");
         if (fail_at == "directory-fsync") {
             throw new GLib.IOError.FAILED ("injected directory fsync failure");
         }
@@ -125,12 +142,18 @@ private void test_atomic_writer_overwrites_utf8_and_creates_parents () {
 private void test_atomic_writer_creates_missing_parents () {
     var directory = make_test_dir ();
     var target = GLib.File.new_for_path (directory).get_child ("one").get_child ("two").get_child ("data.bin");
+    var operations = new RecordingOperations ();
 
     try {
-        new Kitsune.AtomicFileWriter ().write_bytes (target, bytes_for ("payload"));
+        new Kitsune.AtomicFileWriter (operations).write_bytes (target, bytes_for ("payload"));
         assert (read_file (target) == "payload");
     } catch (GLib.Error error) {
         assert_not_reached ();
+    }
+
+    var expected_directories = "%s/one/two;%s/one;%s;".printf (directory, directory, directory);
+    if (operations.directory_events != expected_directories) {
+        GLib.Test.fail_printf ("expected %s, got %s", expected_directories, operations.directory_events);
     }
 
     GLib.FileUtils.remove (target.get_path ());
@@ -161,7 +184,7 @@ private void test_atomic_writer_retries_partial_writes_in_durable_order () {
     GLib.DirUtils.remove (directory);
 }
 
-private void assert_failure_preserves_old_file_and_cleans_temp (string failure) {
+private RecordingOperations assert_failure_preserves_old_file_and_cleans_temp (string failure) {
     var directory = make_test_dir ();
     var target = GLib.File.new_for_path (directory).get_child ("queue.json");
     var operations = new RecordingOperations ();
@@ -190,6 +213,7 @@ private void assert_failure_preserves_old_file_and_cleans_temp (string failure) 
 
     GLib.FileUtils.remove (target.get_path ());
     GLib.DirUtils.remove (directory);
+    return operations;
 }
 
 private void test_atomic_writer_write_failure_preserves_old_file () {
@@ -201,7 +225,13 @@ private void test_atomic_writer_fsync_failure_preserves_old_file () {
 }
 
 private void test_atomic_writer_close_failure_preserves_old_file () {
-    assert_failure_preserves_old_file_and_cleans_temp ("close");
+    var operations = assert_failure_preserves_old_file_and_cleans_temp ("close");
+    assert (operations.close_count == 1);
+}
+
+private void test_atomic_writer_close_eintr_does_not_reclose_fd () {
+    var operations = assert_failure_preserves_old_file_and_cleans_temp ("close-eintr");
+    assert (operations.close_count == 1);
 }
 
 private void test_atomic_writer_rename_failure_preserves_old_file () {
@@ -227,10 +257,48 @@ private void test_atomic_writer_directory_fsync_failure_cleans_temp () {
     } catch (GLib.Error error) {
         assert_not_reached ();
     }
-    assert (operations.events == "mkstemp;write;file-fsync;close;rename;directory-fsync;unlink;");
+    assert (operations.events == "mkstemp;write;file-fsync;close;rename;directory-fsync;");
 
     GLib.FileUtils.remove (target.get_path ());
     GLib.DirUtils.remove (directory);
+}
+
+private void assert_interrupted_operation_is_retried (string operation, string expected_events) {
+    var directory = make_test_dir ();
+    var target = GLib.File.new_for_path (directory).get_child ("store.json");
+    var operations = new RecordingOperations ();
+    operations.interrupt_at = operation;
+
+    try {
+        new Kitsune.AtomicFileWriter (operations).write_bytes (target, bytes_for ("payload"));
+        assert (read_file (target) == "payload");
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    assert (operations.events == expected_events);
+
+    GLib.FileUtils.remove (target.get_path ());
+    GLib.DirUtils.remove (directory);
+}
+
+private void test_atomic_writer_retries_write_after_eintr () {
+    assert_interrupted_operation_is_retried (
+        "write", "mkstemp;write;write;file-fsync;close;rename;directory-fsync;");
+}
+
+private void test_atomic_writer_retries_file_fsync_after_eintr () {
+    assert_interrupted_operation_is_retried (
+        "file-fsync", "mkstemp;write;file-fsync;file-fsync;close;rename;directory-fsync;");
+}
+
+private void test_atomic_writer_retries_rename_after_eintr () {
+    assert_interrupted_operation_is_retried (
+        "rename", "mkstemp;write;file-fsync;close;rename;rename;directory-fsync;");
+}
+
+private void test_atomic_writer_retries_directory_fsync_after_eintr () {
+    assert_interrupted_operation_is_retried (
+        "directory-fsync", "mkstemp;write;file-fsync;close;rename;directory-fsync;directory-fsync;");
 }
 
 public int main (string[] args) {
@@ -241,7 +309,12 @@ public int main (string[] args) {
     Test.add_func ("/atomic-file-writer/write-failure", test_atomic_writer_write_failure_preserves_old_file);
     Test.add_func ("/atomic-file-writer/fsync-failure", test_atomic_writer_fsync_failure_preserves_old_file);
     Test.add_func ("/atomic-file-writer/close-failure", test_atomic_writer_close_failure_preserves_old_file);
+    Test.add_func ("/atomic-file-writer/close-eintr", test_atomic_writer_close_eintr_does_not_reclose_fd);
     Test.add_func ("/atomic-file-writer/rename-failure", test_atomic_writer_rename_failure_preserves_old_file);
     Test.add_func ("/atomic-file-writer/directory-fsync-failure", test_atomic_writer_directory_fsync_failure_cleans_temp);
+    Test.add_func ("/atomic-file-writer/write-eintr", test_atomic_writer_retries_write_after_eintr);
+    Test.add_func ("/atomic-file-writer/file-fsync-eintr", test_atomic_writer_retries_file_fsync_after_eintr);
+    Test.add_func ("/atomic-file-writer/rename-eintr", test_atomic_writer_retries_rename_after_eintr);
+    Test.add_func ("/atomic-file-writer/directory-fsync-eintr", test_atomic_writer_retries_directory_fsync_after_eintr);
     return Test.run ();
 }
