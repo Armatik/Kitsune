@@ -78,6 +78,21 @@ For proper video playback you also need:
 - gst-plugin-gtk4
 - libwebp-pixbuf-loader
 
+### Optional Vala preview
+
+A separate native Vala preview is available for migration development. It currently provides only the application shell and a minimal window; the Python application remains the default and the planned Vala subsystems are not yet implemented. The preview uses application ID `net.armatik.Kitsune.Devel`, so it is isolated from the stable `net.armatik.Kitsune` application and does not access its profile.
+
+Building the preview requires a Vala compiler and the native GTK4/Libadwaita development files:
+
+```bash
+meson setup _build-vala-native -Dvala=enabled
+meson compile -C _build-vala-native
+meson test -C _build-vala-native --print-errorlogs vala-version
+tests/run-xwayland.sh meson test -C _build-vala-native --print-errorlogs vala_preview_smoke
+```
+
+The executable is `_build-vala-native/src/vala/kitsune-vala`. The Xwayland runner starts a standalone 1920x1080 display and sets `GDK_BACKEND=x11` for the launch smoke test. Without `-Dvala=enabled`, no Vala toolchain is required and the preview is not built or installed.
+
 ## Community
 
 - [Telegram channel](https://t.me/kitsune_linux) — news and updates

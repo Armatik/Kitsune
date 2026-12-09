@@ -78,6 +78,21 @@ sudo meson install -C _build
 - gst-plugin-gtk4
 - libwebp-pixbuf-loader
 
+### Необязательный предпросмотр на Vala
+
+Для разработки миграции доступен отдельный нативный предпросмотр на Vala. Сейчас он содержит только каркас приложения и минимальное окно; приложение на Python остаётся основным, а запланированные подсистемы Vala ещё не реализованы. Предпросмотр использует идентификатор `net.armatik.Kitsune.Devel`, поэтому он изолирован от стабильного приложения `net.armatik.Kitsune` и не обращается к его профилю.
+
+Для сборки предпросмотра нужны компилятор Vala и нативные файлы разработки GTK4/Libadwaita:
+
+```bash
+meson setup _build-vala-native -Dvala=enabled
+meson compile -C _build-vala-native
+meson test -C _build-vala-native --print-errorlogs vala-version
+tests/run-xwayland.sh meson test -C _build-vala-native --print-errorlogs vala_preview_smoke
+```
+
+Исполняемый файл — `_build-vala-native/src/vala/kitsune-vala`. Скрипт Xwayland запускает отдельный дисплей 1920x1080 и задаёт `GDK_BACKEND=x11` для проверки запуска. Без `-Dvala=enabled` инструменты Vala не требуются, а предпросмотр не собирается и не устанавливается.
+
 ## Сообщество
 
 - [Telegram-канал](https://t.me/kitsune_linux) — новости и обновления
