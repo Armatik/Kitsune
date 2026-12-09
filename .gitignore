@@ -5,7 +5,11 @@ __pycache__/
 *.egg-info/
 .eggs/
 data/gschemas.compiled
-docs/
+docs/*
+!docs/superpowers/
+docs/superpowers/*
+!docs/superpowers/specs/
+!docs/superpowers/plans/
 .claude/
 .superpowers/
 dist/
