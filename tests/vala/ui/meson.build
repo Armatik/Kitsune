@@ -16,4 +16,14 @@ test('vala_image_loader', vala_image_loader_tests,
   timeout: 120,
 )
 
+vala_release_view_tests = executable('vala-release-view-tests',
+  'test_release_view.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_release_view', vala_release_view_tests,
+  timeout: 120,
+  is_parallel: false,
+)
+
 subdir('widgets')

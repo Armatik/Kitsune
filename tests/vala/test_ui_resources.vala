@@ -25,13 +25,8 @@ private class Kitsune.Window : Adw.ApplicationWindow {
     [GtkCallback] private void on_narrow_unapply () {}
 }
 
-[GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
-private class Kitsune.ReleaseView : Adw.NavigationPage {
-    [GtkCallback] private void on_home_clicked () {}
-    [GtkCallback] private void on_favorite_clicked () {}
-    [GtkCallback] private void on_bp_apply () {}
-    [GtkCallback] private void on_bp_unapply () {}
-}
+// ReleaseView is the real widget from kitsune_vala_lib; its stub was dropped
+// when the view landed.
 
 private int critical_count = 0;
 
@@ -51,8 +46,17 @@ private void test_window_template () {
 
 private void test_release_view_template () {
     critical_count = 0;
-    var view = new Kitsune.ReleaseView ();
-    assert (view != null);
+    try {
+        var cache_root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-release-view-resources-XXXXXX"));
+        var release = new Kitsune.Release ();
+        var transport = new Kitsune.ApiTransport ("http://127.0.0.1:1");
+        var client = new Kitsune.ApiClient (transport);
+        var view = new Kitsune.ReleaseView (release, client, new Kitsune.ImageLoader (cache_root));
+        assert (view != null);
+        cache_root.delete (null);
+    } catch (GLib.Error error) {
+        GLib.error ("Could not create ReleaseView test fixture: %s", error.message);
+    }
     assert (critical_count == 0);
 }
 
