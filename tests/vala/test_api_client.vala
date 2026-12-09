@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+private const string RELEASE_JSON = """{"id":42,"alias":"test-alias","name":{"main":"Тестовый релиз","english":"Test Release"},"year":2024,"type":{"value":"TV"},"genres":[{"id":7,"name":"комедия"}],"episodes":[{"id":"e2","ordinal":2,"sort_order":2},{"id":"e1","ordinal":1,"sort_order":1}]}""";
+
+private const string CATALOG_JSON = """{"data":[{"id":42,"alias":"test-alias","name":{"main":"Тестовый релиз"}},{"id":43,"alias":"second-alias","name":{"main":"Второй релиз"}}],"meta":{"pagination":{"current_page":2,"total_pages":5,"total":97}}}""";
+
+private const string FRANCHISE_LIST_JSON = """[{"id":"f-1","name":"Тестовая франшиза","first_year":2020,"franchise_releases":[{"release":{"id":42,"alias":"test-alias","name":{"main":"Тестовый релиз"}}}]}]""";
+
+private class AnimeEndpoints : Object {
+    internal ApiTestServer fixture;
+    internal string method = "";
+    internal string path = "";
+    internal string authorization = "";
+    internal string query_page = "";
+    internal string query_limit = "";
+    internal bool delayed_request_arrived = false;
+
+    private Soup.ServerMessage? delayed_message;
+
+    internal AnimeEndpoints () throws GLib.Error {
+        fixture = new ApiTestServer ();
+        fixture.server.add_handler ("/anime", handle_anime);
+    }
+
+    ~AnimeEndpoints () {
+        release_delayed ();
+    }
+
+    internal void release_delayed () {
+        if (delayed_message != null) {
+            var message = delayed_message;
+            delayed_message = null;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, RELEASE_JSON.data);
+            message.unpause ();
+        }
+    }
+
+    private static void respond_json (Soup.ServerMessage message, uint status, string body) {
+        message.set_status (status, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+    }
+
+    private void handle_anime (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        method = message.get_method ();
+        this.path = path;
+        authorization = message.get_request_headers ().get_one ("Authorization") ?? "";
+        query_page = "";
+        query_limit = "";
+        try {
+            var params = GLib.Uri.parse_params (message.get_uri ().get_query () ?? "", -1, "&", GLib.UriParamsFlags.NONE);
+            query_page = params.get ("page") ?? "";
+            query_limit = params.get ("limit") ?? "";
+        } catch (GLib.UriError error) {
+        }
+
+        if (path == "/anime/catalog/releases") {
+            var page = int.parse (query_page);
+            if (page < 0) {
+                message.set_status ((uint) (-page), null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+                return;
+            }
+            if (page == 0) {
+                respond_json (message, 200, "[1,2]");
+                return;
+            }
+            respond_json (message, 200, CATALOG_JSON);
+            return;
+        }
+
+        if (path.has_prefix ("/anime/releases/")) {
+            var alias = path.substring ("/anime/releases/".length);
+            if (alias == "slow") {
+                delayed_request_arrived = true;
+                delayed_message = message;
+                message.pause ();
+                return;
+            }
+            if (alias == "missing") {
+                message.set_status (404, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+                return;
+            }
+            if (alias == "boom") {
+                message.set_status (500, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+                return;
+            }
+            if (alias == "malformed") {
+                respond_json (message, 200, "not-json");
+                return;
+            }
+            if (alias == "wrong-shape") {
+                respond_json (message, 200, "[1,2]");
+                return;
+            }
+            if (alias == "empty") {
+                message.set_status (204, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+                return;
+            }
+            respond_json (message, 200, RELEASE_JSON);
+            return;
+        }
+
+        if (path.has_prefix ("/anime/franchises/release/")) {
+            var release_id = int.parse (path.substring ("/anime/franchises/release/".length));
+            if (release_id == 404 || release_id == 500) {
+                message.set_status ((uint) release_id, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+                return;
+            }
+            if (release_id == 0) {
+                respond_json (message, 200, "[]");
+                return;
+            }
+            if (release_id == 1) {
+                respond_json (message, 200, "{\"id\":\"f-1\"}");
+                return;
+            }
+            if (release_id == 2) {
+                respond_json (message, 200, "[\"not-an-object\"]");
+                return;
+            }
+            respond_json (message, 200, FRANCHISE_LIST_JSON);
+            return;
+        }
+
+        message.set_status (404, null);
+        message.set_response (null, Soup.MemoryUse.COPY, null);
+    }
+}
+
+private class RawHttpCapture : Object {
+    internal string request_line = "";
+    internal string base_url;
+    internal bool completed = false;
+
+    private GLib.SocketService service;
+    private string response_body;
+
+    internal RawHttpCapture (string response_body) throws GLib.Error {
+        this.response_body = response_body;
+        service = new GLib.SocketService ();
+        var loopback = new GLib.InetSocketAddress (new GLib.InetAddress.loopback (GLib.SocketFamily.IPV4), 0);
+        GLib.SocketAddress effective;
+        service.add_address (loopback, GLib.SocketType.STREAM, GLib.SocketProtocol.DEFAULT, null, out effective);
+        base_url = "http://127.0.0.1:%u".printf (((GLib.InetSocketAddress) effective).get_port ());
+        service.incoming.connect ((connection, source_object) => {
+            handle_connection.begin (connection);
+            return true;
+        });
+    }
+
+    ~RawHttpCapture () {
+        service.stop ();
+        service.close ();
+    }
+
+    // read_line_utf8_async strips the trailing \n but keeps the \r of CRLF.
+    private static string? strip_cr (string? line) {
+        if (line != null && line.has_suffix ("\r")) {
+            return line.substring (0, line.length - 1);
+        }
+        return line;
+    }
+
+    private async void handle_connection (GLib.SocketConnection connection) {
+        try {
+            var input = new GLib.DataInputStream (connection.input_stream);
+            var line = yield input.read_line_utf8_async ();
+            request_line = strip_cr (line) ?? "";
+            string? header = null;
+            do {
+                line = yield input.read_line_utf8_async ();
+                header = strip_cr (line);
+            } while (header != null && header != "");
+            var body = response_body.data;
+            var head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n".printf (body.length);
+            size_t written;
+            yield connection.output_stream.write_all_async (head.data, GLib.Priority.DEFAULT, null, out written);
+            yield connection.output_stream.write_all_async (body, GLib.Priority.DEFAULT, null, out written);
+            if (!connection.is_closed ()) {
+                connection.close ();
+            }
+            completed = true;
+        } catch (GLib.Error error) {
+            GLib.error ("Raw capture failed: %s", error.message);
+        }
+    }
+}
+
+private class ClientOutcome : Object {
+    internal Kitsune.CatalogResponse? catalog;
+    internal Kitsune.Release? release;
+    internal Kitsune.Franchise? franchise;
+    internal bool franchise_completed = false;
+    internal Kitsune.ApiError? error;
+    internal int completions = 0;
+}
+
+private ClientOutcome start_catalog (Kitsune.ApiClient client, int page, int limit, GLib.Cancellable? cancellable = null) {
+    var outcome = new ClientOutcome ();
+    client.get_catalog.begin (page, limit, cancellable, (source, result) => {
+        try {
+            outcome.catalog = client.get_catalog.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private ClientOutcome start_release (Kitsune.ApiClient client, string id_or_alias, GLib.Cancellable? cancellable = null) {
+    var outcome = new ClientOutcome ();
+    client.get_release.begin (id_or_alias, cancellable, (source, result) => {
+        try {
+            outcome.release = client.get_release.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private ClientOutcome start_franchise (Kitsune.ApiClient client, int release_id, GLib.Cancellable? cancellable = null) {
+    var outcome = new ClientOutcome ();
+    client.get_franchise_for_release.begin (release_id, cancellable, (source, result) => {
+        try {
+            outcome.franchise = client.get_franchise_for_release.end (result);
+            outcome.franchise_completed = true;
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private ClientOutcome wait_outcome (ClientOutcome outcome) {
+    var context = GLib.MainContext.default ();
+    while (outcome.completions == 0) {
+        context.iteration (true);
+    }
+    return outcome;
+}
+
+private void wait_capture (RawHttpCapture capture) {
+    var context = GLib.MainContext.default ();
+    while (!capture.completed) {
+        context.iteration (true);
+    }
+}
+
+private void wait_for_delayed_request (AnimeEndpoints endpoints) {
+    var context = GLib.MainContext.default ();
+    while (!endpoints.delayed_request_arrived) {
+        context.iteration (true);
+    }
+}
+
+private void assert_error (ClientOutcome outcome, Kitsune.ApiError expected) {
+    assert (outcome.error != null);
+    assert (outcome.error.code == expected.code);
+    assert (outcome.completions == 1);
+}
+
+private void test_base_url_constant () {
+    assert (Kitsune.ApiClient.BASE_URL == "https://anilibria.top/api/v1");
+}
+
+private void test_catalog_query_and_decode () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var transport = new Kitsune.ApiTransport (endpoints.fixture.base_url);
+        var client = new Kitsune.ApiClient (transport);
+
+        var outcome = wait_outcome (start_catalog (client, 2, 40));
+        assert (outcome.error == null);
+        assert (endpoints.method == "GET");
+        assert (endpoints.path == "/anime/catalog/releases");
+        assert (endpoints.query_page == "2");
+        assert (endpoints.query_limit == "40");
+        assert (endpoints.authorization == "");
+        assert (outcome.catalog.releases.length == 2);
+        assert (outcome.catalog.releases[0].id == 42);
+        assert (outcome.catalog.releases[0].name.main == "Тестовый релиз");
+        assert (outcome.catalog.releases[1].alias == "second-alias");
+        assert (outcome.catalog.meta.current_page == 2);
+        assert (outcome.catalog.meta.last_page == 5);
+        assert (outcome.catalog.meta.total == 97);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_catalog_errors () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+
+        assert_error (wait_outcome (start_catalog (client, -404, 20)), new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_error (wait_outcome (start_catalog (client, -500, 20)), new Kitsune.ApiError.HTTP_SERVER ("expected"));
+        assert_error (wait_outcome (start_catalog (client, 0, 20)), new Kitsune.ApiError.DECODE ("expected"));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_release_decode () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+
+        var outcome = wait_outcome (start_release (client, "test-alias"));
+        assert (outcome.error == null);
+        assert (endpoints.path == "/anime/releases/test-alias");
+        assert (endpoints.authorization == "");
+        assert (outcome.release.id == 42);
+        assert (outcome.release.name.main == "Тестовый релиз");
+        assert (outcome.release.name.english == "Test Release");
+        assert (outcome.release.year == 2024);
+        assert (outcome.release.type == "TV");
+        assert (outcome.release.genres.length == 1);
+        assert (outcome.release.episodes.length == 2);
+        assert (outcome.release.episodes[0].id == "e1");
+
+        var numeric = wait_outcome (start_release (client, "42"));
+        assert (numeric.error == null);
+        assert (endpoints.path == "/anime/releases/42");
+        assert (numeric.release.id == 42);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_release_alias_percent_encoding () {
+    try {
+        var spaced_capture = new RawHttpCapture (RELEASE_JSON);
+        var spaced_client = new Kitsune.ApiClient (new Kitsune.ApiTransport (spaced_capture.base_url));
+        var spaced = wait_outcome (start_release (spaced_client, "some alias"));
+        assert (spaced.error == null);
+        wait_capture (spaced_capture);
+        assert (spaced.release.id == 42);
+        assert (spaced_capture.request_line.has_prefix ("GET /anime/releases/some%20alias HTTP/"));
+
+        var unicode_capture = new RawHttpCapture (RELEASE_JSON);
+        var unicode_client = new Kitsune.ApiClient (new Kitsune.ApiTransport (unicode_capture.base_url));
+        var unicode = wait_outcome (start_release (unicode_client, "аниме-тест"));
+        assert (unicode.error == null);
+        wait_capture (unicode_capture);
+        assert (unicode_capture.request_line.has_prefix ("GET /anime/releases/%D0%B0%D0%BD%D0%B8%D0%BC%D0%B5-%D1%82%D0%B5%D1%81%D1%82 HTTP/"));
+
+        var slashed_capture = new RawHttpCapture (RELEASE_JSON);
+        var slashed_client = new Kitsune.ApiClient (new Kitsune.ApiTransport (slashed_capture.base_url));
+        var slashed = wait_outcome (start_release (slashed_client, "a/b"));
+        assert (slashed.error == null);
+        wait_capture (slashed_capture);
+        assert (slashed_capture.request_line.has_prefix ("GET /anime/releases/a/b HTTP/"));
+
+        var special_capture = new RawHttpCapture (RELEASE_JSON);
+        var special_client = new Kitsune.ApiClient (new Kitsune.ApiTransport (special_capture.base_url));
+        var special = wait_outcome (start_release (special_client, "a+b&c=d?e"));
+        assert (special.error == null);
+        wait_capture (special_capture);
+        assert (special_capture.request_line.has_prefix ("GET /anime/releases/a%2Bb%26c%3Dd%3Fe HTTP/"));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_release_errors () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+
+        assert_error (wait_outcome (start_release (client, "missing")), new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_error (wait_outcome (start_release (client, "boom")), new Kitsune.ApiError.HTTP_SERVER ("expected"));
+        assert_error (wait_outcome (start_release (client, "malformed")), new Kitsune.ApiError.DECODE ("expected"));
+        assert_error (wait_outcome (start_release (client, "wrong-shape")), new Kitsune.ApiError.DECODE ("expected"));
+        assert_error (wait_outcome (start_release (client, "empty")), new Kitsune.ApiError.DECODE ("expected"));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_franchise_decode_and_empty () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+
+        var outcome = wait_outcome (start_franchise (client, 42));
+        assert (outcome.error == null);
+        assert (outcome.franchise_completed);
+        assert (endpoints.path == "/anime/franchises/release/42");
+        assert (outcome.franchise != null);
+        assert (outcome.franchise.id == "f-1");
+        assert (outcome.franchise.name == "Тестовая франшиза");
+        assert (outcome.franchise.first_year == 2020);
+        assert (outcome.franchise.releases.length == 1);
+        assert (outcome.franchise.releases[0].id == 42);
+
+        var empty = wait_outcome (start_franchise (client, 0));
+        assert (empty.error == null);
+        assert (empty.franchise_completed);
+        assert (empty.franchise == null);
+
+        var non_array = wait_outcome (start_franchise (client, 1));
+        assert (non_array.error == null);
+        assert (non_array.franchise_completed);
+        assert (non_array.franchise == null);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_franchise_errors () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+
+        assert_error (wait_outcome (start_franchise (client, 404)), new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_error (wait_outcome (start_franchise (client, 500)), new Kitsune.ApiError.HTTP_SERVER ("expected"));
+        assert_error (wait_outcome (start_franchise (client, 2)), new Kitsune.ApiError.DECODE ("expected"));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_timeout () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url, "test", 40, 20));
+
+        var outcome = wait_outcome (start_release (client, "slow"));
+        assert_error (outcome, new Kitsune.ApiError.TIMEOUT ("expected"));
+        endpoints.release_delayed ();
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_cancellation () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url, "test", 5000, 2000));
+        var cancellable = new GLib.Cancellable ();
+
+        var outcome = start_release (client, "slow", cancellable);
+        wait_for_delayed_request (endpoints);
+        cancellable.cancel ();
+        wait_outcome (outcome);
+        assert_error (outcome, new Kitsune.ApiError.CANCELLED ("expected"));
+        endpoints.release_delayed ();
+
+        var context = GLib.MainContext.default ();
+        for (var index = 0; index < 10; index++) {
+            context.iteration (false);
+        }
+        assert (outcome.completions == 1);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    Test.add_func ("/api-client/base-url", test_base_url_constant);
+    Test.add_func ("/api-client/catalog-query-decode", test_catalog_query_and_decode);
+    Test.add_func ("/api-client/catalog-errors", test_catalog_errors);
+    Test.add_func ("/api-client/release-decode", test_release_decode);
+    Test.add_func ("/api-client/release-percent-encoding", test_release_alias_percent_encoding);
+    Test.add_func ("/api-client/release-errors", test_release_errors);
+    Test.add_func ("/api-client/franchise-decode-empty", test_franchise_decode_and_empty);
+    Test.add_func ("/api-client/franchise-errors", test_franchise_errors);
+    Test.add_func ("/api-client/timeout", test_timeout);
+    Test.add_func ("/api-client/cancellation", test_cancellation);
+    return Test.run ();
+}
