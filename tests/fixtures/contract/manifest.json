@@ -5,6 +5,15 @@
     {"id": "storage.watch_positions.v1", "path": "storage/watch-positions-v1.json"},
     {"id": "storage.watch_positions.v2", "path": "storage/watch-positions-v2.json"},
     {"id": "storage.pending_ops.v1", "path": "storage/pending-ops-v1.json"},
-    {"id": "models.release.defensive", "path": "models/release-defensive.json"}
+    {"id": "storage.watch_positions.unknown_version", "path": "storage/watch-positions-unknown-version.json"},
+    {"id": "storage.pending_ops.unknown_version", "path": "storage/pending-ops-unknown-version.json"},
+    {"id": "storage.watch_positions.malformed", "path": "storage/watch-positions-malformed.json"},
+    {"id": "storage.pending_ops.malformed", "path": "storage/pending-ops-malformed.json"},
+    {"id": "models.release.defensive", "path": "models/release-defensive.json"},
+    {"id": "models.catalog.pagination", "path": "models/catalog-pagination.json"},
+    {"id": "models.franchise.defensive", "path": "models/franchise-defensive.json"},
+    {"id": "models.user.avatar", "path": "models/user-avatar.json"},
+    {"id": "models.collection.defensive", "path": "models/collection-defensive.json"},
+    {"id": "media.urls", "path": "media/urls.json"}
   ]
 }

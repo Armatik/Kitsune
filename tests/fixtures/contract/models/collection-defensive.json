@@ -1,0 +1,11 @@
+{
+  "entry": {
+    "release_id": 42,
+    "type_of_collection": "WATCHING"
+  },
+  "timecode": {
+    "episode_id": "episode-42-1",
+    "time": 120.5,
+    "is_watched": false
+  }
+}

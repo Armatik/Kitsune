@@ -8,7 +8,11 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from kitsune import watch_positions as wp
+from kitsune.models.catalog import CatalogResponse
+from kitsune.models.collection import CollectionEntry, Timecode
+from kitsune.models.franchise import Franchise
 from kitsune.models.release import Release
+from kitsune.models.user import User
 from kitsune.storage.pending_queue import PendingQueue
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'contract'
@@ -68,6 +72,9 @@ def test_release_defensive_fixture_matches_legacy_defaults():
 
     assert release.id == 42
     assert release.name.main == 'Defensive release'
+    assert release.name.english is None
+    assert release.year == 0
+    assert release.is_ongoing is False
     assert release.alias == 'defensive-release'
     assert release.description is None
     assert release.poster is None
@@ -82,3 +89,75 @@ def test_release_defensive_fixture_matches_legacy_defaults():
     assert release.episodes == []
     assert release.members == []
     assert release.torrents == []
+
+
+def test_catalog_fixture_supports_pagination_aliases():
+    catalog = CatalogResponse.from_dict(load_case('models.catalog.pagination'))
+
+    assert [release.id for release in catalog.releases] == [42]
+    assert catalog.meta.current_page == 2
+    assert catalog.meta.last_page == 5
+    assert catalog.meta.total == 9
+
+
+def test_franchise_fixture_preserves_nested_release_and_image_fallback():
+    franchise = Franchise.from_dict(load_case('models.franchise.defensive'))
+
+    assert franchise.id == 'franchise-1'
+    assert franchise.name == 'Contract franchise'
+    assert franchise.name_english is None
+    assert franchise.image == 'https://anilibria.top/media/franchise-preview.jpg'
+    assert franchise.first_year == 2020
+    assert franchise.last_year is None
+    assert [release.id for release in franchise.releases] == [42]
+
+
+def test_user_fixture_accepts_string_avatar():
+    user = User.from_dict(load_case('models.user.avatar'))
+
+    assert user.id == 7
+    assert user.login == 'contract-user'
+    assert user.avatar == 'https://anilibria.top/media/avatar.jpg'
+    assert user.is_banned is False
+
+
+def test_collection_fixture_preserves_entry_and_timecode_fields():
+    data = load_case('models.collection.defensive')
+    entry = CollectionEntry.from_dict(data['entry'])
+    timecode = Timecode.from_dict(data['timecode'])
+
+    assert entry.release_id == 42
+    assert entry.type_of_collection == 'WATCHING'
+    assert timecode.episode_id == 'episode-42-1'
+    assert timecode.time == 120.5
+    assert timecode.is_watched is False
+
+
+def test_media_url_fixture_matches_current_url_policy():
+    for case in load_case('media.urls')['cases']:
+        user = User.from_dict({'avatar': case['input']})
+        assert user.avatar == case['expected'], case['id']
+
+
+def test_unknown_version_store_fixtures_remain_valid_future_snapshots():
+    positions = load_case('storage.watch_positions.unknown_version')
+    queue = load_case('storage.pending_ops.unknown_version')
+
+    assert positions['version'] == 99
+    assert positions['entries']['42_1.0']['pos'] == 120.5
+    assert queue['version'] == 99
+    assert queue['ops'][0]['op'] == 'future_operation'
+
+
+def test_malformed_store_fixtures_are_invalid_json():
+    for case_id in (
+        'storage.watch_positions.malformed',
+        'storage.pending_ops.malformed',
+    ):
+        case = next(case for case in load_manifest()['cases'] if case['id'] == case_id)
+        try:
+            json.loads((FIXTURES / case['path']).read_text())
+        except json.JSONDecodeError:
+            pass
+        else:
+            raise AssertionError(f'{case_id} must contain malformed JSON')

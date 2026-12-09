@@ -1,0 +1,40 @@
+{
+  "site_base": "https://anilibria.top",
+  "cases": [
+    {
+      "id": "site_relative",
+      "input": "/media/poster.jpg",
+      "expected": "https://anilibria.top/media/poster.jpg"
+    },
+    {
+      "id": "absolute_https",
+      "input": "https://cdn.example.test/poster.jpg",
+      "expected": "https://cdn.example.test/poster.jpg"
+    },
+    {
+      "id": "http_rejected",
+      "input": "http://cdn.example.test/poster.jpg",
+      "expected": null
+    },
+    {
+      "id": "protocol_relative_rejected",
+      "input": "//cdn.example.test/poster.jpg",
+      "expected": null
+    },
+    {
+      "id": "malformed_rejected",
+      "input": "not-a-url",
+      "expected": null
+    },
+    {
+      "id": "empty_rejected",
+      "input": "",
+      "expected": null
+    },
+    {
+      "id": "non_string_rejected",
+      "input": 42,
+      "expected": null
+    }
+  ]
+}

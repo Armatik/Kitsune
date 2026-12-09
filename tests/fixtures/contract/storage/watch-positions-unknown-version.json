@@ -1,0 +1,13 @@
+{
+  "version": 99,
+  "entries": {
+    "42_1.0": {
+      "pos": 120.5,
+      "episode_id": "episode-42-1",
+      "updated_at": 1700000000.5,
+      "future_field": "preserve me"
+    }
+  },
+  "last_push_at": 1700000100.25,
+  "future_top_level": {"preserve": true}
+}

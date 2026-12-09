@@ -1,0 +1,23 @@
+{
+  "id": "franchise-1",
+  "name": "Contract franchise",
+  "name_english": null,
+  "image": {
+    "preview": "/media/franchise-preview.jpg",
+    "optimized": null
+  },
+  "first_year": 2020,
+  "last_year": null,
+  "total_releases": 1,
+  "total_episodes": 12,
+  "total_duration": "4 hours",
+  "franchise_releases": [
+    {
+      "release": {
+        "id": 42,
+        "name": {"main": "Franchise release"},
+        "alias": "franchise-release"
+      }
+    }
+  ]
+}

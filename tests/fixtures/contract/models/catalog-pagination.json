@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "id": 42,
+      "name": {"main": "Catalog release"},
+      "alias": "catalog-release"
+    }
+  ],
+  "meta": {
+    "pagination": {
+      "current_page": 2,
+      "total_pages": 5,
+      "total": 9
+    }
+  }
+}

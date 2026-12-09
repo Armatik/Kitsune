@@ -1,0 +1,9 @@
+{
+  "id": 7,
+  "login": "contract-user",
+  "email": "contract@example.test",
+  "nickname": "Contract User",
+  "avatar": "/media/avatar.jpg",
+  "is_banned": false,
+  "created_at": "2026-01-02T03:04:05Z"
+}
