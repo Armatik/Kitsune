@@ -1,0 +1,3 @@
+kitsune_ui_sources = files(
+  'image-loader.vala',
+)
