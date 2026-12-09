@@ -2,6 +2,9 @@ vala_test_env = environment()
 vala_test_env.set('KITSUNE_CONTRACT_FIXTURES',
   meson.project_source_root() / 'tests' / 'fixtures' / 'contract')
 
+subdir('storage')
+subdir('platform')
+
 vala_native_library_smoke = executable('vala-native-library-smoke',
   'test_native_library_smoke.vala',
   dependencies: kitsune_vala_dep,
