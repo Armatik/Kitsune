@@ -5,6 +5,21 @@ vala_test_env.set('KITSUNE_CONTRACT_FIXTURES',
 subdir('storage')
 subdir('platform')
 
+vala_contract_driver = executable('vala-contract-driver',
+  'contract_driver.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+vala_rollback_env = environment()
+vala_rollback_env.set('KITSUNE_VALA_CONTRACT_DRIVER', vala_contract_driver.full_path())
+
+test('vala_rollback', py_installation,
+  args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback.py', '-v'],
+  env: vala_rollback_env,
+  is_parallel: false,
+  timeout: 60,
+)
+
 vala_native_library_smoke = executable('vala-native-library-smoke',
   'test_native_library_smoke.vala',
   dependencies: kitsune_vala_dep,
