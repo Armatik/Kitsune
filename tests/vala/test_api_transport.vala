@@ -226,6 +226,55 @@ private void test_token_set_after_send_does_not_reject () {
     }
 }
 
+private void test_late_rejection_after_timeout_does_not_emit () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url, "test", 30, 20) {
+            token = "secret-token"
+        };
+        var rejected = 0;
+        transport.token_rejected.connect (() => rejected++);
+
+        var outcome = start_request (transport, "GET", "/accounts/slow/401");
+        wait_for_delayed_request (fixture);
+        while (outcome.completions == 0) {
+            GLib.MainContext.default ().iteration (true);
+        }
+        assert_error (outcome, new Kitsune.ApiError.TIMEOUT ("expected"));
+        finish_late_io (fixture);
+        assert (outcome.completions == 1);
+        assert (rejected == 0);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_late_rejection_after_caller_cancellation_does_not_emit () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url, "test", 500, 30) {
+            token = "secret-token"
+        };
+        var rejected = 0;
+        transport.token_rejected.connect (() => rejected++);
+        var cancellable = new GLib.Cancellable ();
+
+        var outcome = start_request (transport, "GET", "/accounts/slow/403", null, cancellable);
+        wait_for_delayed_request (fixture);
+        fixture.release_delayed ();
+        cancellable.cancel ();
+        while (outcome.completions == 0) {
+            GLib.MainContext.default ().iteration (true);
+        }
+        assert_error (outcome, new Kitsune.ApiError.CANCELLED ("expected"));
+        finish_late_io (fixture);
+        assert (outcome.completions == 1);
+        assert (rejected == 0);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_timeout_offline_and_recovery () {
     try {
         var fixture = new ApiTestServer ();
@@ -332,6 +381,8 @@ public int main (string[] args) {
     Test.add_func ("/api/token-rejected-scope", test_token_rejected_scope);
     Test.add_func ("/api/token-cleared-after-send", test_token_cleared_after_send_keeps_rejection);
     Test.add_func ("/api/token-set-after-send", test_token_set_after_send_does_not_reject);
+    Test.add_func ("/api/token-rejected-after-timeout", test_late_rejection_after_timeout_does_not_emit);
+    Test.add_func ("/api/token-rejected-after-cancellation", test_late_rejection_after_caller_cancellation_does_not_emit);
     Test.add_func ("/api/timeout-offline-recovery", test_timeout_offline_and_recovery);
     Test.add_func ("/api/late-error-offline", test_late_error_does_not_mark_offline);
     Test.add_func ("/api/cancellation-late-completion", test_cancellation_and_late_completion);

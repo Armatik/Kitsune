@@ -127,6 +127,31 @@ private void test_release_nested_models_and_sorting () {
     }
 }
 
+private void test_release_adult_status_uses_only_nested_age_rating () {
+    try {
+        var release = new Kitsune.Release.from_json (parse_json (
+            "{\"is_adult\":true,\"age_rating\":{\"value\":\"R16_PLUS\",\"is_adult\":false}}"
+        ));
+        assert (!release.is_adult);
+
+        var normalized = release.to_json ().get_object ();
+        assert (!normalized.has_member ("is_adult"));
+        var age_rating = normalized.get_object_member ("age_rating");
+        assert (age_rating.get_string_member ("value") == "R16_PLUS");
+        assert (!age_rating.get_boolean_member ("is_adult"));
+        var round_trip = new Kitsune.Release.from_json (release.to_json ());
+        assert (!round_trip.is_adult);
+        assert (round_trip.age_rating == "R16_PLUS");
+
+        release = new Kitsune.Release.from_json (parse_json (
+            "{\"is_adult\":false,\"age_rating\":{\"value\":\"R16_PLUS\",\"is_adult\":true}}"
+        ));
+        assert (release.is_adult);
+    } catch (Error error) {
+        assert_not_reached ();
+    }
+}
+
 private void test_release_wrong_types_use_defaults_and_skip_bad_entries () {
     var source = """
     {
@@ -277,6 +302,7 @@ public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/core-models/release-fixture-defaults", test_release_fixture_defaults);
     Test.add_func ("/core-models/release-nested-models-and-sorting", test_release_nested_models_and_sorting);
+    Test.add_func ("/core-models/release-adult-age-rating", test_release_adult_status_uses_only_nested_age_rating);
     Test.add_func ("/core-models/release-wrong-types", test_release_wrong_types_use_defaults_and_skip_bad_entries);
     Test.add_func ("/core-models/catalog-pagination", test_catalog_pagination_aliases_and_bad_releases);
     Test.add_func ("/core-models/franchise-user", test_franchise_and_user_fixtures);

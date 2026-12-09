@@ -54,6 +54,40 @@ private void test_watch_positions_v1_migrates_lazily () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_watch_positions_malformed_v1_quarantines_everything_and_rejects_save () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "watch_positions.json");
+    var original = "{\"42_1.0\":120.5,\"unfinished-entry\":\"user-intent\"}\n";
+    StoreTest.write_file (target, original);
+
+    var result = load_positions (directory);
+    assert (result.status == Kitsune.StorageStatus.CORRUPT);
+    assert (!result.can_write);
+    assert (result.sync_blocked);
+    assert (result.snapshot != null);
+    assert (result.snapshot.size == 0);
+
+    var quarantined = StoreTest.children_with_prefix (directory, "watch_positions.json.corrupt-");
+    assert (quarantined.length == 1);
+    assert (StoreTest.read_file (StoreTest.data_file (directory, quarantined[0])) == original);
+    assert (!target.query_exists ());
+
+    try {
+        new Kitsune.WatchPositionsStore (target).save (result.snapshot);
+        assert_not_reached ();
+    } catch (GLib.Error error) {
+        assert (error is GLib.IOError.PERMISSION_DENIED);
+    }
+    assert (StoreTest.children_with_prefix (directory, "watch_positions.json.corrupt-").length == 1);
+
+    var restarted = load_positions (directory);
+    assert (restarted.status == Kitsune.StorageStatus.CORRUPT);
+    assert (!restarted.can_write);
+    assert (restarted.sync_blocked);
+
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 private void test_watch_positions_v2_roundtrip_preserves_watermark () {
     var directory = StoreTest.make_directory ();
     StoreTest.copy_fixture ("watch-positions-v2.json", StoreTest.data_file (directory, "watch_positions.json"));
@@ -99,6 +133,7 @@ public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/watch-positions/missing", test_watch_positions_missing);
     Test.add_func ("/watch-positions/v1-lazy-migration", test_watch_positions_v1_migrates_lazily);
+    Test.add_func ("/watch-positions/v1-malformed-quarantine", test_watch_positions_malformed_v1_quarantines_everything_and_rejects_save);
     Test.add_func ("/watch-positions/v2-watermark", test_watch_positions_v2_roundtrip_preserves_watermark);
     Test.add_func ("/watch-positions/deep-copy", test_watch_positions_snapshot_keys_are_deep_copied);
     return Test.run ();

@@ -64,7 +64,7 @@ private void test_corrupt_positions_are_quarantined_and_blocked_after_restart ()
     assert (result.status == Kitsune.StorageStatus.CORRUPT);
     assert (result.snapshot != null);
     assert (result.snapshot.size == 0);
-    assert (result.can_write);
+    assert (!result.can_write);
     assert (result.sync_blocked);
     assert (!target.query_exists ());
     var quarantined = StoreTest.children_with_prefix (directory, "watch_positions.json.corrupt-");

@@ -130,7 +130,7 @@ namespace Kitsune {
             try {
                 var preserved = CorruptionQuarantine.preserve (target);
                 return new WatchPositionsLoadResult (
-                    new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, true, true,
+                    new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, false, true,
                     "Corrupt watch positions were preserved as %s: %s".printf (preserved.get_path (), detail));
             } catch (GLib.Error error) {
                 return new WatchPositionsLoadResult (
@@ -151,7 +151,7 @@ namespace Kitsune {
                 try {
                     if (CorruptionQuarantine.exists (target)) {
                         return new WatchPositionsLoadResult (
-                            new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, true, true,
+                            new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, false, true,
                             "Watch positions remain blocked until explicit recovery after corruption");
                     }
                 } catch (GLib.Error quarantine_error) {
@@ -206,8 +206,10 @@ namespace Kitsune {
             } catch (GLib.Error error) {
             }
             var migrated = new Json.Object ();
+            bool valid = true;
             object.foreach_member ((obj, key, node) => {
                 if (node.get_node_type () != Json.NodeType.VALUE) {
+                    valid = false;
                     return;
                 }
                 double position;
@@ -216,10 +218,14 @@ namespace Kitsune {
                 } else if (node.get_value_type () == typeof (int64)) {
                     position = (double) node.get_int ();
                 } else {
+                    valid = false;
                     return;
                 }
                 migrated.set_object_member (key, new WatchPositionEntry (position, null, modified).to_json ());
             });
+            if (!valid) {
+                return recover_corrupt ("Invalid v1 watch position entry");
+            }
             return snapshot_result (migrated, 0.0, StorageStatus.MIGRATED);
         }
 

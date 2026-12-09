@@ -362,13 +362,13 @@ namespace Kitsune {
             year = JsonUtils.int_member (object, "year");
             var season_object = JsonUtils.object_member (object, "season");
             season = season_object == null ? JsonUtils.nullable_string_member (object, "season") : JsonUtils.nullable_string_member (season_object, "value");
-            is_adult = JsonUtils.bool_member (object, "is_adult");
             var age_object = JsonUtils.object_member (object, "age_rating");
             if (age_object == null) {
                 age_rating = JsonUtils.string_member (object, "age_rating");
+                is_adult = false;
             } else {
                 age_rating = JsonUtils.string_member (age_object, "value");
-                is_adult = is_adult || JsonUtils.bool_member (age_object, "is_adult") || age_rating == "R18_PLUS";
+                is_adult = JsonUtils.bool_member (age_object, "is_adult") || age_rating == "R18_PLUS";
             }
             episodes_total = JsonUtils.nullable_int_member (object, "episodes_total");
             is_ongoing = JsonUtils.bool_member (object, "is_ongoing");
@@ -447,8 +447,10 @@ namespace Kitsune {
             object.set_string_member ("type", type);
             object.set_int_member ("year", year);
             JsonUtils.set_nullable_string (object, "season", season);
-            object.set_string_member ("age_rating", age_rating);
-            object.set_boolean_member ("is_adult", is_adult);
+            var age_rating_object = new Json.Object ();
+            age_rating_object.set_string_member ("value", age_rating);
+            age_rating_object.set_boolean_member ("is_adult", is_adult);
+            object.set_object_member ("age_rating", age_rating_object);
             JsonUtils.set_nullable_int (object, "episodes_total", episodes_total);
             object.set_boolean_member ("is_ongoing", is_ongoing);
             object.set_string_member ("publish_day", publish_day);

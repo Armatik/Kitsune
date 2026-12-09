@@ -84,12 +84,11 @@ namespace Kitsune {
                 var stream = yield session.send_async (message, GLib.Priority.DEFAULT, state.child);
                 uint status = message.get_status ();
                 if (status < 200 || status >= 300) {
-                    if ((status == 401 || status == 403) && authenticated
-                        && path.has_prefix ("/accounts/")) {
-                        token_rejected ();
-                    }
                     if (status == 401 || status == 403) {
-                        state.fail (new ApiError.AUTHORIZATION ("HTTP %u".printf (status)));
+                        if (state.fail (new ApiError.AUTHORIZATION ("HTTP %u".printf (status)))
+                            && authenticated && path.has_prefix ("/accounts/")) {
+                            token_rejected ();
+                        }
                     } else if (status >= 500) {
                         state.fail (new ApiError.HTTP_SERVER ("HTTP %u".printf (status)));
                     } else {
