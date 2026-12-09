@@ -82,10 +82,13 @@ def test_large_window_open_prefetches_beyond_fallback_page():
     win.set_default_size(1920, 1080)
     win.present()
 
+    import time
+
     ctx = GLib.MainContext.default()
-    for _ in range(400):
-        if not ctx.iteration(False):
-            break
+    deadline = time.monotonic() + 2
+    while view._page == 1 and time.monotonic() < deadline:
+        ctx.iteration(False)
+        time.sleep(0.005)
 
     assert client.pages != [1], (
         f'prefetch stalled after fallback page (pages={client.pages})')
