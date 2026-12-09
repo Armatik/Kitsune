@@ -80,7 +80,7 @@ For proper video playback you also need:
 
 ### Optional Vala preview
 
-A separate native Vala preview is available for migration development. It currently provides only the application shell and a minimal window; the Python application remains the default and the planned Vala subsystems are not yet implemented. The preview uses application ID `net.armatik.Kitsune.Devel`, so it is isolated from the stable `net.armatik.Kitsune` application and does not access its profile.
+A separate native Vala preview is available for migration development. The core, API, storage, and platform foundation is implemented, along with a real read-only catalog→release slice: catalog pagination, poster images, navigation between the catalog and release pages, and offline handling. Sync, the video player, account authentication, and Android support remain later phases. The Python application remains the default (`-Dvala=disabled`); the opt-in preview is built with `-Dvala=enabled` and uses application ID `net.armatik.Kitsune.Devel`, so it is isolated from the stable `net.armatik.Kitsune` application and does not access its profile.
 
 Building the preview requires a Vala compiler and the native GTK4/Libadwaita development files:
 
@@ -88,10 +88,10 @@ Building the preview requires a Vala compiler and the native GTK4/Libadwaita dev
 meson setup _build-vala-native -Dvala=enabled
 meson compile -C _build-vala-native
 meson test -C _build-vala-native --print-errorlogs vala-version
-tests/run-xwayland.sh meson test -C _build-vala-native --print-errorlogs vala_preview_smoke
+tests/run-xwayland.sh meson test -C _build-vala-native --print-errorlogs vala_preview_smoke vala_slice_smoke
 ```
 
-The executable is `_build-vala-native/src/vala/kitsune-vala`. The Xwayland runner starts a standalone 1920x1080 display and sets `GDK_BACKEND=x11` for the launch smoke test. Without `-Dvala=enabled`, no Vala toolchain is required and the preview is not built or installed.
+The executable is `_build-vala-native/src/vala/kitsune-vala`. The Xwayland runner starts a standalone 1920x1080 display and sets `GDK_BACKEND=x11` for the smoke tests, which run against isolated temporary profiles and a local fixture server — no live service is contacted. The default Python suite has 30 tests; with `-Dvala=enabled` the native Vala suite has 24. Without `-Dvala=enabled`, no Vala toolchain is required and the preview is not built or installed.
 
 ## Community
 

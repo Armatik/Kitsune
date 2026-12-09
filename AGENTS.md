@@ -18,11 +18,11 @@ meson test -C _build
 # i18n (ONLY through Meson, never xgettext directly)
 meson compile -C _build kitsune-pot/kitsune-update-po
 
-# Optional native Vala preview (disabled by default)
+# Optional native Vala preview (disabled by default: -Dvala=disabled)
 meson setup _build-vala-native -Dvala=enabled
 meson compile -C _build-vala-native
 meson test -C _build-vala-native --print-errorlogs vala-version
-tests/run-xwayland.sh meson test -C _build-vala-native --print-errorlogs vala_preview_smoke
+tests/run-xwayland.sh meson test -C _build-vala-native --print-errorlogs vala_preview_smoke vala_slice_smoke
 
 # Clean rebuild
 rm -rf _build && meson setup _build && meson compile -C _build
@@ -62,7 +62,20 @@ src/kitsune/
         └── *.blp           # Blueprint widget definitions (5 files)
 ```
 
-The optional `src/vala/` tree is a separate native executable, not code loaded into the Python process. `main.vala` handles `--version` and startup; `application.vala` contains only the minimal `Kitsune.ValaApplication` preview window. Enable it with `-Dvala=enabled`. It uses `net.armatik.Kitsune.Devel` and does not access the stable Python profile. The migration modules described in `docs/superpowers/specs/2026-12-09-vala-migration-design.md` are planned, not implemented.
+The optional `src/vala/` tree is a separate native executable (`kitsune-vala`), not code loaded into the Python process. The core/api/storage/platform foundation and a real read-only catalog→release slice are implemented: catalog pagination, poster image loading and caching, catalog↔release navigation, and offline handling. Sync, player, auth, and Android remain later phases. The default build stays Python (`-Dvala=disabled`); the opt-in preview is enabled with `-Dvala=enabled`, uses `net.armatik.Kitsune.Devel`, and does not access the stable Python profile.
+
+```
+src/vala/
+├── core/       # Models, media URL resolution, JSON helpers
+├── api/        # ApiTransport/ApiClient (Soup3), request state, API errors
+├── storage/    # Atomic writes, storage paths/status, read-only watch-position and pending-queue stores
+├── platform/   # Token store interfaces
+├── ui/         # Catalog/release views, image loader, widgets/ (content grid, release card)
+├── window.vala # Navigation window
+└── application.vala, main.vala
+```
+
+See `docs/superpowers/specs/2026-12-09-vala-migration-design.md` for the migration design.
 
 macOS: `scripts/bundle-macos.sh` builds a self-contained `.app` + DMG,
 `scripts/test-isolated.sh` smoke-tests it; GitHub Actions workflow
@@ -118,7 +131,7 @@ For the full architecture + stage-by-stage history see
 - **Widget** (10): episode_logic, content_grid, tags_view, catalog_view,
   genres_view, release_card, tag_card, release_view, player_view,
   profile_view — need xvfb-run, `is_parallel: false`
-- **Vala preview** (2, only with `-Dvala=enabled`): `vala-version` asserts exact stdout `1.0.0`; `vala_preview_smoke` keeps the real preview alive for two seconds under X11 and rejects early exit or critical logs. Run the latter through `tests/run-xwayland.sh`.
+- **Native Vala** (24, only with `-Dvala=enabled`): core/api/storage/platform unit tests, UI widget/view tests, `vala_rollback`, `vala-version` (exact stdout `1.0.0`), `vala_preview_smoke` (isolated temp HOME/XDG dirs, unreachable loopback API; alive ≥2s under X11, no CRITICAL), and `vala_slice_smoke` (real catalog→release flow against a local fixture server, wide+narrow). Run the X11 tests through `tests/run-xwayland.sh`. The enabled suite runs in the `vala-dev` container plus host Xwayland; its Python environment lacks `idna`, so the enabled Python tests are not all runnable there — the host default suite (30/30) remains the Python regression gate.
 - Source of truth for test lists: `tests/meson.build` and `tests/vala/meson.build`
 - Fixtures in `conftest.py`: `mock_client` (StubClient), `mock_tags`, `mock_cache`, `sample_release`, `sample_genre`, `sample_tag`
 
