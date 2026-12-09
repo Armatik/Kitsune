@@ -64,7 +64,7 @@ private void test_release_nested_models_and_sorting () {
       "name": {"main": "Main", "english": "English", "alternative": "Alt"},
       "alias": "release",
       "poster": {"src": "/poster.jpg", "preview": "/preview.jpg", "optimized": {}},
-      "age_rating": {"value": "R18_PLUS", "is_adult": false},
+      "age_rating": {"value": "R16_PLUS", "is_adult": true},
       "publish_day": {"description": "Monday"},
       "genres": [null, 7, {"id": 3, "name": "Drama", "total_releases": 8,
         "image": {"preview": "/genre.jpg", "optimized": null}}],
@@ -118,6 +118,10 @@ private void test_release_nested_models_and_sorting () {
         assert (normalized.get_array_member ("episodes").get_object_element (0).get_string_member ("id") == "first");
         assert (normalized.get_array_member ("genres").get_object_element (0).get_int_member ("id") == 3);
         assert (normalized.get_array_member ("torrents").get_object_element (0).get_string_member ("description") == "1-12");
+
+        var round_trip = new Kitsune.Release.from_json (release.to_json ());
+        assert (round_trip.publish_day == "Monday");
+        assert (round_trip.is_adult);
     } catch (Error error) {
         assert_not_reached ();
     }

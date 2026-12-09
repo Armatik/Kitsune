@@ -362,19 +362,18 @@ namespace Kitsune {
             year = JsonUtils.int_member (object, "year");
             var season_object = JsonUtils.object_member (object, "season");
             season = season_object == null ? JsonUtils.nullable_string_member (object, "season") : JsonUtils.nullable_string_member (season_object, "value");
+            is_adult = JsonUtils.bool_member (object, "is_adult");
             var age_object = JsonUtils.object_member (object, "age_rating");
             if (age_object == null) {
                 age_rating = JsonUtils.string_member (object, "age_rating");
             } else {
                 age_rating = JsonUtils.string_member (age_object, "value");
-                is_adult = JsonUtils.bool_member (age_object, "is_adult") || age_rating == "R18_PLUS";
+                is_adult = is_adult || JsonUtils.bool_member (age_object, "is_adult") || age_rating == "R18_PLUS";
             }
             episodes_total = JsonUtils.nullable_int_member (object, "episodes_total");
             is_ongoing = JsonUtils.bool_member (object, "is_ongoing");
             var day_object = JsonUtils.object_member (object, "publish_day");
-            if (day_object != null) {
-                publish_day = JsonUtils.string_member (day_object, "description");
-            }
+            publish_day = day_object == null ? JsonUtils.string_member (object, "publish_day") : JsonUtils.string_member (day_object, "description");
 
             var genre_array = JsonUtils.array_member (object, "genres");
             Genre[] parsed_genres = {};
