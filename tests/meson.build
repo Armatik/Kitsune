@@ -61,3 +61,7 @@ foreach test_file : widget_test_files
     )
   endif
 endforeach
+
+if get_option('vala').enabled()
+  subdir('vala')
+endif

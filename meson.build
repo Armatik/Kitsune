@@ -21,6 +21,10 @@ conf.set('VERSION', meson.project_version())
 conf.set('PKGDATADIR', pkgdatadir)
 conf.set('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))
 
+if get_option('vala').enabled()
+  add_languages('c', 'vala', native: false)
+endif
+
 subdir('src')
 subdir('data')
 subdir('po')

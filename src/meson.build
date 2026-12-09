@@ -75,3 +75,7 @@ install_subdir('kitsune', install_dir: pkgdatadir,
   exclude_directories: ['__pycache__'],
   exclude_files: blp_exclude,
 )
+
+if get_option('vala').enabled()
+  subdir('vala')
+endif
