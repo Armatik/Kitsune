@@ -32,6 +32,29 @@ private RequestOutcome run_request (Kitsune.ApiTransport transport, string metho
     return outcome;
 }
 
+private void wait_for_delayed_request (ApiTestServer fixture) {
+    var context = GLib.MainContext.default ();
+    while (!fixture.delayed_request_arrived) {
+        context.iteration (true);
+    }
+}
+
+private void finish_late_io (ApiTestServer fixture, bool abort = false) {
+    fixture.release_delayed (abort);
+    var context = GLib.MainContext.default ();
+    while (!fixture.late_io_finished) {
+        context.iteration (true);
+    }
+    var drained = false;
+    GLib.Timeout.add (20, () => {
+        drained = true;
+        return GLib.Source.REMOVE;
+    });
+    while (!drained) {
+        context.iteration (true);
+    }
+}
+
 private void assert_error (RequestOutcome outcome, Kitsune.ApiError expected) {
     assert (outcome.error != null);
     assert (outcome.error.code == expected.code);
@@ -157,6 +180,52 @@ private void test_token_rejected_scope () {
     }
 }
 
+private void test_token_cleared_after_send_keeps_rejection () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url) {
+            token = "secret-token"
+        };
+        var rejected = 0;
+        transport.token_rejected.connect (() => rejected++);
+
+        var outcome = start_request (transport, "GET", "/accounts/slow/401");
+        wait_for_delayed_request (fixture);
+        assert (fixture.authorization == "Bearer secret-token");
+        transport.token = null;
+        finish_late_io (fixture);
+        while (outcome.completions == 0) {
+            GLib.MainContext.default ().iteration (true);
+        }
+        assert_error (outcome, new Kitsune.ApiError.AUTHORIZATION ("expected"));
+        assert (rejected == 1);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_token_set_after_send_does_not_reject () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var rejected = 0;
+        transport.token_rejected.connect (() => rejected++);
+
+        var outcome = start_request (transport, "GET", "/accounts/slow/401");
+        wait_for_delayed_request (fixture);
+        assert (fixture.authorization == "");
+        transport.token = "secret-token";
+        finish_late_io (fixture);
+        while (outcome.completions == 0) {
+            GLib.MainContext.default ().iteration (true);
+        }
+        assert_error (outcome, new Kitsune.ApiError.AUTHORIZATION ("expected"));
+        assert (rejected == 0);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_timeout_offline_and_recovery () {
     try {
         var fixture = new ApiTestServer ();
@@ -197,6 +266,26 @@ private void test_timeout_offline_and_recovery () {
     }
 }
 
+private void test_late_error_does_not_mark_offline () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url, "test", 40, 20);
+        var timed_out = run_request (transport, "GET", "/slow");
+        assert_error (timed_out, new Kitsune.ApiError.TIMEOUT ("expected"));
+        assert (transport.offline);
+
+        var recovered = run_request (transport, "GET", "/echo");
+        assert (recovered.error == null);
+        assert (!transport.offline);
+
+        finish_late_io (fixture, true);
+        assert (timed_out.completions == 1);
+        assert (!transport.offline);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_cancellation_and_late_completion () {
     try {
         var fixture = new ApiTestServer ();
@@ -209,7 +298,7 @@ private void test_cancellation_and_late_completion () {
             return GLib.Source.REMOVE;
         });
         GLib.Timeout.add (60, () => {
-            fixture.release_delayed ();
+            finish_late_io (fixture);
             released = true;
             return GLib.Source.REMOVE;
         });
@@ -226,10 +315,7 @@ private void test_cancellation_and_late_completion () {
 
         var timed_out = run_request (transport, "GET", "/slow");
         assert_error (timed_out, new Kitsune.ApiError.TIMEOUT ("expected"));
-        fixture.release_delayed ();
-        for (var index = 0; index < 10; index++) {
-            context.iteration (false);
-        }
+        finish_late_io (fixture);
         assert (timed_out.completions == 1);
         assert (transport.offline);
     } catch (GLib.Error error) {
@@ -244,7 +330,10 @@ public int main (string[] args) {
     Test.add_func ("/api/decode-and-size-limit", test_decode_and_exact_size_limit);
     Test.add_func ("/api/http-errors-offline", test_http_error_types_do_not_mark_offline);
     Test.add_func ("/api/token-rejected-scope", test_token_rejected_scope);
+    Test.add_func ("/api/token-cleared-after-send", test_token_cleared_after_send_keeps_rejection);
+    Test.add_func ("/api/token-set-after-send", test_token_set_after_send_does_not_reject);
     Test.add_func ("/api/timeout-offline-recovery", test_timeout_offline_and_recovery);
+    Test.add_func ("/api/late-error-offline", test_late_error_does_not_mark_offline);
     Test.add_func ("/api/cancellation-late-completion", test_cancellation_and_late_completion);
     return Test.run ();
 }

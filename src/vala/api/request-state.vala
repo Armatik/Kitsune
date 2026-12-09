@@ -28,12 +28,12 @@ namespace Kitsune {
             remove_sources ();
         }
 
-        internal void succeed (ApiResponse response) {
-            finish (response, null);
+        internal bool succeed (ApiResponse response) {
+            return finish (response, null);
         }
 
-        internal void fail (ApiError error) {
-            finish (null, error);
+        internal bool fail (ApiError error) {
+            return finish (null, error);
         }
 
         private void on_caller_cancelled () {
@@ -49,9 +49,9 @@ namespace Kitsune {
             return GLib.Source.REMOVE;
         }
 
-        private void finish (ApiResponse? response, ApiError? error) {
+        private bool finish (ApiResponse? response, ApiError? error) {
             if (completed) {
-                return;
+                return false;
             }
             completed = true;
             remove_sources ();
@@ -59,6 +59,7 @@ namespace Kitsune {
                 completion (response, error);
                 completion = null;
             }
+            return true;
         }
 
         private void remove_sources () {

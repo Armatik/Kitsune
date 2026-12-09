@@ -66,7 +66,8 @@ namespace Kitsune {
         private async void perform_request (string method, string path, Json.Node? body, RequestState state) {
             try {
                 var message = new Soup.Message (method, base_url + path);
-                if (token != null && token.length > 0) {
+                bool authenticated = token != null && token.length > 0;
+                if (authenticated) {
                     message.get_request_headers ().append ("Authorization", "Bearer %s".printf (token));
                 }
                 if (body != null) {
@@ -83,7 +84,7 @@ namespace Kitsune {
                 var stream = yield session.send_async (message, GLib.Priority.DEFAULT, state.child);
                 uint status = message.get_status ();
                 if (status < 200 || status >= 300) {
-                    if ((status == 401 || status == 403) && token != null && token.length > 0
+                    if ((status == 401 || status == 403) && authenticated
                         && path.has_prefix ("/accounts/")) {
                         token_rejected ();
                     }
@@ -131,17 +132,20 @@ namespace Kitsune {
                     }
                     root = parser.get_root ().copy ();
                 }
-                state.succeed (new ApiResponse (status, root));
-                mark_network_ok ();
+                if (state.succeed (new ApiResponse (status, root))) {
+                    mark_network_ok ();
+                }
             } catch (GLib.Error error) {
                 if (error.matches (GLib.IOError.quark (), GLib.IOError.CANCELLED)) {
                     state.fail (new ApiError.CANCELLED ("Request cancelled"));
                 } else if (error.matches (GLib.IOError.quark (), GLib.IOError.TIMED_OUT)) {
-                    mark_network_error ();
-                    state.fail (new ApiError.TIMEOUT (error.message));
+                    if (state.fail (new ApiError.TIMEOUT (error.message))) {
+                        mark_network_error ();
+                    }
                 } else {
-                    mark_network_error ();
-                    state.fail (new ApiError.TRANSPORT (error.message));
+                    if (state.fail (new ApiError.TRANSPORT (error.message))) {
+                        mark_network_error ();
+                    }
                 }
             }
         }

@@ -9,7 +9,11 @@ internal class ApiTestServer : Object {
     internal string user_agent = "";
     internal string request_body = "";
 
+    internal bool delayed_request_arrived = false;
+    internal bool late_io_finished = false;
+
     private Soup.ServerMessage? delayed_message;
+    private uint delayed_status = 0;
 
     internal ApiTestServer () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Test");
@@ -24,11 +28,43 @@ internal class ApiTestServer : Object {
         server.disconnect ();
     }
 
-    internal void release_delayed () {
+    internal void release_delayed (bool abort = false) {
         if (delayed_message != null) {
-            delayed_message.unpause ();
+            var message = delayed_message;
             delayed_message = null;
+            if (delayed_status != 0) {
+                message.set_status (delayed_status, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            }
+            delayed_status = 0;
+            if (abort) {
+                try {
+                    message.get_socket ().close ();
+                } catch (GLib.Error error) {
+                }
+            }
+            message.unpause ();
         }
+    }
+
+    private void watch_delayed (Soup.ServerMessage message) {
+        late_io_finished = false;
+        ulong finished_id = 0;
+        ulong aborted_id = 0;
+        finished_id = server.request_finished.connect (finished_message => {
+            if (finished_message == message && !late_io_finished) {
+                late_io_finished = true;
+                GLib.SignalHandler.disconnect (server, finished_id);
+                GLib.SignalHandler.disconnect (server, aborted_id);
+            }
+        });
+        aborted_id = server.request_aborted.connect (aborted_message => {
+            if (aborted_message == message && !late_io_finished) {
+                late_io_finished = true;
+                GLib.SignalHandler.disconnect (server, finished_id);
+                GLib.SignalHandler.disconnect (server, aborted_id);
+            }
+        });
     }
 
     private static uint8[] repeated_bytes (size_t length, uint8 value = 'x') {
@@ -49,8 +85,13 @@ internal class ApiTestServer : Object {
         user_agent = message.get_request_headers ().get_one ("User-Agent") ?? "";
         request_body = (string) message.get_request_body ().flatten ().get_data ();
 
-        if (path == "/slow") {
+        if (path == "/slow" || path.has_prefix ("/accounts/slow/")) {
+            delayed_request_arrived = true;
             delayed_message = message;
+            watch_delayed (message);
+            if (path.has_prefix ("/accounts/slow/")) {
+                delayed_status = (uint) int.parse (path.substring (15));
+            }
             message.pause ();
             return;
         }
