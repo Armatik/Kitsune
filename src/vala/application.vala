@@ -31,6 +31,7 @@ public class Kitsune.ValaApplication : Adw.Application {
     """;
 
     private static bool resources_registered = false;
+    private Kitsune.Window? main_window = null;
 
     public ValaApplication () {
         Object (application_id: "net.armatik.Kitsune.Devel");
@@ -63,15 +64,17 @@ public class Kitsune.ValaApplication : Adw.Application {
     }
 
     protected override void activate () {
-        string base_url = GLib.Environment.get_variable ("KITSUNE_API_BASE_URL") ?? Kitsune.ApiClient.BASE_URL;
-        var transport = new Kitsune.ApiTransport (base_url, "1.0.0");
-        var client = new Kitsune.ApiClient (transport);
-        var cache_root = GLib.File.new_build_filename (
-            GLib.Environment.get_user_cache_dir (), "kitsune-devel", "posters"
-        );
-        var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root)) {
-            application = this
-        };
-        window.present ();
+        if (main_window == null) {
+            string base_url = GLib.Environment.get_variable ("KITSUNE_API_BASE_URL") ?? Kitsune.ApiClient.BASE_URL;
+            var transport = new Kitsune.ApiTransport (base_url, "1.0.0");
+            var client = new Kitsune.ApiClient (transport);
+            var cache_root = GLib.File.new_build_filename (
+                GLib.Environment.get_user_cache_dir (), "kitsune-devel", "posters"
+            );
+            main_window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root)) {
+                application = this
+            };
+        }
+        main_window.present ();
     }
 }

@@ -36,6 +36,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     [GtkChild] private unowned Adw.SplitButton tag_split_btn;
 
     public signal void related_activated (Release release);
+    public signal void home_requested ();
 
     public Release release { get; construct set; }
     public ApiClient client { get; construct; }
@@ -717,6 +718,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
 
     [GtkCallback]
     private void on_home_clicked () {
+        home_requested ();
     }
 
     [GtkCallback]

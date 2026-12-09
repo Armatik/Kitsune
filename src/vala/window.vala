@@ -88,12 +88,17 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         catalog_view.release_activated.connect (show_release);
         content_stack.add_named (catalog_view, "catalog");
         content_stack.visible_child_name = "catalog";
+        nav_view.pushed.connect (() => update_main_header ());
         nav_view.popped.connect (() => update_main_header ());
     }
 
     private void show_release (Release release) {
         var view = new ReleaseView (release, client, image_loader);
         view.related_activated.connect (show_release);
+        view.home_requested.connect (() => {
+            nav_view.pop_to_tag ("main");
+            update_main_header ();
+        });
         nav_view.push (view);
     }
 

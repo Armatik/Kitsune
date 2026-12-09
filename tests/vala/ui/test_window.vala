@@ -119,6 +119,20 @@ private Gtk.Button? back_button (Gtk.Widget root) {
     return null;
 }
 
+private Gtk.Button? home_button (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.tooltip_text == "Home") {
+            return button;
+        }
+        var found = home_button (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
     var timer = new GLib.Timer ();
     timer.start ();
@@ -162,10 +176,33 @@ private void test_catalog_release_related_and_back_navigation () {
     first_release.related_activated (related);
     assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView && nav.visible_page != first_release));
 
-    back_button (window).clicked ();
+    var back = back_button (window);
+    assert (back.visible);
+    back.clicked ();
     assert (spin_until (() => nav.visible_page == first_release));
-    back_button (window).clicked ();
+    assert (back.visible);
+    back.clicked ();
     assert (spin_until (() => nav.visible_page.tag == "main"));
+    assert (!back.visible);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_home_returns_to_main_navigation () {
+    critical_count = 0;
+    var endpoints = new WindowEndpoints ();
+    var window = show_window (endpoints);
+    var nav = navigation_view (window);
+    var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+    assert (spin_until (() => catalog_flowbox (catalog).get_first_child () != null));
+
+    GLib.Signal.emit_by_name (catalog_flowbox (catalog), "child-activated", catalog_flowbox (catalog).get_first_child ());
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
+    var home = home_button (window);
+    assert (home != null && home.visible);
+    home.clicked ();
+    assert (spin_until (() => nav.visible_page.tag == "main"));
+    assert (!back_button (window).visible);
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -217,6 +254,7 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
 
     Test.add_func ("/window/navigation", test_catalog_release_related_and_back_navigation);
+    Test.add_func ("/window/home", test_home_returns_to_main_navigation);
     Test.add_func ("/window/offline-retry", test_offline_banner_retry_reloads_catalog);
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);
     return Test.run ();
