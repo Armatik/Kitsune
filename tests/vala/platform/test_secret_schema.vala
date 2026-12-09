@@ -25,6 +25,11 @@ private void test_save_metadata_matches_python_keyring () {
     assert (attributes.lookup ("service") == "temporary-service");
     assert (attributes.lookup ("username") == "temporary-user");
     assert (attributes.lookup ("application") == "Python keyring library");
+    try {
+        Secret.attributes_validate (store.schema, attributes);
+    } catch (Error error) {
+        assert_not_reached ();
+    }
     assert (store.item_label () == "Password for 'temporary-user' on 'temporary-service'");
 
     var lookup_attributes = store.lookup_attributes ();

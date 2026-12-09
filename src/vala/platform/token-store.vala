@@ -2,7 +2,8 @@
 
 namespace Kitsune {
     public errordomain TokenStoreError {
-        BACKEND
+        BACKEND,
+        TIMEOUT
     }
 
     public interface TokenStore : Object {

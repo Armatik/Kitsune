@@ -1,5 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+private void run_bounded (MainLoop loop) throws Error {
+    var expired = false;
+    var timeout = Timeout.add_seconds (10, () => {
+        expired = true;
+        loop.quit ();
+        return Source.REMOVE;
+    });
+    loop.run ();
+    if (expired) {
+        throw new IOError.TIMED_OUT ("native test operation timed out");
+    }
+    Source.remove (timeout);
+}
+
 private string? load_sync (Kitsune.TokenStore store) throws Error {
     string? result = null;
     Error? operation_error = null;
@@ -12,7 +26,7 @@ private string? load_sync (Kitsune.TokenStore store) throws Error {
         }
         loop.quit ();
     });
-    loop.run ();
+    run_bounded (loop);
     if (operation_error != null) {
         throw operation_error;
     }
@@ -30,7 +44,7 @@ private void save_sync (Kitsune.TokenStore store, string token) throws Error {
         }
         loop.quit ();
     });
-    loop.run ();
+    run_bounded (loop);
     if (operation_error != null) {
         throw operation_error;
     }
@@ -47,7 +61,7 @@ private void clear_sync (Kitsune.TokenStore store) throws Error {
         }
         loop.quit ();
     });
-    loop.run ();
+    run_bounded (loop);
     if (operation_error != null) {
         throw operation_error;
     }
@@ -62,7 +76,9 @@ private bool python_command (string helper,
         "python3", helper, mode, service, Kitsune.SecretTokenStore.DEFAULT_USERNAME
     };
     var process = new Subprocess.newv (arguments,
-                                       SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_PIPE);
+                                       SubprocessFlags.STDIN_PIPE |
+                                       SubprocessFlags.STDOUT_PIPE |
+                                       SubprocessFlags.STDERR_PIPE);
     string standard_output;
     string standard_error;
     process.communicate_utf8 (input, null, out standard_output, out standard_error);
@@ -78,7 +94,11 @@ private void test_python_vala_interoperability () {
 
     var helper = Environment.get_variable ("KITSUNE_SECRET_TEST_HELPER");
     assert (helper != null);
-    var service = "net.armatik.Kitsune.Test." + Uuid.string_random ();
+    var service = Environment.get_variable ("KITSUNE_SECRET_TEST_SERVICE");
+    if (service == null) {
+        service = "net.armatik.Kitsune.Test." + Uuid.string_random ();
+    }
+    assert (service.has_prefix ("net.armatik.Kitsune.Test."));
     var store = new Kitsune.SecretTokenStore (service);
     var succeeded = true;
     var failure = "";
@@ -148,6 +168,19 @@ private void test_python_vala_interoperability () {
 }
 
 public int main (string[] args) {
+    if (Environment.get_variable ("KITSUNE_SECRET_TEST_CLEANUP_ONLY") == "1") {
+        var service = Environment.get_variable ("KITSUNE_SECRET_TEST_SERVICE");
+        if (service == null || !service.has_prefix ("net.armatik.Kitsune.Test.")) {
+            return 1;
+        }
+        try {
+            clear_sync (new Kitsune.SecretTokenStore (service));
+            return 0;
+        } catch (Error error) {
+            return 1;
+        }
+    }
+
     Test.init (ref args);
     Test.add_func ("/secret-token-service/python-vala-live", test_python_vala_interoperability);
     return Test.run ();

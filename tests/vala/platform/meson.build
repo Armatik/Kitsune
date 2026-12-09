@@ -16,8 +16,12 @@ vala_secret_live_env = environment()
 vala_secret_live_env.set('KITSUNE_SECRET_TEST_HELPER',
   meson.current_source_dir() / 'secret_service_helper.py')
 
-test('vala_secret_service_live', vala_secret_service_live_tests,
+test('vala_secret_service_live', py_installation,
+  args: [
+    meson.current_source_dir() / 'run_secret_service_live.py',
+    vala_secret_service_live_tests,
+  ],
   env: vala_secret_live_env,
   is_parallel: false,
-  timeout: 60,
+  timeout: 70,
 )
