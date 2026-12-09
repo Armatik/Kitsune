@@ -151,11 +151,12 @@ namespace Kitsune {
         private static bool integer_member (Json.Object object, string name, out int value) {
             double number;
             value = 0;
-            if (!number_member (object, name, out number) || number != (double) ((int) number)) {
+            if (!number_member (object, name, out number) || !number.is_finite () ||
+                number < int.MIN || number > int.MAX) {
                 return false;
             }
             value = (int) number;
-            return true;
+            return number == (double) value;
         }
 
         private PendingQueueLoadResult recover_corrupt (string detail) {
@@ -172,11 +173,23 @@ namespace Kitsune {
         }
 
         internal PendingQueueLoadResult load_store () {
-            if (!target.query_exists ()) {
-                if (CorruptionQuarantine.exists (target)) {
+            try {
+                target.query_info (GLib.FileAttribute.STANDARD_TYPE, GLib.FileQueryInfoFlags.NONE);
+            } catch (GLib.Error error) {
+                bool missing = error is GLib.IOError && error.code == GLib.IOError.NOT_FOUND;
+                if (!missing) {
                     return new PendingQueueLoadResult (
-                        new PendingQueueSnapshot.empty (), StorageStatus.CORRUPT, true, true,
-                        "Pending queue remains blocked until explicit recovery after corruption");
+                        null, StorageStatus.IO_ERROR, false, true, error.message);
+                }
+                try {
+                    if (CorruptionQuarantine.exists (target)) {
+                        return new PendingQueueLoadResult (
+                            new PendingQueueSnapshot.empty (), StorageStatus.CORRUPT, true, true,
+                            "Pending queue remains blocked until explicit recovery after corruption");
+                    }
+                } catch (GLib.Error quarantine_error) {
+                    return new PendingQueueLoadResult (
+                        null, StorageStatus.IO_ERROR, false, true, quarantine_error.message);
                 }
                 return new PendingQueueLoadResult (
                     new PendingQueueSnapshot.empty (), StorageStatus.MISSING, true, false);

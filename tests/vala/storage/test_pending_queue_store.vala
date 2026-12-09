@@ -112,11 +112,37 @@ private void test_pending_queue_payload_is_deep_copied () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void assert_out_of_range_integer_is_corrupt (string field, string number) {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "pending_ops.json");
+    var contents = """
+{"version":1,"ops":[{"id":"op","op":"save_timecode","release_id":42,"user_id":7,"payload":{},"created_at":1.0,"attempt_count":0,"next_retry_at":0.0,"last_error":null}]}
+""";
+    StoreTest.write_file (target, contents.replace ("\"%s\":42".printf (field), "\"%s\":%s".printf (field, number))
+        .replace ("\"%s\":7".printf (field), "\"%s\":%s".printf (field, number))
+        .replace ("\"%s\":0".printf (field), "\"%s\":%s".printf (field, number)));
+
+    var result = Kitsune.PendingQueueStore.load (target);
+    assert (result.status == Kitsune.StorageStatus.CORRUPT);
+    assert (result.sync_blocked);
+    assert (!target.query_exists ());
+    assert (StoreTest.children_with_prefix (directory, "pending_ops.json.corrupt-").length == 1);
+
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_pending_queue_rejects_out_of_range_integers_before_cast () {
+    assert_out_of_range_integer_is_corrupt ("release_id", "2147483648");
+    assert_out_of_range_integer_is_corrupt ("user_id", "-2147483649");
+    assert_out_of_range_integer_is_corrupt ("attempt_count", "1e300");
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/pending-queue/missing", test_pending_queue_missing);
     Test.add_func ("/pending-queue/fifo-all-fields", test_pending_queue_fifo_and_all_fields_survive_roundtrip);
     Test.add_func ("/pending-queue/unknown-operation-fields", test_pending_queue_preserves_unknown_operation_fields);
     Test.add_func ("/pending-queue/payload-deep-copy", test_pending_queue_payload_is_deep_copied);
+    Test.add_func ("/pending-queue/out-of-range-integers", test_pending_queue_rejects_out_of_range_integers_before_cast);
     return Test.run ();
 }

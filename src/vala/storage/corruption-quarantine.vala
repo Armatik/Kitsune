@@ -2,23 +2,19 @@
 
 namespace Kitsune {
     internal class CorruptionQuarantine : Object {
-        internal static bool exists (GLib.File target) {
+        internal static bool exists (GLib.File target) throws GLib.Error {
             var parent = target.get_parent ();
             if (parent == null) {
-                return false;
+                throw new GLib.IOError.FAILED ("Store has no parent directory");
             }
             var prefix = target.get_basename () + ".corrupt-";
-            try {
-                var enumerator = parent.enumerate_children (
-                    GLib.FileAttribute.STANDARD_NAME, GLib.FileQueryInfoFlags.NONE);
-                GLib.FileInfo info;
-                while ((info = enumerator.next_file ()) != null) {
-                    if (info.get_name ().has_prefix (prefix)) {
-                        return true;
-                    }
+            var enumerator = parent.enumerate_children (
+                GLib.FileAttribute.STANDARD_NAME, GLib.FileQueryInfoFlags.NONE);
+            GLib.FileInfo info;
+            while ((info = enumerator.next_file ()) != null) {
+                if (info.get_name ().has_prefix (prefix)) {
+                    return true;
                 }
-            } catch (GLib.Error error) {
-                return false;
             }
             return false;
         }

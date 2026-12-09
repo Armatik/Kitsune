@@ -140,11 +140,23 @@ namespace Kitsune {
         }
 
         internal WatchPositionsLoadResult load_store () {
-            if (!target.query_exists ()) {
-                if (CorruptionQuarantine.exists (target)) {
+            try {
+                target.query_info (GLib.FileAttribute.STANDARD_TYPE, GLib.FileQueryInfoFlags.NONE);
+            } catch (GLib.Error error) {
+                bool missing = error is GLib.IOError && error.code == GLib.IOError.NOT_FOUND;
+                if (!missing) {
                     return new WatchPositionsLoadResult (
-                        new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, true, true,
-                        "Watch positions remain blocked until explicit recovery after corruption");
+                        null, StorageStatus.IO_ERROR, false, true, error.message);
+                }
+                try {
+                    if (CorruptionQuarantine.exists (target)) {
+                        return new WatchPositionsLoadResult (
+                            new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, true, true,
+                            "Watch positions remain blocked until explicit recovery after corruption");
+                    }
+                } catch (GLib.Error quarantine_error) {
+                    return new WatchPositionsLoadResult (
+                        null, StorageStatus.IO_ERROR, false, true, quarantine_error.message);
                 }
                 return new WatchPositionsLoadResult (
                     new WatchPositionsSnapshot.empty (), StorageStatus.MISSING, true, false);
