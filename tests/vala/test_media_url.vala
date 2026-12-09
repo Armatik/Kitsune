@@ -68,10 +68,85 @@ private void test_media_url_rejects_malformed_bases_and_values () {
     assert (Kitsune.MediaUrl.resolve ("javascript:alert(1)") == null);
 }
 
+private void test_media_url_override_unset_keeps_https_only () {
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+    assert (Kitsune.MediaUrl.resolve ("/poster.png", "http://127.0.0.1:8000") == null);
+    assert (Kitsune.MediaUrl.resolve ("/poster.png", "http://[::1]:8000") == null);
+    assert (Kitsune.MediaUrl.resolve ("/poster.png") == "https://anilibria.top/poster.png");
+    assert (Kitsune.MediaUrl.resolve ("https://anilibria.top/poster.png") == "https://anilibria.top/poster.png");
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png") == null);
+}
+
+private void test_media_url_override_https_base () {
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "https://cdn.example", true);
+    assert (Kitsune.MediaUrl.resolve ("/poster.png") == "https://cdn.example/poster.png");
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "https://cdn.example/", true);
+    assert (Kitsune.MediaUrl.resolve ("/poster.png") == "https://cdn.example/poster.png");
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+}
+
+private void test_media_url_override_loopback_http_relative () {
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://127.0.0.1:8000", true);
+    assert (Kitsune.MediaUrl.resolve ("/poster.png") == "http://127.0.0.1:8000/poster.png");
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://127.0.0.1", true);
+    assert (Kitsune.MediaUrl.resolve ("/poster.png") == "http://127.0.0.1/poster.png");
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://[::1]:8000/", true);
+    assert (Kitsune.MediaUrl.resolve ("/poster.png") == "http://[::1]:8000/poster.png");
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+}
+
+private void test_media_url_override_rejects_non_loopback_http () {
+    string[] bases = {
+        "http://example.com",
+        "http://localhost:8000",
+        "http://192.168.1.1:8000",
+        "http://127.0.0.2:8000",
+        "http://anilibria.top"
+    };
+    foreach (var override_base in bases) {
+        Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", override_base, true);
+        assert (Kitsune.MediaUrl.resolve ("/poster.png") == null);
+    }
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+}
+
+private void test_media_url_override_absolute_urls_unchanged () {
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://127.0.0.1:8000", true);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://[::1]:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("https://anilibria.top/poster.png") == "https://anilibria.top/poster.png");
+    assert (Kitsune.MediaUrl.resolve ("//127.0.0.1:8000/poster.png") == null);
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+}
+
+private void test_media_url_override_rejects_malformed () {
+    string[] bases = {
+        "",
+        "not-a-url",
+        "http://127.0.0.1:8000/?q=1",
+        "http://127.0.0.1:8000/#frag",
+        "http://user:pass@127.0.0.1:8000",
+        "https://user@cdn.example",
+        "http://127.0.0.1:8000/\n",
+        "ftp://127.0.0.1:8000"
+    };
+    foreach (var override_base in bases) {
+        Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", override_base, true);
+        assert (Kitsune.MediaUrl.resolve ("/poster.png") == null);
+    }
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/media-url/contract-cases", test_media_url_contract_cases);
     Test.add_func ("/media-url/image-fallback-hls", test_media_url_image_fallback_and_hls_order);
     Test.add_func ("/media-url/malformed", test_media_url_rejects_malformed_bases_and_values);
+    Test.add_func ("/media-url/override-unset-https-only", test_media_url_override_unset_keeps_https_only);
+    Test.add_func ("/media-url/override-https-base", test_media_url_override_https_base);
+    Test.add_func ("/media-url/override-loopback-http", test_media_url_override_loopback_http_relative);
+    Test.add_func ("/media-url/override-non-loopback-http", test_media_url_override_rejects_non_loopback_http);
+    Test.add_func ("/media-url/override-absolute-unchanged", test_media_url_override_absolute_urls_unchanged);
+    Test.add_func ("/media-url/override-malformed", test_media_url_override_rejects_malformed);
     return Test.run ();
 }
