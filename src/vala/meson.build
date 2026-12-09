@@ -26,8 +26,24 @@ subdir('api')
 subdir('storage')
 subdir('platform')
 
+# Embed the same Blueprint templates the Python bundle uses as a C resource
+# object, so every native binary linking kitsune_vala_lib can load them.
+# --manual-register drops the auto constructor: registration is explicit in
+# ValaApplication.startup, and referencing its register function from
+# application.vala is what pulls the object out of the static archive at link
+# time.
+kitsune_vala_resources = gnome.compile_resources(
+  'kitsune-vala-resources',
+  '../kitsune.gresource.xml',
+  c_name: 'kitsune_vala_resources',
+  source_dir: [meson.project_source_root() / 'src'],
+  dependencies: [blueprints_ui, blueprints_widgets],
+  extra_args: ['--manual-register'],
+)
+
 kitsune_vala_lib = static_library('kitsune-vala-lib',
   'application.vala',
+  kitsune_vala_resources,
   kitsune_core_sources,
   kitsune_api_sources,
   kitsune_storage_sources,

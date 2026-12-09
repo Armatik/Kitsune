@@ -56,6 +56,17 @@ test('vala_collection_registry', vala_collection_registry_tests,
   env: vala_test_env,
 )
 
+vala_ui_resources_tests = executable('vala-ui-resources-tests',
+  'test_ui_resources.vala',
+  kitsune_vala_resources,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_ui_resources', vala_ui_resources_tests,
+  env: vala_test_env,
+  is_parallel: false,
+)
+
 vala_api_transport_tests = executable('vala-api-transport-tests',
   'test_api_transport.vala',
   'api_test_server.vala',
