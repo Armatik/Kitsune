@@ -6,6 +6,8 @@
 // subclasses register the names so the embedded resources can be exercised
 // natively; the no-op callbacks satisfy the signal handlers the templates
 // declare (an unbound handler is a critical at instantiation time).
+// ContentGrid is the real widget from kitsune_vala_lib; its stub was dropped
+// when the widget landed. The remaining stubs go away as their tasks land.
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/window.ui")]
 private class Kitsune.Window : Adw.ApplicationWindow {
@@ -29,12 +31,6 @@ private class Kitsune.ReleaseView : Adw.NavigationPage {
     [GtkCallback] private void on_favorite_clicked () {}
     [GtkCallback] private void on_bp_apply () {}
     [GtkCallback] private void on_bp_unapply () {}
-}
-
-[GtkTemplate (ui = "/net/armatik/Kitsune/content_grid.ui")]
-private class Kitsune.ContentGrid : Gtk.Box {
-    [GtkCallback] private void on_activated (Gtk.FlowBoxChild child) {}
-    [GtkCallback] private void on_scroll_up () {}
 }
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_card.ui")]
