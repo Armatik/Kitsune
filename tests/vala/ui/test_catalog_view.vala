@@ -172,6 +172,19 @@ private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000)
     return true;
 }
 
+private bool spin_until_stepped (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (!condition ()) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return false;
+        }
+        GLib.MainContext.default ().iteration (false);
+        GLib.Thread.usleep (2000);
+    }
+    return true;
+}
+
 private void spin_for (int milliseconds) {
     var timer = new GLib.Timer ();
     timer.start ();
@@ -292,6 +305,32 @@ private void test_batches_pause_while_unmapped_and_resume_on_map () {
     window.destroy ();
 }
 
+private void test_scroll_near_end_waits_for_pending_batches () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.last_page = 2;
+    endpoints.page_one_count = 12;
+    endpoints.page_two_count = 2;
+    var view = catalog_view (endpoints);
+    var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
+    var adjustment = grid.get_scrolled_window ().get_vadjustment ();
+    uint value_changed_id = GLib.Signal.lookup ("value-changed", typeof (Gtk.Adjustment));
+    GLib.SignalHandler.block_matched (adjustment, GLib.SignalMatchType.ID, value_changed_id, 0, null, null, null);
+    var window = show_view (view, 480, 200);
+    assert (spin_until_stepped (() => card_count (view) == 4 && endpoints.pages.length == 1));
+
+    endpoints.pause_next = true;
+    GLib.Signal.emit_by_name (grid, "scroll-near-end");
+    spin_for (50);
+    assert (endpoints.pages.length == 1);
+    assert (card_count (view) == 12);
+
+    GLib.Signal.emit_by_name (grid, "scroll-near-end");
+    assert (spin_until (() => endpoints.pages.length == 2 && endpoints.delayed_request_arrived));
+    endpoints.release_delayed ();
+    assert (spin_until (() => card_count (view) == 14));
+    window.destroy ();
+}
+
 private void test_narrow_delegates_to_grid () {
     var endpoints = new CatalogEndpoints ();
     endpoints.pause_next = true;
@@ -316,6 +355,7 @@ public int main (string[] args) {
     Test.add_func ("/catalog-view/empty", test_empty_catalog_shows_plain_end);
     Test.add_func ("/catalog-view/refresh-cancellation", test_refresh_cancellation_does_not_corrupt_fresh_page);
     Test.add_func ("/catalog-view/unmap-batch", test_batches_pause_while_unmapped_and_resume_on_map);
+    Test.add_func ("/catalog-view/scroll-during-batch", test_scroll_near_end_waits_for_pending_batches);
     Test.add_func ("/catalog-view/narrow", test_narrow_delegates_to_grid);
     return Test.run ();
 }

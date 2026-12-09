@@ -143,7 +143,7 @@ public class Kitsune.CatalogView : Gtk.Box {
     }
 
     private void on_scroll_near_end () {
-        if (!loading && !reached_end && !failed) {
+        if (!loading && !reached_end && !failed && pending_releases.length == 0 && batch_idle == 0) {
             load_next_page ();
         }
     }
