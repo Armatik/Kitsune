@@ -188,6 +188,26 @@ class X11:
         self.xtst.XTestFakeButtonEvent(self.display, 1, 0, 0)
         self.x11.XFlush(self.display)
 
+    def scroll(self, button):
+        window, attributes = self.find_window()
+        relative_x = attributes.width // 2
+        relative_y = attributes.height // 2
+        root_x = ctypes.c_int()
+        root_y = ctypes.c_int()
+        child = ctypes.c_ulong()
+        if not self.x11.XTranslateCoordinates(self.display, window, self.root,
+                relative_x, relative_y, ctypes.byref(root_x), ctypes.byref(root_y),
+                ctypes.byref(child)):
+            raise AssertionError("Could not translate the scroll coordinates to the X11 root")
+        self.x11.XRaiseWindow(self.display, window)
+        self.x11.XSetInputFocus(self.display, window, 1, 0)
+        self.xtst.XTestFakeMotionEvent(self.display, 0, root_x.value, root_y.value, 0)
+        for _ in range(40):
+            self.xtst.XTestFakeButtonEvent(self.display, button, 1, 0)
+            self.xtst.XTestFakeButtonEvent(self.display, button, 0, 0)
+            self.x11.XFlush(self.display)
+            time.sleep(0.03)
+
 
 def wait_for(process, description, predicate, requests, timeout=20):
     deadline = time.monotonic() + timeout
@@ -202,7 +222,7 @@ def wait_for(process, description, predicate, requests, timeout=20):
     raise AssertionError(f"Timed out waiting for {description}; requests={requests()}")
 
 
-def run_mode(binary, base_url, mode, narrow):
+def run_mode(binary, fixture, mode, narrow):
     with tempfile.TemporaryDirectory(prefix=f"kitsune-slice-{mode}-") as home:
         env = os.environ.copy()
         env.update({
@@ -212,8 +232,8 @@ def run_mode(binary, base_url, mode, narrow):
             "XDG_DATA_HOME": str(Path(home) / "data"),
             "XDG_CACHE_HOME": str(Path(home) / "cache"),
             "XDG_CONFIG_HOME": str(Path(home) / "config"),
-            "KITSUNE_API_BASE_URL": base_url,
-            "KITSUNE_MEDIA_BASE_URL": base_url,
+            "KITSUNE_API_BASE_URL": fixture.base_url,
+            "KITSUNE_MEDIA_BASE_URL": fixture.base_url,
         })
         if narrow:
             env["KITSUNE_WINDOW_WIDTH"] = "480"
@@ -227,10 +247,16 @@ def run_mode(binary, base_url, mode, narrow):
                 lambda: any(urlsplit(request).path == "/anime/catalog/releases" and
                     parse_qs(urlsplit(request).query).get("page") == ["1"]
                     for request in fixture.snapshot()), fixture.snapshot)
+            if narrow:
+                wait_for(process, "narrow catalog cards",
+                    lambda: fixture.snapshot().count("/poster.png") >= 6, fixture.snapshot)
+                x11.scroll(5)
             wait_for(process, f"{mode} catalog page 2",
                 lambda: any(urlsplit(request).path == "/anime/catalog/releases" and
                     parse_qs(urlsplit(request).query).get("page") == ["2"]
                     for request in fixture.snapshot()), fixture.snapshot)
+            if narrow:
+                x11.scroll(4)
             x11.click_first_card(narrow)
             wait_for(process, f"{mode} release",
                 lambda: "/anime/releases/smoke-release" in fixture.snapshot(), fixture.snapshot)
@@ -259,17 +285,16 @@ def run_mode(binary, base_url, mode, narrow):
 def main():
     if len(sys.argv) != 3:
         raise SystemExit("usage: test_slice_smoke.py BINARY FIXTURE_DIR")
-    global fixture, x11
+    global x11
     try:
         x11 = X11()
     except OSError as error:
         print(f"SKIP: X11/XTest libraries unavailable: {error}")
         return 77
     try:
-        with FixtureServer(sys.argv[2]) as fixture_server:
-            fixture = fixture_server
-            for mode, narrow in (("wide", False), ("narrow", True)):
-                run_mode(sys.argv[1], fixture.base_url, mode, narrow)
+        for mode, narrow in (("wide", False), ("narrow", True)):
+            with FixtureServer(sys.argv[2]) as fixture:
+                run_mode(sys.argv[1], fixture, mode, narrow)
     finally:
         x11.close()
     return 0
