@@ -4,6 +4,8 @@ vala_test_env.set('KITSUNE_CONTRACT_FIXTURES',
 
 subdir('storage')
 subdir('platform')
+subdir('api')
+subdir('ui')
 
 vala_contract_driver = executable('vala-contract-driver',
   'contract_driver.vala',

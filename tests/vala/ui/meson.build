@@ -15,3 +15,5 @@ vala_image_loader_tests = executable('vala-image-loader-tests',
 test('vala_image_loader', vala_image_loader_tests,
   timeout: 120,
 )
+
+subdir('widgets')

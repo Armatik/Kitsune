@@ -25,6 +25,7 @@ subdir('core')
 subdir('api')
 subdir('storage')
 subdir('platform')
+subdir('ui')
 
 # Embed the same Blueprint templates the Python bundle uses as a C resource
 # object, so every native binary linking kitsune_vala_lib can load them.
@@ -48,6 +49,8 @@ kitsune_vala_lib = static_library('kitsune-vala-lib',
   kitsune_api_sources,
   kitsune_storage_sources,
   kitsune_platform_sources,
+  kitsune_ui_sources,
+  kitsune_ui_widget_sources,
   dependencies: kitsune_vala_lib_dependencies,
 )
 
