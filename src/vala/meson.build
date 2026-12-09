@@ -38,6 +38,7 @@ kitsune_vala_lib = static_library('kitsune-vala-lib',
 kitsune_vala_dep = declare_dependency(
   link_with: kitsune_vala_lib,
   dependencies: kitsune_vala_lib_dependencies,
+  include_directories: include_directories('.'),
 )
 
 kitsune_vala = executable('kitsune-vala',

@@ -139,25 +139,51 @@ def test_media_url_fixture_matches_current_url_policy():
         assert user.avatar == case['expected'], case['id']
 
 
-def test_unknown_version_store_fixtures_remain_valid_future_snapshots():
+def test_legacy_unknown_version_stores_drop_contents_but_native_must_be_read_only(
+    mock_positions,
+    tmp_path,
+):
     positions = load_case('storage.watch_positions.unknown_version')
-    queue = load_case('storage.pending_ops.unknown_version')
-
+    queue_data = load_case('storage.pending_ops.unknown_version')
     assert positions['version'] == 99
-    assert positions['entries']['42_1.0']['pos'] == 120.5
-    assert queue['version'] == 99
-    assert queue['ops'][0]['op'] == 'future_operation'
+    assert queue_data['version'] == 99
+
+    positions_source = FIXTURES / 'storage/watch-positions-unknown-version.json'
+    queue_source = FIXTURES / 'storage/pending-ops-unknown-version.json'
+    mock_positions.write_text(positions_source.read_text())
+    queue_path = tmp_path / 'pending_ops.json'
+    queue_path.write_text(queue_source.read_text())
+
+    # Python 1.0.0 is the legacy oracle only. Native stores must reject writes
+    # and preserve unknown versions instead of reproducing this data loss.
+    assert wp._load() == {}
+    assert wp.get_position(42, 1.0) == 0
+    assert PendingQueue.load(queue_path).size() == 0
+    assert mock_positions.read_bytes() == positions_source.read_bytes()
+    assert queue_path.read_bytes() == queue_source.read_bytes()
 
 
-def test_malformed_store_fixtures_are_invalid_json():
-    for case_id in (
-        'storage.watch_positions.malformed',
-        'storage.pending_ops.malformed',
-    ):
-        case = next(case for case in load_manifest()['cases'] if case['id'] == case_id)
+def test_legacy_malformed_stores_load_empty_but_native_must_quarantine(
+    mock_positions,
+    tmp_path,
+):
+    positions_source = FIXTURES / 'storage/watch-positions-malformed.json'
+    queue_source = FIXTURES / 'storage/pending-ops-malformed.json'
+    for source in (positions_source, queue_source):
         try:
-            json.loads((FIXTURES / case['path']).read_text())
+            json.loads(source.read_text())
         except json.JSONDecodeError:
             pass
         else:
-            raise AssertionError(f'{case_id} must contain malformed JSON')
+            raise AssertionError(f'{source.name} must contain malformed JSON')
+
+    mock_positions.write_text(positions_source.read_text())
+    queue_path = tmp_path / 'pending_ops.json'
+    queue_path.write_text(queue_source.read_text())
+
+    # Native recovery must quarantine malformed bytes, not silently continue
+    # with the legacy empty state and overwrite user data on a later save.
+    assert wp._load() == {}
+    assert PendingQueue.load(queue_path).size() == 0
+    assert mock_positions.read_bytes() == positions_source.read_bytes()
+    assert queue_path.read_bytes() == queue_source.read_bytes()
