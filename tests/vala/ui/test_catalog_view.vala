@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+private class CatalogEndpoints : Object {
+    internal ApiTestServer fixture;
+    internal int[] pages = {};
+    internal int[] limits = {};
+    internal int last_page = 1;
+    internal int page_one_count = 2;
+    internal int page_two_count = 2;
+    internal bool fail_next = false;
+    internal bool pause_next = false;
+    internal bool delayed_request_arrived = false;
+
+    private Soup.ServerMessage? delayed_message;
+    private int delayed_page = 0;
+
+    internal CatalogEndpoints () throws GLib.Error {
+        fixture = new ApiTestServer ();
+        fixture.server.add_handler ("/anime/catalog/releases", handle_catalog);
+    }
+
+    ~CatalogEndpoints () {
+        release_delayed ();
+    }
+
+    internal void release_delayed () {
+        if (delayed_message != null) {
+            var message = delayed_message;
+            delayed_message = null;
+            respond (message, delayed_page);
+        }
+    }
+
+    private static string response_body (int page, int last_page, int count) {
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("data");
+        builder.begin_array ();
+        for (int index = 0; index < count; index++) {
+            int id = (page - 1) * 100 + index + 1;
+            builder.begin_object ();
+            builder.set_member_name ("id");
+            builder.add_int_value (id);
+            builder.set_member_name ("alias");
+            builder.add_string_value ("release-%d".printf (id));
+            builder.set_member_name ("name");
+            builder.begin_object ();
+            builder.set_member_name ("main");
+            builder.add_string_value ("Release %d".printf (id));
+            builder.end_object ();
+            builder.end_object ();
+        }
+        builder.end_array ();
+        builder.set_member_name ("meta");
+        builder.begin_object ();
+        builder.set_member_name ("pagination");
+        builder.begin_object ();
+        builder.set_member_name ("current_page");
+        builder.add_int_value (page);
+        builder.set_member_name ("total_pages");
+        builder.add_int_value (last_page);
+        builder.set_member_name ("total");
+        builder.add_int_value (last_page * 100);
+        builder.end_object ();
+        builder.end_object ();
+        builder.end_object ();
+        var generator = new Json.Generator ();
+        generator.set_root (builder.get_root ());
+        return generator.to_data (null);
+    }
+
+    private void respond (Soup.ServerMessage message, int page) {
+        int count = page == 1 ? page_one_count : page_two_count;
+        if (page > 1 && page == last_page) {
+            count = page_two_count;
+        } else if (page > 1) {
+            count = 2;
+        }
+        string body = response_body (page, last_page, count);
+        message.set_status (200, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        message.unpause ();
+    }
+
+    private void handle_catalog (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        int page = 0;
+        int limit = 0;
+        try {
+            var params = GLib.Uri.parse_params (message.get_uri ().get_query () ?? "", -1, "&", GLib.UriParamsFlags.NONE);
+            page = int.parse (params.get ("page") ?? "0");
+            limit = int.parse (params.get ("limit") ?? "0");
+        } catch (GLib.UriError error) {
+        }
+        pages += page;
+        limits += limit;
+        if (fail_next) {
+            fail_next = false;
+            message.set_status (500, null);
+            return;
+        }
+        if (pause_next) {
+            pause_next = false;
+            delayed_request_arrived = true;
+            delayed_message = message;
+            delayed_page = page;
+            message.pause ();
+            return;
+        }
+        respond (message, page);
+    }
+}
+
+private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.get_type () == type) {
+            return child;
+        }
+        var found = find_descendant (child, type);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button? find_button (Gtk.Widget root, string label) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.get_label () == label) {
+            return button;
+        }
+        var found = find_button (child, label);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.FlowBox flowbox_of (Kitsune.CatalogView view) {
+    return find_descendant (view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+}
+
+private int card_count (Kitsune.CatalogView view) {
+    int count = 0;
+    var flowbox = flowbox_of (view);
+    for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        count++;
+    }
+    return count;
+}
+
+private Kitsune.ReleaseCard? first_card (Kitsune.CatalogView view) {
+    return flowbox_of (view).get_first_child () as Kitsune.ReleaseCard;
+}
+
+private Gtk.Label end_label_of (Kitsune.CatalogView view) {
+    var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
+    return find_descendant (grid, typeof (Gtk.Label)) as Gtk.Label;
+}
+
+private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (!condition ()) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return false;
+        }
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    return true;
+}
+
+private void spin_for (int milliseconds) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (timer.elapsed () * 1000 < milliseconds) {
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+}
+
+private Kitsune.ImageLoader test_image_loader () {
+    var directory = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-catalog-view-XXXXXX"));
+    return new Kitsune.ImageLoader (directory);
+}
+
+private Kitsune.CatalogView catalog_view (CatalogEndpoints endpoints) {
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+    return new Kitsune.CatalogView (client, test_image_loader ());
+}
+
+private Gtk.Window show_view (Kitsune.CatalogView view, int width = 800, int height = 700) {
+    var window = new Gtk.Window ();
+    window.set_default_size (width, height);
+    window.set_child (view);
+    window.present ();
+    return window;
+}
+
+private void test_two_pages_viewport_limit_and_activation () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.last_page = 2;
+    endpoints.page_one_count = 12;
+    endpoints.page_two_count = 4;
+    var view = catalog_view (endpoints);
+    var window = show_view (view, 1152, 1000);
+
+    assert (spin_until (() => endpoints.pages.length == 2 && card_count (view) == 16));
+    assert (endpoints.pages[0] == 1);
+    assert (endpoints.pages[1] == 2);
+    assert (endpoints.limits[0] == 12);
+    assert (endpoints.limits[1] == 24);
+    assert (first_card (view).release.id == 1);
+
+    Kitsune.Release? activated = null;
+    view.release_activated.connect ((release) => { activated = release; });
+    GLib.Signal.emit_by_name (flowbox_of (view), "child-activated", first_card (view));
+    assert (activated != null);
+    assert (activated.id == 1);
+    window.destroy ();
+}
+
+private void test_error_then_retry_requests_same_page () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.fail_next = true;
+    var view = catalog_view (endpoints);
+    var window = show_view (view);
+
+    assert (spin_until (() => find_button (view, "Retry") != null));
+    assert (endpoints.pages.length == 1);
+    GLib.Signal.emit_by_name (find_button (view, "Retry"), "clicked");
+    assert (spin_until (() => card_count (view) == 2));
+    assert (endpoints.pages.length == 2);
+    assert (endpoints.pages[1] == 1);
+    assert (find_button (view, "Retry") == null);
+    window.destroy ();
+}
+
+private void test_empty_catalog_shows_plain_end () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.page_one_count = 0;
+    var view = catalog_view (endpoints);
+    var window = show_view (view);
+
+    assert (spin_until (() => end_label_of (view).get_visible ()));
+    assert (end_label_of (view).get_label () == "That's all!");
+    assert (card_count (view) == 0);
+    assert (find_button (view, "Retry") == null);
+    window.destroy ();
+}
+
+private void test_refresh_cancellation_does_not_corrupt_fresh_page () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.last_page = 2;
+    endpoints.pause_next = true;
+    var view = catalog_view (endpoints);
+    var window = show_view (view);
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+
+    endpoints.pause_next = true;
+    endpoints.delayed_request_arrived = false;
+    view.refresh ();
+    assert (spin_until (() => endpoints.delayed_request_arrived && endpoints.pages.length == 2));
+    spin_for (50);
+    assert (find_button (view, "Retry") == null);
+
+    endpoints.release_delayed ();
+    assert (spin_until (() => endpoints.pages.length == 3 && card_count (view) == 4));
+    assert (endpoints.pages[0] == 1);
+    assert (endpoints.pages[1] == 1);
+    assert (endpoints.pages[2] == 2);
+    assert (find_button (view, "Retry") == null);
+    window.destroy ();
+}
+
+private void test_batches_pause_while_unmapped_and_resume_on_map () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.page_one_count = 6;
+    endpoints.pause_next = true;
+    var view = catalog_view (endpoints);
+    var window = show_view (view);
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+    window.hide ();
+    endpoints.release_delayed ();
+    spin_for (50);
+    assert (card_count (view) == 0);
+
+    window.present ();
+    assert (spin_until (() => card_count (view) == 6));
+    window.destroy ();
+}
+
+private void test_narrow_delegates_to_grid () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.pause_next = true;
+    var view = catalog_view (endpoints);
+    view.set_narrow (true);
+    assert (flowbox_of (view).get_min_children_per_line () == 1);
+    assert (flowbox_of (view).get_max_children_per_line () == 1);
+    view.set_narrow (false);
+    assert (flowbox_of (view).get_min_children_per_line () == 2);
+    assert (flowbox_of (view).get_max_children_per_line () == 6);
+    endpoints.release_delayed ();
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    Gtk.init ();
+    Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
+
+    Test.add_func ("/catalog-view/two-pages-viewport-activation", test_two_pages_viewport_limit_and_activation);
+    Test.add_func ("/catalog-view/error-retry", test_error_then_retry_requests_same_page);
+    Test.add_func ("/catalog-view/empty", test_empty_catalog_shows_plain_end);
+    Test.add_func ("/catalog-view/refresh-cancellation", test_refresh_cancellation_does_not_corrupt_fresh_page);
+    Test.add_func ("/catalog-view/unmap-batch", test_batches_pause_while_unmapped_and_resume_on_map);
+    Test.add_func ("/catalog-view/narrow", test_narrow_delegates_to_grid);
+    return Test.run ();
+}

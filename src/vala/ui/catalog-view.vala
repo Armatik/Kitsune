@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+public class Kitsune.CatalogView : Gtk.Box {
+    private const int CARD_WIDTH_PX = 192;
+    private const int CARD_HEIGHT_PX = 312;
+    private const int BUFFER_ROWS = 1;
+    private const int MIN_PAGE_LIMIT = 6;
+    private const int MAX_PAGE_LIMIT = 36;
+    private const int DEFAULT_PAGE_LIMIT = 12;
+    private const int BATCH_SIZE = 4;
+    private const double NEAR_END_OFFSET = 200;
+
+    public ApiClient client { get; construct; }
+    public ImageLoader image_loader { get; construct; }
+    public signal void release_activated (Release release);
+
+    private ContentGrid grid;
+    private int page = 0;
+    private int last_page = 1;
+    private bool loading = false;
+    private bool reached_end = false;
+    private bool failed = false;
+    private int page_limit = 0;
+    private Release[] pending_releases = {};
+    private uint batch_idle = 0;
+    private uint recheck_idle = 0;
+    private GLib.Cancellable? request_cancellable = null;
+    private uint request_generation = 0;
+
+    public CatalogView (ApiClient client, ImageLoader image_loader) {
+        Object (orientation: Gtk.Orientation.VERTICAL, client: client, image_loader: image_loader);
+    }
+
+    construct {
+        grid = new ContentGrid ();
+        append (grid);
+        grid.scroll_near_end.connect (on_scroll_near_end);
+        grid.child_activated.connect (on_child_activated);
+        grid.retry.connect (retry);
+        grid.get_scrolled_window ().get_vadjustment ().changed.connect (on_viewport_changed);
+        map.connect (on_map);
+        load_next_page ();
+    }
+
+    public override void dispose () {
+        cancel_batch ();
+        cancel_recheck ();
+        request_generation++;
+        if (request_cancellable != null) {
+            request_cancellable.cancel ();
+            request_cancellable = null;
+        }
+        base.dispose ();
+    }
+
+    public override void unmap () {
+        cancel_batch ();
+        cancel_recheck ();
+        base.unmap ();
+    }
+
+    public void set_narrow (bool narrow) {
+        grid.set_narrow (narrow);
+    }
+
+    public void retry () {
+        grid.clear_error ();
+        loading = false;
+        reached_end = false;
+        failed = false;
+        load_next_page ();
+    }
+
+    public void refresh () {
+        request_generation++;
+        if (request_cancellable != null) {
+            request_cancellable.cancel ();
+            request_cancellable = null;
+        }
+        pending_releases = {};
+        cancel_batch ();
+        cancel_recheck ();
+        page = 0;
+        last_page = 1;
+        loading = false;
+        reached_end = false;
+        failed = false;
+        grid.clear ();
+        load_next_page ();
+    }
+
+    private int compute_page_limit () {
+        if (page_limit != 0) {
+            return page_limit;
+        }
+        Gtk.Allocation allocation;
+        grid.get_scrolled_window ().get_allocation (out allocation);
+        if (allocation.width <= 0 || allocation.height <= 0) {
+            return DEFAULT_PAGE_LIMIT;
+        }
+        int cards_per_row = int.max (1, allocation.width / CARD_WIDTH_PX);
+        int visible_rows = int.max (1, allocation.height / CARD_HEIGHT_PX);
+        int limit = (visible_rows + BUFFER_ROWS) * cards_per_row;
+        page_limit = int.max (MIN_PAGE_LIMIT, int.min (MAX_PAGE_LIMIT, limit));
+        return page_limit;
+    }
+
+    private void load_next_page () {
+        if (page >= last_page) {
+            show_end ();
+            return;
+        }
+        loading = true;
+        page++;
+        grid.set_spinner_visible (true);
+        request_generation++;
+        uint generation = request_generation;
+        if (request_cancellable != null) {
+            request_cancellable.cancel ();
+        }
+        var cancellable = new GLib.Cancellable ();
+        request_cancellable = cancellable;
+        client.get_catalog.begin (page, compute_page_limit (), cancellable, (source, result) => {
+            if (generation != request_generation) {
+                return;
+            }
+            try {
+                var response = client.get_catalog.end (result);
+                loading = false;
+                failed = false;
+                last_page = response.meta.last_page;
+                pending_releases = response.releases;
+                add_pending_batch ();
+            } catch (ApiError error) {
+                loading = false;
+                if (error.code != ApiError.CANCELLED) {
+                    failed = true;
+                    page = int.max (0, page - 1);
+                    grid.show_error ();
+                }
+            }
+        });
+    }
+
+    private void on_scroll_near_end () {
+        if (!loading && !reached_end && !failed) {
+            load_next_page ();
+        }
+    }
+
+    private void on_viewport_changed (Gtk.Adjustment adjustment) {
+        if (loading || reached_end || failed || pending_releases.length > 0 || batch_idle != 0) {
+            return;
+        }
+        if (adjustment.get_upper () - adjustment.get_value () <= adjustment.get_page_size () + NEAR_END_OFFSET) {
+            load_next_page ();
+        }
+    }
+
+    private bool add_pending_batch () {
+        batch_idle = 0;
+        if (!get_mapped ()) {
+            return GLib.Source.REMOVE;
+        }
+        int count = int.min (BATCH_SIZE, pending_releases.length);
+        for (int index = 0; index < count; index++) {
+            grid.append_child (new ReleaseCard (pending_releases[index], image_loader));
+        }
+        if (count < pending_releases.length) {
+            Release[] remaining = {};
+            for (int index = count; index < pending_releases.length; index++) {
+                remaining += pending_releases[index];
+            }
+            pending_releases = remaining;
+        } else {
+            pending_releases = {};
+        }
+
+        if (pending_releases.length > 0) {
+            batch_idle = GLib.Idle.add (add_pending_batch);
+        } else {
+            grid.set_spinner_visible (false);
+            if (page >= last_page) {
+                show_end ();
+            } else {
+                cancel_recheck ();
+                recheck_idle = GLib.Idle.add (recheck_near_end);
+            }
+        }
+        return GLib.Source.REMOVE;
+    }
+
+    private bool recheck_near_end () {
+        recheck_idle = 0;
+        on_viewport_changed (grid.get_scrolled_window ().get_vadjustment ());
+        return GLib.Source.REMOVE;
+    }
+
+    private void show_end () {
+        reached_end = true;
+        grid.show_end ();
+    }
+
+    private void on_map () {
+        if (pending_releases.length > 0 && batch_idle == 0) {
+            batch_idle = GLib.Idle.add (add_pending_batch);
+        }
+    }
+
+    private void on_child_activated (Gtk.FlowBoxChild child) {
+        var card = child as ReleaseCard;
+        if (card != null) {
+            release_activated (card.release);
+        }
+    }
+
+    private void cancel_batch () {
+        if (batch_idle != 0) {
+            GLib.Source.remove (batch_idle);
+            batch_idle = 0;
+        }
+    }
+
+    private void cancel_recheck () {
+        if (recheck_idle != 0) {
+            GLib.Source.remove (recheck_idle);
+            recheck_idle = 0;
+        }
+    }
+}

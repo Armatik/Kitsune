@@ -26,4 +26,21 @@ test('vala_release_view', vala_release_view_tests,
   is_parallel: false,
 )
 
+vala_catalog_test_server = configure_file(
+  input: '../api_test_server.vala',
+  output: 'api_test_server.vala',
+  copy: true,
+)
+
+vala_catalog_view_tests = executable('vala-catalog-view-tests',
+  'test_catalog_view.vala',
+  vala_catalog_test_server,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_catalog_view', vala_catalog_view_tests,
+  timeout: 120,
+  is_parallel: false,
+)
+
 subdir('widgets')

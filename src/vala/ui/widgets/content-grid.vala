@@ -66,6 +66,10 @@ public class Kitsune.ContentGrid : Gtk.Box {
         pull_refresh_css_registered = true;
     }
 
+    public Gtk.ScrolledWindow get_scrolled_window () {
+        return scrolled;
+    }
+
     public void set_narrow (bool narrow) {
         if (narrow) {
             flowbox.set_min_children_per_line (1);
