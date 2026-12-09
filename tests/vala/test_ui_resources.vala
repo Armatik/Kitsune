@@ -33,10 +33,6 @@ private class Kitsune.ReleaseView : Adw.NavigationPage {
     [GtkCallback] private void on_bp_unapply () {}
 }
 
-[GtkTemplate (ui = "/net/armatik/Kitsune/release_card.ui")]
-private class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
-}
-
 private int critical_count = 0;
 
 private void count_critical (string? domain, GLib.LogLevelFlags level, string message) {
@@ -69,8 +65,15 @@ private void test_content_grid_template () {
 
 private void test_release_card_template () {
     critical_count = 0;
-    var card = new Kitsune.ReleaseCard ();
-    assert (card != null);
+    try {
+        var cache_root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-ui-resources-XXXXXX"));
+        var release = new Kitsune.Release ();
+        var card = new Kitsune.ReleaseCard (release, new Kitsune.ImageLoader (cache_root));
+        assert (card != null);
+        cache_root.delete (null);
+    } catch (GLib.Error error) {
+        GLib.error ("Could not create image cache: %s", error.message);
+    }
     assert (critical_count == 0);
 }
 

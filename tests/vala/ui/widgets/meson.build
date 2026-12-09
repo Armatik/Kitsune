@@ -16,3 +16,20 @@ test('vala_content_grid', vala_content_grid_tests,
   env: vala_test_env,
   is_parallel: false,
 )
+
+# Keep the mirrored source beside this build file for valac's generated C paths.
+test_release_card_source = configure_file(
+  input: '../test_release_card.vala',
+  output: 'test_release_card.vala',
+  copy: true,
+)
+
+vala_release_card_tests = executable('vala-release-card-tests',
+  test_release_card_source,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_release_card', vala_release_card_tests,
+  env: vala_test_env,
+  is_parallel: false,
+)
