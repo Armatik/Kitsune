@@ -1,0 +1,27 @@
+{
+  "data": [
+    {
+      "id": 7,
+      "alias": "smoke-release-7",
+      "name": {"main": "Slice Smoke 7"},
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026
+    },
+    {
+      "id": 8,
+      "alias": "smoke-release-8",
+      "name": {"main": "Slice Smoke 8"},
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026
+    }
+  ],
+  "meta": {
+    "pagination": {
+      "current_page": 2,
+      "total_pages": 2,
+      "total": 8
+    }
+  }
+}

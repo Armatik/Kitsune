@@ -1,0 +1,32 @@
+{
+  "id": 1,
+  "alias": "smoke-release",
+  "name": {
+    "main": "Slice Smoke",
+    "english": "Slice Smoke",
+    "alternative": null
+  },
+  "description": "Read-only slice acceptance fixture.",
+  "poster": {"src": "/poster.png", "preview": "/poster.png"},
+  "type": {"value": "TV"},
+  "year": 2026,
+  "season": {"value": "winter"},
+  "age_rating": {"value": "R12_PLUS", "is_adult": false},
+  "episodes_total": 1,
+  "is_ongoing": false,
+  "publish_day": {"value": 1, "description": "Monday"},
+  "genres": [{"id": 1, "name": "Slice of life", "total_releases": 1}],
+  "episodes": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "Acceptance",
+      "ordinal": 1,
+      "duration": 60,
+      "sort_order": 1,
+      "opening": {"start": 0, "stop": 0},
+      "ending": {"start": 0, "stop": 0}
+    }
+  ],
+  "members": [],
+  "torrents": []
+}

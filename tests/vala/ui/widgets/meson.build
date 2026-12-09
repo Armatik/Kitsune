@@ -12,10 +12,18 @@ vala_content_grid_tests = executable('vala-content-grid-tests',
   dependencies: kitsune_vala_dep,
 )
 
-test('vala_content_grid', vala_content_grid_tests,
-  env: vala_test_env,
-  is_parallel: false,
-)
+if xvfb_run.found()
+  test('vala_content_grid', xvfb_run,
+    args: ['-a', vala_content_grid_tests.full_path()],
+    env: vala_test_env,
+    is_parallel: false,
+  )
+else
+  test('vala_content_grid', vala_content_grid_tests,
+    env: vala_test_env,
+    is_parallel: false,
+  )
+endif
 
 # Keep the mirrored source beside this build file for valac's generated C paths.
 test_release_card_source = configure_file(
@@ -29,7 +37,15 @@ vala_release_card_tests = executable('vala-release-card-tests',
   dependencies: kitsune_vala_dep,
 )
 
-test('vala_release_card', vala_release_card_tests,
-  env: vala_test_env,
-  is_parallel: false,
-)
+if xvfb_run.found()
+  test('vala_release_card', xvfb_run,
+    args: ['-a', vala_release_card_tests.full_path()],
+    env: vala_test_env,
+    is_parallel: false,
+  )
+else
+  test('vala_release_card', vala_release_card_tests,
+    env: vala_test_env,
+    is_parallel: false,
+  )
+endif

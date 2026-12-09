@@ -12,19 +12,34 @@ vala_image_loader_tests = executable('vala-image-loader-tests',
   dependencies: kitsune_vala_dep,
 )
 
-test('vala_image_loader', vala_image_loader_tests,
-  timeout: 120,
-)
+if xvfb_run.found()
+  test('vala_image_loader', xvfb_run,
+    args: ['-a', vala_image_loader_tests.full_path()],
+    timeout: 120,
+  )
+else
+  test('vala_image_loader', vala_image_loader_tests,
+    timeout: 120,
+  )
+endif
 
 vala_release_view_tests = executable('vala-release-view-tests',
   'test_release_view.vala',
   dependencies: kitsune_vala_dep,
 )
 
-test('vala_release_view', vala_release_view_tests,
-  timeout: 120,
-  is_parallel: false,
-)
+if xvfb_run.found()
+  test('vala_release_view', xvfb_run,
+    args: ['-a', vala_release_view_tests.full_path()],
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_release_view', vala_release_view_tests,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
 
 vala_catalog_test_server = configure_file(
   input: '../api_test_server.vala',
@@ -38,19 +53,35 @@ vala_catalog_view_tests = executable('vala-catalog-view-tests',
   dependencies: kitsune_vala_dep,
 )
 
-test('vala_catalog_view', vala_catalog_view_tests,
-  timeout: 120,
-  is_parallel: false,
-)
+if xvfb_run.found()
+  test('vala_catalog_view', xvfb_run,
+    args: ['-a', vala_catalog_view_tests.full_path()],
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_catalog_view', vala_catalog_view_tests,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
 
 vala_window_tests = executable('vala-window-tests',
   'test_window.vala',
   dependencies: kitsune_vala_dep,
 )
 
-test('vala_window', vala_window_tests,
-  timeout: 120,
-  is_parallel: false,
-)
+if xvfb_run.found()
+  test('vala_window', xvfb_run,
+    args: ['-a', vala_window_tests.full_path()],
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_window', vala_window_tests,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
 
 subdir('widgets')

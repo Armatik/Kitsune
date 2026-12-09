@@ -1,0 +1,69 @@
+{
+  "data": [
+    {
+      "id": 1,
+      "alias": "smoke-release",
+      "name": {"main": "Slice Smoke", "english": "Slice Smoke", "alternative": null},
+      "description": "Read-only slice acceptance fixture.",
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026,
+      "season": {"value": "winter"},
+      "age_rating": {"value": "R12_PLUS", "is_adult": false},
+      "episodes_total": 1,
+      "is_ongoing": false,
+      "publish_day": {"value": 1, "description": "Monday"},
+      "genres": [],
+      "episodes": [],
+      "members": [],
+      "torrents": []
+    },
+    {
+      "id": 2,
+      "alias": "smoke-release-2",
+      "name": {"main": "Slice Smoke 2"},
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026
+    },
+    {
+      "id": 3,
+      "alias": "smoke-release-3",
+      "name": {"main": "Slice Smoke 3"},
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026
+    },
+    {
+      "id": 4,
+      "alias": "smoke-release-4",
+      "name": {"main": "Slice Smoke 4"},
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026
+    },
+    {
+      "id": 5,
+      "alias": "smoke-release-5",
+      "name": {"main": "Slice Smoke 5"},
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026
+    },
+    {
+      "id": 6,
+      "alias": "smoke-release-6",
+      "name": {"main": "Slice Smoke 6"},
+      "poster": {"src": "/poster.png", "preview": "/poster.png"},
+      "type": {"value": "TV"},
+      "year": 2026
+    }
+  ],
+  "meta": {
+    "pagination": {
+      "current_page": 1,
+      "total_pages": 2,
+      "total": 8
+    }
+  }
+}
