@@ -6,6 +6,13 @@ private const string FULL_RELEASE_JSON = """
   "alias": "fixture-release",
   "name": {"main": "Fixture title", "english": "Fixture English"},
   "description": "Fixture description",
+  "type": {"value": "TV"},
+  "year": 2024,
+  "season": {"value": "winter"},
+  "age_rating": {"value": "R18_PLUS", "is_adult": true},
+  "episodes_total": 2,
+  "is_ongoing": true,
+  "publish_day": {"description": "Monday"},
   "genres": [{"id": 1, "name": "Drama"}, {"id": 2, "name": "Comedy"}],
   "episodes": [
     {"id": "episode-1", "name": "Beginning", "ordinal": 1, "sort_order": 1, "duration": 1440},
@@ -20,16 +27,122 @@ private const string EMPTY_RELEASE_JSON = """
 {"id": 43, "alias": "empty-release", "name": {"main": "Empty title"}, "episodes": [], "members": [], "torrents": []}
 """;
 
+private const string PNG_RED = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+private const string TEST_CERT_PEM = """-----BEGIN CERTIFICATE-----
+MIIDJDCCAgygAwIBAgIUOQz/zQhQLPa2DlQNV3XC9Frcom0wDQYJKoZIhvcNAQEL
+BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTIwOTIxNTIzMloYDzIxMjYx
+MTE1MjE1MjMyWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwggEiMA0GCSqGSIb3DQEB
+AQUAA4IBDwAwggEKAoIBAQCT+PJWzaZgdInC9WuJNmxPq5RVQx16+I8ZBSSSF1Bs
+L8kvM+/9Eg7sY3RTRAHhqcNQmGcm2+qRxaQ4RCe8YOMHtYvL4PUcgk+7s39SLkOL
+T81aPMEvhXlLuQ6SOqWh4kVM++RGqtST8RoVL3Lvfqc5TL5OLaYtCLVJgW0FJeNj
+3OzP3TFwW+rhceHixSarYmfHqCN5wTnOZAW7T4F//eP9viPZ2sRnohjq110O2gCX
+E9ZZXdHA4qQMifOIAy0E8qmhm6gHB4UTlgg0uzjBFYL57I3rDX0MJnnHpn+T/9H6
+uO/EBwqWHZO9zgEwzGMYJuPSq9a2M4MV0zbzg1MEvk8LAgMBAAGjbDBqMB0GA1Ud
+DgQWBBT8hfD2JseTSUc9Rq8ULzgYJxiNzjAfBgNVHSMEGDAWgBT8hfD2JseTSUc9
+Rq8ULzgYJxiNzjAMBgNVHRMEBTADAQH/MBoGA1UdEQQTMBGHBH8AAAGCCWxvY2Fs
+aG9zdDANBgkqhkiG9w0BAQsFAAOCAQEAiMZ1Dg3mp2slO2BFuRPJ1BuVAQA3Q+ez
+Y7jQDLwTY+7pVUt25PQxvo001O2r+YdLkx1zCz0qZACv225/6rJPLWzldT8KSaq8
+zWXLxBz2O4NSoYeKBoGOPl9yyFK6WblzSWyqF2B7bUJpq5TPSsxv4976YPom/O2X
+x/gvmRrSND9tdWuEMKsHhaHECoiSHgjzJFwxf74Z7xWn+kQTSsHieQcTQdZvPlDY
+ftl84DEEE6wYNB85jqAV93MU9236R7/8/082qnel78gcYiee5WSuFSvN+e+CMxrs
+qK3+gCD5ByRRxxakouxGU8surExUBsl4Ej0d48+i/x+oRoOGv0kstA==
+-----END CERTIFICATE-----
+""";
+
+private const string TEST_KEY_PEM = """-----BEGIN PRIVATE KEY-----
+MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCT+PJWzaZgdInC
+9WuJNmxPq5RVQx16+I8ZBSSSF1BsL8kvM+/9Eg7sY3RTRAHhqcNQmGcm2+qRxaQ4
+RCe8YOMHtYvL4PUcgk+7s39SLkOLT81aPMEvhXlLuQ6SOqWh4kVM++RGqtST8RoV
+L3Lvfqc5TL5OLaYtCLVJgW0FJeNj3OzP3TFwW+rhceHixSarYmfHqCN5wTnOZAW7
+T4F//eP9viPZ2sRnohjq110O2gCXE9ZZXdHA4qQMifOIAy0E8qmhm6gHB4UTlgg0
+uzjBFYL57I3rDX0MJnnHpn+T/9H6uO/EBwqWHZO9zgEwzGMYJuPSq9a2M4MV0zbz
+g1MEvk8LAgMBAAECggEAAQcXGR7nhhROdUytY7AS6NYTuyiIAWJ4N/UZr8FlXRhT
+M4vkTE5+TQpUdKmXFmv5P8uMgoVqJ9CxbHSeDrMLkJz5rL+nZCchik0GWC9FvSd0
+5n4Kh3EhX7MYKfrUoKmzeoPmA3mh7VRyLm3RxLO3/Jq5raL9MaM1rcjY1X18X/qr
+ntOhVTLfOqnk63Qb34iGosUoKrirAiEWqjoBcs+jWldYwmldUCBIPHuDENhDC4Jc
+7EFhKHBrAi+gOMgji6wFRCvgQxfMw1HjGH2bL1lmvFIOz1L8Tle586iOVswN/nlT
+tDEVBIGCTjF0F1QnfnUvTyOGAZrNFIBDMp38nR5y8QKBgQDGPR+1a4CjcaQLwBeu
+qMMghV+N4XpeEuycrKJmzGyPi27KztspAXbPuqF8ALJABQz2OC7LtYu3RtiLrkPV
+scF63MeCYnNwI1EIFH+dncDbJaVphd19TquE1yGsjPLg6ej9ntZ3bjFv1CPqRvt9
+K3nN122qaBch4+2z7GnSF9D/MQKBgQC/FmVHzx93sSoHPxB13jbyKk8udQe8oaJF
+WmorlW3N8X6hE41+oGvC/kuxbEWfhASR+pSvWCmVuW5vNtB/pS0Xyed+nkNcNM1A
+B9dM/DF0te3UaK1ZE2ubA+sYMgrnNQCXBVhjxLtommdID6Rg2LP3VZt0gWaERUuT
+N+1pDnM6+wKBgFJejXFVZNME4hPb0jtJdiJqKKUMXkr+dAA5nxU1tZoDZpqwTtIA
+AL0ZoAWlSGtfbd5Uw+Ty30XdExce5qLBRFJnsCJWA/9BPWctFUWJidvFDbEF5V0u
+tgfxV9WZj0WzC5NuT1C6oaIEtJOgwNhmmyrTa4bVz17OlTMgdWvNZ5LRAoGAeP2d
+M1KaAhdTHTN5IKiK8dqIOEoxk+Zj8LXG88GxvOxj2Wmf9cVtdhG9q6F6k/3rRuL6
+seuIqRy4KAL1EV1sp9tXkHx0+jUUoK5WTJCCX/uxkwSUfgol4AkjGjbVYH/W18iy
+prkyUJEzRBVjZ07O5JR30dT9LFMT/ysyT4quu3ECgYB0AC8DcFKume0xqR3itXB6
+rqPrySE4JsZeXXIjsrD5r9ATBgdvIijVfdVXK/YRN1Jbw8fq78TcUT+G135xIxg9
+7Z+JkGwHMgLN3s446kfv7VjqETHuuymPa0+vO0zNhKthw4fzNhwP8nCdEo3hn6sl
+lHFMHP0T+WKtEVXB8Y3n/w==
+-----END PRIVATE KEY-----
+""";
+
+private class PosterEndpoints : Object {
+    internal Soup.Server server;
+    internal string base_url;
+    private Soup.ServerMessage? delayed_old = null;
+
+    internal PosterEndpoints () throws GLib.Error {
+        var certificate = new GLib.TlsCertificate.from_pem (TEST_CERT_PEM + TEST_KEY_PEM, -1);
+        server = new Soup.Server ("server-header", "Kitsune-Test", "tls-certificate", certificate);
+        server.add_handler (null, handle_request);
+        server.listen_local (0, Soup.ServerListenOptions.HTTPS);
+        base_url = "https://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
+    }
+
+    internal void release_old_poster () {
+        if (delayed_old != null) {
+            delayed_old.set_status (200, null);
+            delayed_old.set_response ("image/png", Soup.MemoryUse.COPY, GLib.Base64.decode (PNG_RED));
+            delayed_old.unpause ();
+            delayed_old = null;
+        }
+    }
+
+    private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        if (path == "/old.png") {
+            delayed_old = message;
+            message.pause ();
+            return;
+        }
+        message.set_status (200, null);
+        message.set_response ("image/png", Soup.MemoryUse.COPY, GLib.Base64.decode (PNG_RED));
+    }
+}
+
 private class ReleaseEndpoints : Object {
     internal Soup.Server server;
     internal string base_url;
     internal bool fail_release = false;
     internal bool with_franchise = false;
+    internal bool delay_first_related = false;
     internal int release_requests = 0;
+    internal int related_requests = 0;
+    internal string release_json = FULL_RELEASE_JSON;
+    private Soup.ServerMessage? delayed_related_message = null;
+
+    internal void release_related () {
+        if (delayed_related_message != null) {
+            respond_franchise (delayed_related_message);
+            delayed_related_message.unpause ();
+            delayed_related_message = null;
+        }
+    }
+
+    private void respond_franchise (Soup.ServerMessage message) {
+        message.set_status (200, null);
+        string body = with_franchise
+            ? "[{\"id\":\"franchise\",\"name\":\"Fixture franchise\",\"franchise_releases\":[{\"release\":{\"id\":42,\"name\":{\"main\":\"Fixture title\"}}},{\"release\":{\"id\":44,\"name\":{\"main\":\"Related title\"}}}]}]"
+            : "[]";
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+    }
 
     internal ReleaseEndpoints () throws GLib.Error {
         server = new Soup.Server (null);
-        server.add_handler ("/anime", handle_request);
+        server.add_handler ("/", handle_request);
         server.listen_local (0, 0);
         var uris = server.get_uris ();
         base_url = "http://127.0.0.1:%u".printf (uris.data.get_port ());
@@ -43,15 +156,21 @@ private class ReleaseEndpoints : Object {
                 return;
             }
             message.set_status (200, null);
-            message.set_response ("application/json", Soup.MemoryUse.COPY, FULL_RELEASE_JSON.data);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, release_json.data);
             return;
         }
         if (path.has_prefix ("/anime/franchises/release/")) {
-            message.set_status (200, null);
-            string body = with_franchise
-                ? "[{\"id\":\"franchise\",\"name\":\"Fixture franchise\",\"franchise_releases\":[{\"release\":{\"id\":42,\"name\":{\"main\":\"Fixture title\"}}},{\"release\":{\"id\":44,\"name\":{\"main\":\"Related title\"}}}]}]"
-                : "[]";
-            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+            related_requests++;
+            if (delay_first_related && related_requests == 1) {
+                delayed_related_message = message;
+                message.pause ();
+                return;
+            }
+            respond_franchise (message);
+            return;
+        }
+        if (path == "/old.png" || path == "/new.png") {
+            message.set_status (404, null);
             return;
         }
         message.set_status (404, null);
@@ -92,6 +211,32 @@ private bool has_label (Gtk.Widget root, string text) {
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         if (has_label (child, text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private Gtk.Label? find_label (Gtk.Widget root, string text) {
+    var label = root as Gtk.Label;
+    if (label != null && label.get_label () == text) {
+        return label;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_label (child, text);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private bool has_opacity (Gtk.Widget root, double expected) {
+    if (GLib.Math.fabs (root.opacity - expected) < 0.001) {
+        return true;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (has_opacity (child, expected)) {
             return true;
         }
     }
@@ -170,6 +315,15 @@ private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000)
     return true;
 }
 
+private void spin_for (int milliseconds) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (timer.elapsed () * 1000 < milliseconds) {
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+}
+
 private Kitsune.Release release_from_json (string source) {
     try {
         var parser = new Json.Parser ();
@@ -183,6 +337,19 @@ private Kitsune.Release release_from_json (string source) {
 private Kitsune.ImageLoader test_image_loader () {
     var directory = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-release-view-XXXXXX"));
     return new Kitsune.ImageLoader (directory);
+}
+
+private Kitsune.ImageLoader poster_image_loader () {
+    try {
+        var directory = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-release-view-posters-XXXXXX"));
+        var anchors = directory.get_child ("anchors.pem");
+        GLib.FileUtils.set_contents (anchors.get_path (), TEST_CERT_PEM, -1);
+        var session = new Soup.Session ();
+        session.tls_database = GLib.TlsFileDatabase.@new (anchors.get_path ());
+        return new Kitsune.ImageLoader (directory, session);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
 }
 
 private Adw.ApplicationWindow show_view (Kitsune.ReleaseView view, int width = 900) {
@@ -206,6 +373,22 @@ private void test_fixture_population () {
     assert (has_label (view, "Fixture English"));
     assert (has_label (view, "Drama"));
     assert (has_label (view, "Comedy"));
+    assert (has_label (view, "Type:"));
+    assert (has_label (view, "TV"));
+    assert (has_label (view, "Year:"));
+    assert (has_label (view, "2024"));
+    assert (has_label (view, "Season:"));
+    assert (has_label (view, "winter"));
+    assert (has_label (view, "Age rating:"));
+    assert (has_label (view, "18+"));
+    assert (has_label (view, "Episodes:"));
+    assert (has_label (view, "2"));
+    assert (has_label (view, "Status:"));
+    assert (has_label (view, "Ongoing"));
+    assert (has_label (view, "Release day:"));
+    assert (has_label (view, "Monday"));
+    var description = find_label (view, "Fixture description");
+    assert (description != null && description.get_visible ());
     assert (has_label (view, "1. Beginning"));
     assert (has_label (view, "24 min"));
     assert (has_label (view, "Episode 2"));
@@ -234,6 +417,40 @@ private void test_refresh_error_then_retry () {
     assert (spin_until (() => has_label (view, "1. Beginning")));
     assert (endpoints.release_requests == 2);
     assert (find_button (view, "Retry") == null);
+    window.destroy ();
+}
+
+private void test_prepopulated_refresh_error_then_retry () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var release = release_from_json (FULL_RELEASE_JSON);
+    var view = new Kitsune.ReleaseView (release, client, test_image_loader ());
+    var window = show_view (view);
+
+    assert (spin_until (() => find_button (view, "Retry") != null));
+    assert (endpoints.release_requests == 1);
+    endpoints.fail_release = false;
+    var retry = find_button (view, "Retry");
+    GLib.Signal.emit_by_name (retry, "clicked");
+    assert (spin_until (() => endpoints.release_requests == 2 && find_button (view, "Retry") == null));
+    window.destroy ();
+}
+
+private void test_retry_restarts_delayed_related () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.with_franchise = true;
+    endpoints.delay_first_related = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var release = release_from_json (FULL_RELEASE_JSON);
+    var view = new Kitsune.ReleaseView (release, client, test_image_loader ());
+    var window = show_view (view);
+
+    assert (spin_until (() => endpoints.related_requests == 1 && endpoints.release_requests == 1));
+    view.retry ();
+    assert (spin_until (() => endpoints.related_requests == 2));
+    assert (spin_until (() => find_action_row (view, "Related title") != null));
+    endpoints.release_related ();
     window.destroy ();
 }
 
@@ -268,6 +485,43 @@ private void test_related_loads_and_activates () {
     window.destroy ();
 }
 
+private void test_background_poster_becomes_visible () {
+    var endpoints = new ReleaseEndpoints ();
+    var posters = new PosterEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    string json = "{\"id\":42,\"name\":{\"main\":\"Poster\"},\"poster\":{\"src\":\"%s/new.png\"}}".printf (posters.base_url);
+    var release = release_from_json (json);
+    assert (release.poster == posters.base_url + "/new.png");
+    var view = new Kitsune.ReleaseView (release, client, poster_image_loader ());
+    Gdk.Texture? loaded = null;
+    view.image_loader.load.begin (release.poster, (source, result) => {
+        loaded = view.image_loader.load.end (result);
+    });
+    assert (spin_until (() => loaded != null));
+    assert (spin_until (() => find_poster (view).paintable != null));
+    assert (has_opacity (view, 0.15));
+}
+
+private void test_stale_poster_result_is_ignored () {
+    var endpoints = new ReleaseEndpoints ();
+    var posters = new PosterEndpoints ();
+    endpoints.release_json = "{\"id\":42,\"alias\":\"fixture-release\",\"name\":{\"main\":\"New title\"},\"poster\":{\"src\":\"%s/new.png\"}}".printf (posters.base_url);
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    string json = "{\"id\":42,\"alias\":\"fixture-release\",\"name\":{\"main\":\"Old title\"},\"poster\":{\"src\":\"%s/old.png\"}}".printf (posters.base_url);
+    var view = new Kitsune.ReleaseView (release_from_json (json), client, poster_image_loader ());
+    var window = show_view (view);
+    assert (spin_until (() => find_poster (view).paintable != null));
+    Gdk.Texture? refreshed = null;
+    view.image_loader.load.begin (posters.base_url + "/new.png", (source, result) => {
+        refreshed = view.image_loader.load.end (result);
+    });
+    assert (spin_until (() => refreshed != null && find_poster (view).paintable == refreshed));
+    posters.release_old_poster ();
+    spin_for (150);
+    assert (find_poster (view).paintable == refreshed);
+    window.destroy ();
+}
+
 private void test_narrow_breakpoint () {
     var endpoints = new ReleaseEndpoints ();
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
@@ -296,8 +550,12 @@ public int main (string[] args) {
 
     Test.add_func ("/release-view/fixture-population", test_fixture_population);
     Test.add_func ("/release-view/refresh-error-retry", test_refresh_error_then_retry);
+    Test.add_func ("/release-view/prepopulated-refresh-error-retry", test_prepopulated_refresh_error_then_retry);
+    Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);
+    Test.add_func ("/release-view/background-poster", test_background_poster_becomes_visible);
+    Test.add_func ("/release-view/stale-poster", test_stale_poster_result_is_ignored);
     Test.add_func ("/release-view/narrow-breakpoint", test_narrow_breakpoint);
     return Test.run ();
 }
