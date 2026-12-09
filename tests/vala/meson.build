@@ -11,6 +11,33 @@ test('vala_native_library_smoke', vala_native_library_smoke,
   env: vala_test_env,
 )
 
+vala_core_model_tests = executable('vala-core-model-tests',
+  'test_core_models.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_core_models', vala_core_model_tests,
+  env: vala_test_env,
+)
+
+vala_media_url_tests = executable('vala-media-url-tests',
+  'test_media_url.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_media_url', vala_media_url_tests,
+  env: vala_test_env,
+)
+
+vala_collection_registry_tests = executable('vala-collection-registry-tests',
+  'test_collection_registry.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_collection_registry', vala_collection_registry_tests,
+  env: vala_test_env,
+)
+
 test('vala-version', py_installation,
   args: [meson.current_source_dir() / 'test_version.py', kitsune_vala],
   env: vala_test_env,
