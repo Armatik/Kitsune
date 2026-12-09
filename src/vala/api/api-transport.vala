@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace Kitsune {
+    public class ApiResponse : Object {
+        public uint status { get; construct; }
+        public Json.Node? body { get; construct; }
+
+        public ApiResponse (uint status, Json.Node? body) {
+            Object (status: status, body: body);
+        }
+    }
+
+    public class ApiTransport : Object {
+        private const int64 MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+        private const size_t READ_BUFFER_BYTES = 64 * 1024;
+
+        public string base_url { get; construct; }
+        public string version { get; construct; }
+        public string? token { get; set; }
+        public bool offline { get; private set; }
+        public uint request_timeout_ms { get; construct; }
+        public uint offline_timeout_ms { get; construct; }
+
+        public signal void token_rejected ();
+        public signal void network_error ();
+        public signal void network_ok ();
+
+        private Soup.Session session;
+
+        public ApiTransport (string base_url, string version = "0.0.0",
+                             uint request_timeout_ms = 10000, uint offline_timeout_ms = 2000) {
+            string normalized_url = base_url;
+            while (normalized_url.has_suffix ("/")) {
+                normalized_url = normalized_url.substring (0, normalized_url.length - 1);
+            }
+            Object (base_url: normalized_url, version: version,
+                    request_timeout_ms: request_timeout_ms, offline_timeout_ms: offline_timeout_ms);
+        }
+
+        construct {
+            session = new Soup.Session ();
+            session.user_agent = "Kitsune/%s".printf (version);
+        }
+
+        public async ApiResponse request_json (string method, string path, Json.Node? body = null,
+                                               GLib.Object? cancellable = null) throws ApiError {
+            ApiResponse? response = null;
+            ApiError? request_error = null;
+            var timeout_ms = offline ? offline_timeout_ms : request_timeout_ms;
+            var state = new RequestState (cancellable as GLib.Cancellable, timeout_ms, (completed_response, error) => {
+                response = completed_response;
+                request_error = error;
+                if (error != null && error.code == ApiError.TIMEOUT) {
+                    mark_network_error ();
+                }
+                request_json.callback ();
+            });
+            perform_request.begin (method, path, body, state);
+            yield;
+            if (request_error != null) {
+                throw request_error;
+            }
+            return response;
+        }
+
+        private async void perform_request (string method, string path, Json.Node? body, RequestState state) {
+            try {
+                var message = new Soup.Message (method, base_url + path);
+                if (token != null && token.length > 0) {
+                    message.get_request_headers ().append ("Authorization", "Bearer %s".printf (token));
+                }
+                if (body != null) {
+                    var generator = new Json.Generator ();
+                    generator.set_root (body);
+                    string? serialized = generator.to_data (null);
+                    if (serialized == null) {
+                        state.fail (new ApiError.DECODE ("Could not encode request JSON"));
+                        return;
+                    }
+                    message.set_request_body_from_bytes ("application/json", new GLib.Bytes (serialized.data));
+                }
+
+                var stream = yield session.send_async (message, GLib.Priority.DEFAULT, state.child);
+                uint status = message.get_status ();
+                if (status < 200 || status >= 300) {
+                    if ((status == 401 || status == 403) && token != null && token.length > 0
+                        && path.has_prefix ("/accounts/")) {
+                        token_rejected ();
+                    }
+                    if (status == 401 || status == 403) {
+                        state.fail (new ApiError.AUTHORIZATION ("HTTP %u".printf (status)));
+                    } else if (status >= 500) {
+                        state.fail (new ApiError.HTTP_SERVER ("HTTP %u".printf (status)));
+                    } else {
+                        state.fail (new ApiError.HTTP_CLIENT ("HTTP %u".printf (status)));
+                    }
+                    return;
+                }
+
+                int64 content_length = message.get_response_headers ().get_content_length ();
+                if (content_length > MAX_RESPONSE_BYTES) {
+                    state.child.cancel ();
+                    state.fail (new ApiError.SIZE ("Response exceeds 10 MiB"));
+                    return;
+                }
+
+                var raw = new GLib.ByteArray ();
+                var buffer = new uint8[READ_BUFFER_BYTES];
+                while (true) {
+                    ssize_t count = yield stream.read_async (buffer, GLib.Priority.DEFAULT, state.child);
+                    if (count == 0) {
+                        break;
+                    }
+                    if (raw.len + count > MAX_RESPONSE_BYTES) {
+                        state.child.cancel ();
+                        state.fail (new ApiError.SIZE ("Response exceeds 10 MiB"));
+                        return;
+                    }
+                    raw.append (buffer[0:(int) count]);
+                }
+
+                Json.Node? root = null;
+                if (raw.len > 0) {
+                    raw.append ({ 0 });
+                    var parser = new Json.Parser ();
+                    try {
+                        parser.load_from_data ((string) raw.data, raw.len - 1);
+                    } catch (GLib.Error error) {
+                        state.fail (new ApiError.DECODE (error.message));
+                        return;
+                    }
+                    root = parser.get_root ().copy ();
+                }
+                state.succeed (new ApiResponse (status, root));
+                mark_network_ok ();
+            } catch (GLib.Error error) {
+                if (error.matches (GLib.IOError.quark (), GLib.IOError.CANCELLED)) {
+                    state.fail (new ApiError.CANCELLED ("Request cancelled"));
+                } else if (error.matches (GLib.IOError.quark (), GLib.IOError.TIMED_OUT)) {
+                    mark_network_error ();
+                    state.fail (new ApiError.TIMEOUT (error.message));
+                } else {
+                    mark_network_error ();
+                    state.fail (new ApiError.TRANSPORT (error.message));
+                }
+            }
+        }
+
+        private void mark_network_error () {
+            if (!offline) {
+                offline = true;
+                network_error ();
+            }
+        }
+
+        private void mark_network_ok () {
+            if (offline) {
+                offline = false;
+                network_ok ();
+            }
+        }
+    }
+}

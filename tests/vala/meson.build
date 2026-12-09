@@ -38,6 +38,17 @@ test('vala_collection_registry', vala_collection_registry_tests,
   env: vala_test_env,
 )
 
+vala_api_transport_tests = executable('vala-api-transport-tests',
+  'test_api_transport.vala',
+  'api_test_server.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_api_transport', vala_api_transport_tests,
+  env: vala_test_env,
+  timeout: 60,
+)
+
 test('vala-version', py_installation,
   args: [meson.current_source_dir() / 'test_version.py', kitsune_vala],
   env: vala_test_env,
