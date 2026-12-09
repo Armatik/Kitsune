@@ -6,20 +6,29 @@ import subprocess
 import sys
 import uuid
 
-from keyring.errors import PasswordDeleteError
-from keyring.backends.SecretService import Keyring
-
 SERVICE_PREFIX = "net.armatik.Kitsune.Test."
 
 
-def python_cleanup(service):
+def python_cleanup(service, environment):
     try:
-        Keyring().delete_password(service, "session")
-    except PasswordDeleteError:
-        return True
-    except Exception:
+        result = subprocess.run(
+            [
+                sys.executable,
+                environment["KITSUNE_SECRET_TEST_HELPER"],
+                "clear",
+                service,
+                "session",
+            ],
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+            check=False,
+        )
+        return result.returncode == 0
+    except (KeyError, OSError, subprocess.TimeoutExpired):
         return False
-    return True
 
 
 def native_cleanup(executable, environment):
@@ -47,7 +56,8 @@ def main():
     environment["KITSUNE_SECRET_TEST_SERVICE"] = service
     status = 1
     try:
-        if not python_cleanup(service):
+        if not python_cleanup(service, environment):
+            print("Initial Python cleanup failed or timed out", file=sys.stderr)
             return 1
         try:
             result = subprocess.run(
@@ -61,7 +71,9 @@ def main():
             status = 1
     finally:
         native_cleaned = native_cleanup(executable, environment)
-        python_cleaned = python_cleanup(service)
+        python_cleaned = python_cleanup(service, environment)
+        if not python_cleaned:
+            print("Final Python cleanup failed or timed out", file=sys.stderr)
         if not native_cleaned or not python_cleaned:
             status = 1
     return status
