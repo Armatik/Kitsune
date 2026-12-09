@@ -110,12 +110,53 @@ private void test_media_url_override_rejects_non_loopback_http () {
     Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
 }
 
-private void test_media_url_override_absolute_urls_unchanged () {
+private void test_media_url_override_absolute_exact_origin_only () {
     Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://127.0.0.1:8000", true);
-    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png") == "http://127.0.0.1:8000/poster.png");
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8001/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1/poster.png") == null);
     assert (Kitsune.MediaUrl.resolve ("http://[::1]:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.2:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://localhost:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://example.com:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://user:pass@127.0.0.1:8000/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png?q=1") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png#frag") == null);
     assert (Kitsune.MediaUrl.resolve ("https://anilibria.top/poster.png") == "https://anilibria.top/poster.png");
     assert (Kitsune.MediaUrl.resolve ("//127.0.0.1:8000/poster.png") == null);
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "https://cdn.example", true);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png") == null);
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png") == null);
+}
+
+private void test_media_url_override_idempotent_resolution () {
+    string[] bases = {
+        "http://127.0.0.1:8000",
+        "http://127.0.0.1",
+        "http://[::1]:8000/",
+        "https://cdn.example"
+    };
+    foreach (var override_base in bases) {
+        Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", override_base, true);
+        var resolved = Kitsune.MediaUrl.resolve ("/poster.png");
+        assert (resolved != null);
+        assert (Kitsune.MediaUrl.resolve (resolved) == resolved);
+    }
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://127.0.0.1", true);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:80/poster.png") == "http://127.0.0.1:80/poster.png");
+    Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+}
+
+private void test_media_url_override_absolute_base_path_boundary () {
+    Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://127.0.0.1:8000/media/", true);
+    var resolved = Kitsune.MediaUrl.resolve ("/poster.png");
+    assert (resolved == "http://127.0.0.1:8000/media/poster.png");
+    assert (Kitsune.MediaUrl.resolve (resolved) == resolved);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/media") == "http://127.0.0.1:8000/media");
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/other/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/mediaevil/poster.png") == null);
+    assert (Kitsune.MediaUrl.resolve ("http://127.0.0.1:8000/poster.png") == null);
     Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
 }
 
@@ -146,7 +187,9 @@ public int main (string[] args) {
     Test.add_func ("/media-url/override-https-base", test_media_url_override_https_base);
     Test.add_func ("/media-url/override-loopback-http", test_media_url_override_loopback_http_relative);
     Test.add_func ("/media-url/override-non-loopback-http", test_media_url_override_rejects_non_loopback_http);
-    Test.add_func ("/media-url/override-absolute-unchanged", test_media_url_override_absolute_urls_unchanged);
+    Test.add_func ("/media-url/override-absolute-exact-origin", test_media_url_override_absolute_exact_origin_only);
+    Test.add_func ("/media-url/override-idempotent", test_media_url_override_idempotent_resolution);
+    Test.add_func ("/media-url/override-absolute-base-path", test_media_url_override_absolute_base_path_boundary);
     Test.add_func ("/media-url/override-malformed", test_media_url_override_rejects_malformed);
     return Test.run ();
 }

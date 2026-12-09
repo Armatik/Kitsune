@@ -14,6 +14,51 @@ namespace Kitsune {
             return host == "127.0.0.1" || host == "::1";
         }
 
+        private static Uri? parse_override_base (string override_base) {
+            if (has_forbidden_characters (override_base)) {
+                return null;
+            }
+            try {
+                var uri = Uri.parse (override_base, UriFlags.NONE);
+                if (uri.get_userinfo () != null || uri.get_query () != null || uri.get_fragment () != null) {
+                    return null;
+                }
+                if (!is_https_uri (uri) && !is_loopback_http_uri (uri)) {
+                    return null;
+                }
+                return uri;
+            } catch (UriError error) {
+                return null;
+            }
+        }
+
+        private static int http_effective_port (Uri uri) {
+            var port = uri.get_port ();
+            return port == -1 ? 80 : port;
+        }
+
+        private static bool path_within_base (string path, string base_path) {
+            var normalized = base_path;
+            while (normalized.has_suffix ("/")) {
+                normalized = normalized.substring (0, normalized.length - 1);
+            }
+            if (normalized.length == 0) {
+                return true;
+            }
+            return path == normalized || path.has_prefix (normalized + "/");
+        }
+
+        private static bool matches_override_origin (Uri uri, Uri override_uri) {
+            return is_loopback_http_uri (override_uri)
+                && is_loopback_http_uri (uri)
+                && uri.get_userinfo () == null
+                && uri.get_query () == null
+                && uri.get_fragment () == null
+                && uri.get_host () == override_uri.get_host ()
+                && http_effective_port (uri) == http_effective_port (override_uri)
+                && path_within_base (uri.get_path (), override_uri.get_path ());
+        }
+
         private static bool has_forbidden_characters (string value) {
             for (int index = 0; value[index] != '\0'; index++) {
                 if (value[index] <= ' ' || value[index] == 0x7f) {
@@ -34,23 +79,24 @@ namespace Kitsune {
                 }
                 if (value.has_prefix ("/")) {
                     var override_base = Environment.get_variable ("KITSUNE_MEDIA_BASE_URL");
-                    var effective_base = override_base ?? site_base;
-                    if (has_forbidden_characters (effective_base)) {
-                        return null;
-                    }
-                    var base_uri = Uri.parse (effective_base, UriFlags.NONE);
-                    if (base_uri.get_query () != null || base_uri.get_fragment () != null) {
-                        return null;
-                    }
                     if (override_base != null) {
-                        if (base_uri.get_userinfo () != null
-                            || (!is_https_uri (base_uri) && !is_loopback_http_uri (base_uri))) {
+                        if (parse_override_base (override_base) == null) {
                             return null;
                         }
-                    } else if (!is_https_uri (base_uri)) {
+                        var normalized_base = override_base;
+                        while (normalized_base.has_suffix ("/")) {
+                            normalized_base = normalized_base.substring (0, normalized_base.length - 1);
+                        }
+                        return normalized_base + value;
+                    }
+                    if (has_forbidden_characters (site_base)) {
                         return null;
                     }
-                    var normalized_base = effective_base;
+                    var base_uri = Uri.parse (site_base, UriFlags.NONE);
+                    if (!is_https_uri (base_uri) || base_uri.get_query () != null || base_uri.get_fragment () != null) {
+                        return null;
+                    }
+                    var normalized_base = site_base;
                     while (normalized_base.has_suffix ("/")) {
                         normalized_base = normalized_base.substring (0, normalized_base.length - 1);
                     }
@@ -58,7 +104,17 @@ namespace Kitsune {
                 }
 
                 var uri = Uri.parse (value, UriFlags.NONE);
-                return is_https_uri (uri) ? value : null;
+                if (is_https_uri (uri)) {
+                    return value;
+                }
+                var override_base = Environment.get_variable ("KITSUNE_MEDIA_BASE_URL");
+                if (override_base != null) {
+                    var override_uri = parse_override_base (override_base);
+                    if (override_uri != null && matches_override_origin (uri, override_uri)) {
+                        return value;
+                    }
+                }
+                return null;
             } catch (UriError error) {
                 return null;
             }
