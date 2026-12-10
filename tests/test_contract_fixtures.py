@@ -195,3 +195,32 @@ def test_position_key_fixture_matches_python_repr_and_rounding():
         assert f"{case['release_id']}_{case['ordinal']}" == case['key']
     for case in data['rounding']:
         assert round(case['input'], 1) == case['expected']
+
+
+def test_tags_fixtures_match_python_migration(mock_tags):
+    from kitsune import tags_store
+
+    source = FIXTURES / 'storage/tags-current.json'
+    mock_tags.write_text(source.read_text())
+    tags_store._cache = None
+    tags_store._cache_path = None
+    tags = tags_store.get_all_tags()
+    favorites = tags_store.get_tag('favorites')
+    # BUG-015: builtin presentation re-synced, releases untouched.
+    assert favorites['name'] == 'Favorites'
+    assert favorites['icon_value'] == '⭐'
+    assert favorites['color'] == '#e5a50a'
+    assert favorites['releases'] == [42]
+    user = tags_store.get_tag('a1b2c3d4')
+    assert user['name'] == 'Мой тег'
+    assert user['future_field'] == {'keep': True}
+    assert [t['id'] for t in tags][:6] == [
+        'favorites', 'watching', 'watched', 'planned', 'postponed', 'abandoned']
+
+    legacy = FIXTURES / 'storage/tags-legacy-minimal.json'
+    mock_tags.write_text(legacy.read_text())
+    tags_store._cache = None
+    tags_store._cache_path = None
+    assert [t['id'] for t in tags_store.get_all_tags()] == [
+        'favorites', 'watching', 'watched', 'planned', 'postponed', 'abandoned']
+    assert tags_store.get_release_ids_for_tag('favorites') == [42]
