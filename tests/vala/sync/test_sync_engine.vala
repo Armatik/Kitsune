@@ -74,6 +74,14 @@ private class SyncTestServer : Object {
     public uint mutation_status = 204;
     public uint[] timecode_statuses = {};
     public bool hold_timecodes = false;
+    public string favorites_json = "[]";
+    public string collections_json = "[]";
+    public string timecodes_json = "[]";
+    public GLib.HashTable<string, string> releases =
+        new GLib.HashTable<string, string> (GLib.str_hash, GLib.str_equal);
+    public GLib.HashTable<string, uint> get_status_overrides =
+        new GLib.HashTable<string, uint> (GLib.str_hash, GLib.str_equal);
+    public string? hold_get_path = null;
     private Soup.ServerMessage? delayed_message;
 
     public SyncTestServer () throws GLib.Error {
@@ -93,8 +101,12 @@ private class SyncTestServer : Object {
         if (delayed_message != null) {
             var message = delayed_message;
             delayed_message = null;
-            message.set_status (204, null);
-            message.set_response (null, Soup.MemoryUse.COPY, null);
+            if (message.get_method () == "GET") {
+                respond_get (message, message.get_uri ().get_path ());
+            } else {
+                message.set_status (204, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            }
             message.unpause ();
         }
     }
@@ -123,6 +135,16 @@ private class SyncTestServer : Object {
         var body = (string) message.get_request_body ().flatten ().get_data ();
         requests += new WireRequest (method, path, body);
 
+        if (method == "GET") {
+            if (hold_get_path != null && path == hold_get_path) {
+                hold_get_path = null;
+                delayed_message = message;
+                message.pause ();
+                return;
+            }
+            respond_get (message, path);
+            return;
+        }
         if (path == "/accounts/users/auth/login") {
             respond (message, 200, "{\"token\":\"fixture-token\"}");
             return;
@@ -152,6 +174,39 @@ private class SyncTestServer : Object {
         if (path == "/accounts/users/me/favorites" ||
             path == "/accounts/users/me/collections") {
             respond (message, mutation_status, null);
+            return;
+        }
+        respond (message, 200, "{\"ok\":true}");
+    }
+
+    private void respond_get (Soup.ServerMessage message, string path) {
+        if (path == "/accounts/users/me/profile") {
+            respond (message, 200, "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}");
+            return;
+        }
+        if (get_status_overrides.contains (path)) {
+            respond (message, get_status_overrides[path], null);
+            return;
+        }
+        if (path == "/accounts/users/me/favorites/ids") {
+            respond (message, 200, favorites_json);
+            return;
+        }
+        if (path == "/accounts/users/me/collections/ids") {
+            respond (message, 200, collections_json);
+            return;
+        }
+        if (path == "/accounts/users/me/views/timecodes") {
+            respond (message, 200, timecodes_json);
+            return;
+        }
+        if (path.has_prefix ("/anime/releases/")) {
+            var id = path.substring ("/anime/releases/".length);
+            if (releases.contains (id)) {
+                respond (message, 200, releases[id]);
+            } else {
+                respond (message, 404, "{\"message\":\"not found\"}");
+            }
             return;
         }
         respond (message, 200, "{\"ok\":true}");
@@ -211,6 +266,21 @@ private class SyncFixture : Object {
 
     public async void login () throws GLib.Error {
         yield session.login_with_credentials ("fox", "pw");
+    }
+
+    // Stop the engine and rebuild queue + engine from disk: durable replay.
+    public void recreate_engine () {
+        engine.close ();
+        queue = new Kitsune.PendingQueue (
+            paths.data_dir.get_child ("pending_ops.json"), clock, new Kitsune.AtomicFileWriter (ops));
+        engine = new Kitsune.SyncEngine (client, library, queue, clock);
+        library.writer = engine;
+        engine.set_session (session);
+        engine.sync_complete.connect ((success) => { complete_count++; last_complete_success = success; });
+    }
+
+    public void mark_reindexed () {
+        StoreTest.write_file (paths.data_dir.get_child ("reindexed_user_id"), "7");
     }
 
     public void cleanup () {
@@ -278,6 +348,11 @@ private Json.Node wire_root (WireRequest request) {
         GLib.Test.fail_printf ("bad wire body: %s", error.message);
         assert_not_reached ();
     }
+}
+
+private Kitsune.PendingOperation[] stored_ops (SyncFixture f) {
+    return Kitsune.PendingQueueStore.load (
+        f.paths.data_dir.get_child ("pending_ops.json")).snapshot.get_operations ();
 }
 
 private abstract class EngineCase : Object {
@@ -864,6 +939,450 @@ private class RetryTimerCase : EngineCase {
     }
 }
 
+// MERGE imports server IDs locally and enqueues local-only additions as
+// durable intent; no fire-and-forget ADD/DELETE during planning; a recreated
+// engine + queue replays exactly the expected POSTs.
+private class MergeStrategyCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        // Logged-out local setup: no queue noise.
+        assert (f.library.toggle_favorite (12));
+        assert (f.library.set_membership ("watching", 13, true));
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.favorites_json = "[10,20]";
+        // Both wire shapes: list-of-lists and list-of-objects.
+        f.server.collections_json =
+            "[[21,\"WATCHING\"],{\"release_id\":22,\"type_of_collection\":\"WATCHED\"}]";
+        f.engine.pause ();
+        assert (yield f.engine.initial_sync ());
+        assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 0);
+        assert (f.server.count_path ("DELETE", "/accounts/users/me/favorites") == 0);
+        assert (f.server.count_path ("POST", "/accounts/users/me/collections") == 0);
+        assert (f.server.count_path ("DELETE", "/accounts/users/me/collections") == 0);
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
+        assert (f.library.is_favorited (10) && f.library.is_favorited (12) && f.library.is_favorited (20));
+        var watching = f.library.tags_snapshot ().release_ids_for_tag ("watching");
+        assert (watching.length == 2 && 13 in watching && 21 in watching);
+        var watched = f.library.tags_snapshot ().release_ids_for_tag ("watched");
+        assert (watched.length == 1 && watched[0] == 22);
+        var ops = stored_ops (f);
+        assert (ops.length == 2);
+        assert (ops[0].operation == "add_favorite" && ops[0].release_id == 12 && ops[0].user_id == 7);
+        assert (ops[1].operation == "add_collection" && ops[1].release_id == 13);
+        assert (f.engine.last_sync == 1000.0);
+        assert (f.last_complete_success);
+
+        f.recreate_engine ();
+        assert (yield f.engine.drain_ready ());
+        assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 1);
+        assert (f.server.count_path ("POST", "/accounts/users/me/collections") == 1);
+        bool saw_fav = false;
+        bool saw_coll = false;
+        foreach (var request in f.server.requests) {
+            if (request.method == "POST" && request.path == "/accounts/users/me/favorites") {
+                assert (request.body.contains ("\"release_id\":12"));
+                saw_fav = true;
+            }
+            if (request.method == "POST" && request.path == "/accounts/users/me/collections") {
+                assert (request.body.contains ("\"release_id\":13"));
+                assert (request.body.contains ("\"type_of_collection\":\"WATCHING\""));
+                saw_coll = true;
+            }
+        }
+        assert (saw_fav && saw_coll);
+        assert (f.queue.size == 0);
+        f.cleanup ();
+    }
+}
+
+// PREFER_LOCAL enqueues server-only removals plus local-only additions; the
+// local state itself is untouched until the durable queue replays.
+private class PreferLocalCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        assert (f.library.toggle_favorite (12));
+        assert (f.library.set_membership ("watching", 13, true));
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.favorites_json = "[10,20]";
+        f.server.collections_json = "[[21,\"WATCHING\"]]";
+        f.engine.pause ();
+        assert (yield f.engine.initial_sync (Kitsune.MergeStrategy.PREFER_LOCAL));
+        assert (!f.library.is_favorited (10) && !f.library.is_favorited (20));
+        assert (f.library.is_favorited (12));
+        var watching = f.library.tags_snapshot ().release_ids_for_tag ("watching");
+        assert (watching.length == 1 && watching[0] == 13);
+        var ops = stored_ops (f);
+        assert (ops.length == 5);
+        assert (ops[0].operation == "add_favorite" && ops[0].release_id == 12);
+        assert (ops[1].operation == "remove_favorite" && ops[1].release_id == 10);
+        assert (ops[2].operation == "remove_favorite" && ops[2].release_id == 20);
+        assert (ops[3].operation == "add_collection" && ops[3].release_id == 13);
+        assert (ops[4].operation == "remove_collection" && ops[4].release_id == 21);
+        assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 0);
+        assert (f.server.count_path ("DELETE", "/accounts/users/me/favorites") == 0);
+
+        f.recreate_engine ();
+        assert (yield f.engine.drain_ready ());
+        // login + profile + three pull GETs precede the five replayed
+        // mutations, in queue order.
+        assert (f.server.requests.length == 10);
+        assert (f.server.requests[5].method == "POST" &&
+            f.server.requests[5].path == "/accounts/users/me/favorites" &&
+            f.server.requests[5].body.contains ("\"release_id\":12"));
+        assert (f.server.requests[6].method == "DELETE" &&
+            f.server.requests[6].path == "/accounts/users/me/favorites" &&
+            f.server.requests[6].body.contains ("\"release_id\":10"));
+        assert (f.server.requests[7].method == "DELETE" &&
+            f.server.requests[7].path == "/accounts/users/me/favorites" &&
+            f.server.requests[7].body.contains ("\"release_id\":20"));
+        assert (f.server.requests[8].method == "POST" &&
+            f.server.requests[8].path == "/accounts/users/me/collections" &&
+            f.server.requests[8].body.contains ("\"release_id\":13") &&
+            f.server.requests[8].body.contains ("\"type_of_collection\":\"WATCHING\""));
+        assert (f.server.requests[9].method == "DELETE" &&
+            f.server.requests[9].path == "/accounts/users/me/collections" &&
+            f.server.requests[9].body.contains ("\"release_id\":21"));
+        assert (f.queue.size == 0);
+        f.cleanup ();
+    }
+}
+
+// PREFER_SERVER applies writer-bypassing local state only, keeps positions,
+// and never overwrites releases owned by the pre-drain queue snapshot — even
+// when the drain itself empties the queue mid-sync.
+private class PreferServerCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        assert (f.library.toggle_favorite (12));
+        assert (f.library.set_membership ("watching", 13, true));
+        assert (f.library.save_position (12, 1.0, 100.0, "e12"));
+        yield f.login ();
+        f.mark_reindexed ();
+        f.queue.enqueue ("add_favorite", 12, 7, empty_node ());
+        f.server.favorites_json = "[10]";
+        f.server.collections_json = "[[21,\"WATCHING\"]]";
+        assert (yield f.engine.pull_from_server ());
+        yield wait_until (() => f.queue.size == 0);
+        assert (f.library.is_favorited (10));
+        assert (f.library.is_favorited (12));
+        var watching = f.library.tags_snapshot ().release_ids_for_tag ("watching");
+        assert (watching.length == 1 && watching[0] == 21);
+        assert (f.library.positions.get_position (12, 1.0) == 100.0);
+        // The only mutation HTTP was the queue replay of the pending op.
+        assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 1);
+        assert (f.server.count_path ("DELETE", "/accounts/users/me/favorites") == 0);
+        assert (f.server.count_path ("POST", "/accounts/users/me/collections") == 0);
+        assert (f.server.count_path ("DELETE", "/accounts/users/me/collections") == 0);
+        assert (f.engine.last_sync == 1000.0);
+        assert (f.last_complete_success);
+        f.cleanup ();
+    }
+}
+
+// An injected enqueue failure mid-planning keeps the earlier intent durable,
+// stops planning (no timecode leg), and reports partial success.
+private class EnqueueFailurePlanningCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        assert (f.library.toggle_favorite (12));
+        assert (f.library.set_membership ("watching", 13, true));
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.favorites_json = "[10]";
+        f.server.collections_json = "[[21,\"WATCHING\"]]";
+        f.engine.pause ();
+        f.server.hold_get_path = "/accounts/users/me/collections/ids";
+        bool done = false;
+        bool result = true;
+        f.engine.initial_sync.begin (Kitsune.MergeStrategy.MERGE, null, (source, async_result) => {
+            result = f.engine.initial_sync.end (async_result);
+            done = true;
+        });
+        yield wait_until (() => f.server.count_path ("GET", "/accounts/users/me/collections/ids") == 1);
+        var ops = stored_ops (f);
+        assert (ops.length == 1 && ops[0].operation == "add_favorite" && ops[0].release_id == 12);
+        f.ops.fail_queue = true;
+        f.server.release_delayed ();
+        yield wait_until (() => done);
+        assert (!result);
+        assert (!f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+        ops = stored_ops (f);
+        assert (ops.length == 1 && ops[0].operation == "add_favorite" && ops[0].release_id == 12);
+        f.ops.fail_queue = false;
+        f.cleanup ();
+    }
+}
+
+// A failed favorites or timecodes leg returns false, emits sync_complete(false)
+// and leaves last_sync unchanged; the remaining legs still run.
+private class PullLegFailureCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.get_status_overrides["/accounts/users/me/favorites/ids"] = 500;
+        assert (!yield f.engine.initial_sync ());
+        assert (!f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/collections/ids") == 1);
+        assert (f.server.count_path ("GET", "/accounts/users/me/views/timecodes") == 1);
+
+        f.server.get_status_overrides.remove ("/accounts/users/me/favorites/ids");
+        f.server.get_status_overrides["/accounts/users/me/views/timecodes"] = 500;
+        int completes = f.complete_count;
+        assert (!yield f.engine.sync_now ());
+        assert (f.complete_count == completes + 1 && !f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        f.cleanup ();
+    }
+}
+
+// Timecode pull: list and object forms, numeric and ISO updated_at,
+// local-wins-on-tie/newer, unmapped entries, raw partials, watched 0 -> -1,
+// and no echo enqueue after the watermark advances.
+private class TimecodePullCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        var index = new Kitsune.EpisodeIndexSnapshot.empty ()
+            .with_entry ("e1", new Kitsune.EpisodeIndexEntry (42, 1.0))
+            .with_entry ("e2", new Kitsune.EpisodeIndexEntry (42, 2.0))
+            .with_entry ("e4", new Kitsune.EpisodeIndexEntry (7, 1.0));
+        f.library.episode_index.save (index);
+        assert (f.library.save_position (42, 1.0, 50.0, "e1"));
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.timecodes_json = "[" +
+            "[\"e1\",999.0,false,900]," +
+            "{\"release_episode_id\":\"e2\",\"time\":123.456789,\"is_watched\":false,\"updated_at\":1500}," +
+            "[\"e4\",0,true,\"1970-01-01T00:33:20Z\"]," +
+            "[\"ghost\",10.0,false,3000]]";
+        assert (yield f.engine.pull_from_server ());
+        assert (f.library.positions.get_position (42, 1.0) == 50.0);
+        assert (f.library.positions.get_position (42, 2.0) == 123.456789);
+        assert (f.library.positions.get_position (7, 1.0) == -1.0);
+        assert (f.library.positions.get_updated_at (7, 1.0) == 2000.0);
+        assert (f.library.positions.snapshot ().last_push_at == 2000.0);
+        assert (f.queue.size == 0);
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
+        assert (f.engine.last_sync == 1000.0);
+        f.cleanup ();
+    }
+}
+
+// Watermark regression: applied server entries 100/250/200 advance
+// last_push_at to 250 through the injected writer (one snapshot save), and a
+// storage-blocked batch leaves the old watermark and reports partial.
+private class PullWatermarkCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        var index = new Kitsune.EpisodeIndexSnapshot.empty ()
+            .with_entry ("e1", new Kitsune.EpisodeIndexEntry (42, 1.0))
+            .with_entry ("e2", new Kitsune.EpisodeIndexEntry (42, 2.0))
+            .with_entry ("e3", new Kitsune.EpisodeIndexEntry (42, 3.0));
+        f.library.episode_index.save (index);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.timecodes_json = "[" +
+            "[\"e1\",10.0,false,100]," +
+            "[\"e2\",20.0,false,250]," +
+            "[\"e3\",30.0,false,200]]";
+        int positions_before = f.ops.writes_for ("watch_positions.json");
+        assert (yield f.engine.pull_from_server ());
+        assert (f.library.positions.snapshot ().last_push_at == 250.0);
+        assert (f.ops.writes_for ("watch_positions.json") - positions_before == 1);
+        assert (f.queue.size == 0);
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
+
+        // Blocked batch: newer server timestamps must not advance the watermark.
+        f.server.timecodes_json = "[[\"e1\",99.0,false,500]]";
+        f.ops.fail_positions = true;
+        assert (!yield f.engine.pull_from_server ());
+        assert (!f.last_complete_success);
+        assert (f.library.positions.snapshot ().last_push_at == 250.0);
+        assert (f.library.positions.get_position (42, 1.0) == 10.0);
+        f.ops.fail_positions = false;
+        f.cleanup ();
+    }
+}
+
+// Malformed timecode entries count as partial failure but never throw away
+// the valid entries in the same payload.
+private class MalformedTimecodeCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        var index = new Kitsune.EpisodeIndexSnapshot.empty ()
+            .with_entry ("e1", new Kitsune.EpisodeIndexEntry (42, 1.0));
+        f.library.episode_index.save (index);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.timecodes_json = "[" +
+            "{\"time\":5}," +
+            "[123,5,false]," +
+            "[\"e1\",10.0,false,1500]," +
+            "\"garbage\"]";
+        assert (!yield f.engine.pull_from_server ());
+        assert (!f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        assert (f.library.positions.get_position (42, 1.0) == 10.0);
+        f.cleanup ();
+    }
+}
+
+// Reindex: a fresh empty index leaves the first pull unmapped; reindex GETs
+// the unique favorite/collection releases, saves raw cache (populating the
+// index) and re-pulls so the second apply lands. The marker uses the data-dir
+// text contract through the injected AtomicFileWriter.
+private class ReindexCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.server.favorites_json = "[10]";
+        f.server.collections_json = "[[10,\"WATCHING\"],[20,\"WATCHED\"]]";
+        f.server.releases["10"] =
+            "{\"id\":10,\"episodes\":[{\"id\":\"ep10\",\"ordinal\":1.0}]}";
+        f.server.releases["20"] =
+            "{\"id\":20,\"episodes\":[{\"id\":\"ep20\",\"ordinal\":1.0}]}";
+        f.server.timecodes_json = "[[\"ep10\",42.5,false,1500]]";
+        assert (f.engine.needs_reindex);
+        assert (yield f.engine.initial_sync ());
+        // First pull was unmapped; the auto-reindex fetched and re-pulled.
+        assert (f.library.positions.get_position (10, 1.0) == 42.5);
+        assert (f.server.count_path ("GET", "/anime/releases/10") == 1);
+        assert (f.server.count_path ("GET", "/anime/releases/20") == 1);
+        assert (f.server.count_path ("GET", "/accounts/users/me/views/timecodes") == 2);
+        assert (!f.engine.needs_reindex);
+        var flag = f.paths.data_dir.get_child ("reindexed_user_id");
+        assert (StoreTest.read_file (flag) == "7");
+        assert (f.library.release_cache.get (10) != null);
+
+        // Explicit login invalidates the marker.
+        yield f.login ();
+        assert (f.engine.needs_reindex);
+        f.cleanup ();
+    }
+}
+
+// A 404 release during reindex does not loop forever: the marker is still
+// written, but the overall sync result stays partial.
+private class Reindex404Case : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.server.favorites_json = "[999]";
+        assert (!yield f.engine.initial_sync ());
+        assert (!f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        assert (f.server.count_path ("GET", "/anime/releases/999") == 1);
+        assert (!f.engine.needs_reindex);
+        assert (StoreTest.read_file (f.paths.data_dir.get_child ("reindexed_user_id")) == "7");
+        // A second sync does not re-trigger the fetch.
+        assert (yield f.engine.sync_now ());
+        assert (f.server.count_path ("GET", "/anime/releases/999") == 1);
+        f.cleanup ();
+    }
+}
+
+// RESET_TO_SERVER wipes the queue and synced builtins but preserves custom
+// tags and caches; a blocked wipe stops before any pull and reports failure.
+private class ResetToServerCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        assert (f.library.toggle_favorite (12));
+        assert (f.library.set_membership ("watching", 13, true));
+        var custom = f.library.create_tag ("Mine", "emoji", "x");
+        assert (custom != null);
+        assert (f.library.set_membership (custom.id, 12, true));
+        assert (f.library.save_position (12, 1.0, 100.0, "e12"));
+        var cached_raw = new Json.Parser ();
+        cached_raw.load_from_data ("{\"id\":77,\"episodes\":[]}");
+        f.library.release_cache.save (77, cached_raw.get_root ());
+        yield f.login ();
+        f.queue.enqueue ("add_favorite", 12, 7, empty_node ());
+        f.server.favorites_json = "[10]";
+        f.server.collections_json = "[[21,\"WATCHING\"]]";
+        // Episode-less releases: the post-reset auto-reindex caches them
+        // without repopulating the wiped episode index.
+        f.server.releases["10"] = "{\"id\":10,\"episodes\":[]}";
+        f.server.releases["21"] = "{\"id\":21,\"episodes\":[]}";
+        f.engine.pause ();
+        assert (yield f.engine.reset_local_data ());
+        assert (f.queue.size == 0);
+        assert (f.library.is_favorited (10) && !f.library.is_favorited (12));
+        var watching = f.library.tags_snapshot ().release_ids_for_tag ("watching");
+        assert (watching.length == 1 && watching[0] == 21);
+        assert (f.library.tags_snapshot ().release_ids_for_tag (custom.id).length == 1);
+        assert (f.library.positions.snapshot ().size == 0);
+        assert (f.library.episode_index.snapshot_size () == 0);
+        // Release cache survives the wipe.
+        assert (f.library.release_cache.get (77) != null);
+        // One favorites pull leg + one reindex list fetch.
+        assert (f.server.count_path ("GET", "/accounts/users/me/favorites/ids") == 2);
+        assert (f.last_complete_success);
+
+        // Blocked tags store: wipe fails, no pull happens, result is false.
+        var g = new SyncFixture (false);
+        yield g.login ();
+        g.ops.fail_tags = true;
+        int requests_before = g.server.requests.length;
+        assert (!yield g.engine.reset_local_data ());
+        assert (!g.last_complete_success);
+        assert (g.engine.last_sync == 0.0);
+        assert (g.server.requests.length == requests_before);
+        g.ops.fail_tags = false;
+        g.cleanup ();
+        f.cleanup ();
+    }
+}
+
+// fetch_server_counts reports favorites plus per-collection counts keyed by
+// tag id; a failed leg propagates as null instead of zeroed counts.
+private class ServerCountsCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.server.favorites_json = "[1,2,3]";
+        f.server.collections_json =
+            "[[1,\"WATCHING\"],[2,\"WATCHING\"],[3,\"WATCHED\"],[4,\"BOGUS\"]]";
+        var counts = yield f.engine.fetch_server_counts ();
+        assert (counts != null);
+        assert (counts.favorites == 3);
+        assert (counts.collections["watching"] == 2);
+        assert (counts.collections["watched"] == 1);
+        assert (!counts.collections.contains ("planned"));
+
+        f.server.get_status_overrides["/accounts/users/me/collections/ids"] = 500;
+        var failed = yield f.engine.fetch_server_counts ();
+        assert (failed == null);
+        f.cleanup ();
+    }
+}
+
+// The push watermark goes through library.positions' injected writer: an
+// injected failure leaves the old watermark on disk and in memory.
+private class PushWatermarkWriterCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        assert (f.library.save_position (42, 1.0, 120.456, "e1"));
+        f.ops.fail_positions = true;
+        assert (yield f.engine.drain_ready ());
+        assert (f.queue.size == 0);
+        var snapshot = f.library.positions.snapshot ();
+        assert (snapshot != null && snapshot.last_push_at == 0.0);
+        var on_disk = Kitsune.WatchPositionsStore.load (
+            f.paths.data_dir.get_child ("watch_positions.json")).snapshot;
+        assert (on_disk != null && on_disk.last_push_at == 0.0);
+        f.ops.fail_positions = false;
+        f.cleanup ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/sync-engine/drain-batches", () => { new DrainBatchesCase ().execute (); });
@@ -881,5 +1400,18 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/wiper", () => { new WiperCase ().execute (); });
     Test.add_func ("/sync-engine/bulk-writer", () => { new BulkWriterCase ().execute (); });
     Test.add_func ("/sync-engine/retry-timer", () => { new RetryTimerCase ().execute (); });
+    Test.add_func ("/sync-engine/merge-strategy", () => { new MergeStrategyCase ().execute (); });
+    Test.add_func ("/sync-engine/prefer-local", () => { new PreferLocalCase ().execute (); });
+    Test.add_func ("/sync-engine/prefer-server", () => { new PreferServerCase ().execute (); });
+    Test.add_func ("/sync-engine/enqueue-failure-planning", () => { new EnqueueFailurePlanningCase ().execute (); });
+    Test.add_func ("/sync-engine/pull-leg-failure", () => { new PullLegFailureCase ().execute (); });
+    Test.add_func ("/sync-engine/timecode-pull", () => { new TimecodePullCase ().execute (); });
+    Test.add_func ("/sync-engine/pull-watermark", () => { new PullWatermarkCase ().execute (); });
+    Test.add_func ("/sync-engine/malformed-timecode", () => { new MalformedTimecodeCase ().execute (); });
+    Test.add_func ("/sync-engine/reindex", () => { new ReindexCase ().execute (); });
+    Test.add_func ("/sync-engine/reindex-404", () => { new Reindex404Case ().execute (); });
+    Test.add_func ("/sync-engine/reset-to-server", () => { new ResetToServerCase ().execute (); });
+    Test.add_func ("/sync-engine/server-counts", () => { new ServerCountsCase ().execute (); });
+    Test.add_func ("/sync-engine/push-watermark-writer", () => { new PushWatermarkWriterCase ().execute (); });
     return Test.run ();
 }

@@ -8,6 +8,24 @@ namespace Kitsune {
         BLOCKED
     }
 
+    public class ServerTimecodeEntry : Object {
+        public string episode_id { get; construct; }
+        public double time { get; construct; }
+        public bool is_watched { get; construct; }
+        public double updated_at { get; construct; }
+
+        public ServerTimecodeEntry (string episode_id, double time, bool is_watched, double updated_at) {
+            Object (episode_id: episode_id, time: time, is_watched: is_watched, updated_at: updated_at);
+        }
+    }
+
+    public class ServerTimecodeApplySummary : Object {
+        public int applied = 0;
+        public int skipped = 0;
+        public int unmapped = 0;
+        public int blocked = 0;
+    }
+
     public class EpisodeMark : Object {
         public double ordinal { get; construct; }
         public string? episode_id { get; construct; }
@@ -233,6 +251,93 @@ namespace Kitsune {
                 return ServerTimecodeResult.BLOCKED;
             }
             return ServerTimecodeResult.APPLIED;
+        }
+
+        private static WatchPositionsSnapshot with_watermark (WatchPositionsSnapshot snapshot, double watermark) {
+            string[] keys = {};
+            WatchPositionEntry[] entries = {};
+            foreach (var key in snapshot.keys) {
+                keys += key;
+                entries += snapshot.get_entry (key);
+            }
+            return new WatchPositionsSnapshot (keys, entries, watermark);
+        }
+
+        // Batch server apply: one positions snapshot save for the whole batch,
+        // advancing last_push_at to the maximum updated_at among successfully
+        // applied entries in that same write. Skipped/unmapped entries never
+        // raise the watermark; a storage-blocked write reports the intended
+        // applications as blocked and leaves state and watermark untouched.
+        public ServerTimecodeApplySummary apply_server_entries (ServerTimecodeEntry[] items,
+                                                                EpisodeIndexStore index) {
+            var summary = new ServerTimecodeApplySummary ();
+            var state = store.load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                summary.blocked = items.length;
+                return summary;
+            }
+            var snapshot = state.snapshot;
+            var index_state = index.load_store ();
+            var working = snapshot;
+            double watermark = snapshot.last_push_at;
+            foreach (var item in items) {
+                string? key = null;
+                WatchPositionEntry? existing = null;
+                foreach (var existing_key in working.keys) {
+                    var candidate = working.get_entry (existing_key);
+                    if (candidate.episode_id == item.episode_id) {
+                        key = existing_key;
+                        existing = candidate;
+                        break;
+                    }
+                }
+                if (key == null) {
+                    if (!index_state.can_write || index_state.snapshot == null) {
+                        summary.blocked++;
+                        continue;
+                    }
+                    var mapped = index_state.snapshot.get_entry (item.episode_id);
+                    if (mapped == null) {
+                        summary.unmapped++;
+                        continue;
+                    }
+                    key = PositionKey.make (mapped.release_id, mapped.ordinal);
+                    existing = working.get_entry (key);
+                }
+                if (existing != null && existing.updated_at >= item.updated_at) {
+                    summary.skipped++;
+                    continue;
+                }
+                // Server partials stay raw: no local rounding on this path.
+                working = with_entry (working, key, new WatchPositionEntry (
+                    item.is_watched ? -1.0 : item.time, item.episode_id, item.updated_at));
+                summary.applied++;
+                watermark = double.max (watermark, item.updated_at);
+            }
+            if (summary.applied == 0) {
+                cached = snapshot;
+                return summary;
+            }
+            try {
+                persist (with_watermark (working, watermark));
+            } catch (GLib.Error error) {
+                summary.blocked += summary.applied;
+                summary.applied = 0;
+                cached = snapshot;
+            }
+            return summary;
+        }
+
+        // Monotonic push-watermark advance in one snapshot write that keeps
+        // every entry; lower or equal values are no-ops. Throws when the store
+        // is read-only or the injected writer fails, leaving the old watermark.
+        public bool advance_push_watermark (double pushed_at) throws GLib.Error {
+            var snapshot = require_writable ();
+            if (pushed_at <= snapshot.last_push_at) {
+                return false;
+            }
+            persist (with_watermark (snapshot, pushed_at));
+            return true;
         }
 
         public double get_position (int release_id, double ordinal) {

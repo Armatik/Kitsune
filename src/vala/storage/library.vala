@@ -62,6 +62,9 @@ namespace Kitsune {
         public ReleaseCache release_cache { get; construct; }
         public AutoScanStore scan_store { get; construct; }
         public bool writes_blocked { get; private set; }
+        // The injected writer backing every store, shared with sync-side
+        // file writes (e.g. the reindex marker) so failures stay observable.
+        public AtomicFileWriter file_writer { get; private set; }
 
         // Settable so the sync engine can be attached after construction
         // (the engine itself needs the finished Library).
@@ -71,17 +74,19 @@ namespace Kitsune {
         public Library (StoragePaths paths, LibraryWriter? writer = null,
                         GLib.Settings? settings = null, PositionClock? clock = null,
                         AtomicFileWriter? file_writer = null) {
+            var atomic_writer = file_writer ?? new AtomicFileWriter ();
             var index = new EpisodeIndexStore (
-                paths.data_dir.get_child ("episode_index.json"), file_writer);
+                paths.data_dir.get_child ("episode_index.json"), atomic_writer);
             Object (paths: paths,
-                    tags_store: new TagsStore (paths.data_dir.get_child ("tags.json"), file_writer),
+                    tags_store: new TagsStore (paths.data_dir.get_child ("tags.json"), atomic_writer),
                     positions: new WatchPositions (
-                        paths.data_dir.get_child ("watch_positions.json"), file_writer, clock),
+                        paths.data_dir.get_child ("watch_positions.json"), atomic_writer, clock),
                     episode_index: index,
                     release_cache: new ReleaseCache (
-                        paths.cache_dir.get_child ("releases"), index, file_writer),
+                        paths.cache_dir.get_child ("releases"), index, atomic_writer),
                     scan_store: new AutoScanStore (
-                        paths.data_dir.get_child ("auto_collections.json"), file_writer));
+                        paths.data_dir.get_child ("auto_collections.json"), atomic_writer));
+            this.file_writer = atomic_writer;
             this.writer = writer ?? new LocalLibraryWriter ();
             this.settings = settings;
             refresh_status ();
@@ -479,6 +484,145 @@ namespace Kitsune {
                 storage_warning (error.message);
             }
             return result;
+        }
+
+        // --- Server-apply seam: writer-bypassing, no queue operations ---
+
+        private static int release_id_from_key (string key) {
+            var separator = key.index_of ("_");
+            return separator <= 0 ? 0 : int.parse (key.substring (0, separator));
+        }
+
+        // Apply a server membership fact locally without enqueueing anything.
+        // Idempotent: an unchanged membership is success without a write.
+        public bool apply_server_membership (string tag_id, int release_id, bool member) {
+            var state = tags_store.load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                warn_blocked (state.warning);
+                return false;
+            }
+            var snapshot = state.snapshot;
+            bool changed = false;
+            if (member) {
+                if (CollectionRegistry.find_by_tag (tag_id) != null) {
+                    foreach (unowned var other in CollectionRegistry.all ()) {
+                        if (other.tag_id == tag_id) {
+                            continue;
+                        }
+                        var removed = snapshot.remove_release (other.tag_id, release_id);
+                        if (removed != null) {
+                            snapshot = removed;
+                            changed = true;
+                        }
+                    }
+                }
+                var added = snapshot.add_release (tag_id, release_id);
+                if (added != null) {
+                    snapshot = added;
+                    changed = true;
+                }
+            } else {
+                var removed = snapshot.remove_release (tag_id, release_id);
+                if (removed != null) {
+                    snapshot = removed;
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                return true;
+            }
+            try {
+                tags_store.save (snapshot);
+            } catch (GLib.Error error) {
+                storage_warning (error.message);
+                return false;
+            }
+            tags_changed (release_id);
+            return true;
+        }
+
+        public ServerTimecodeApplySummary apply_server_timecodes (ServerTimecodeEntry[] items) {
+            var summary = positions.apply_server_entries (items, episode_index);
+            var snapshot = positions.snapshot ();
+            if (snapshot != null) {
+                var touched = new HashTable<int, bool> (GLib.direct_hash, GLib.direct_equal);
+                foreach (var item in items) {
+                    foreach (var key in snapshot.keys) {
+                        if (snapshot.get_entry (key).episode_id == item.episode_id) {
+                            int release_id = release_id_from_key (key);
+                            if (release_id != 0) {
+                                touched[release_id] = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+                foreach (var release_id in touched.get_keys ()) {
+                    positions_changed (release_id);
+                }
+            }
+            return summary;
+        }
+
+        // Wipe favorites + the five collection memberships, every watch
+        // position and the episode index. Custom tags and release/poster
+        // caches survive; read-only/corrupt gates fail the wipe without
+        // overwriting unknown-version files.
+        public bool clear_synced_local () {
+            bool ok = true;
+            var state = tags_store.load_store ();
+            if (state.snapshot != null && state.can_write) {
+                var snapshot = state.snapshot;
+                string[] synced_tags = {"favorites", "watching", "watched", "planned", "postponed", "abandoned"};
+                var touched = new HashTable<int, bool> (GLib.direct_hash, GLib.direct_equal);
+                foreach (var tag_id in synced_tags) {
+                    foreach (var release_id in snapshot.release_ids_for_tag (tag_id)) {
+                        var removed = snapshot.remove_release (tag_id, release_id);
+                        if (removed != null) {
+                            snapshot = removed;
+                            touched[release_id] = true;
+                        }
+                    }
+                }
+                try {
+                    tags_store.save (snapshot);
+                    foreach (var release_id in touched.get_keys ()) {
+                        tags_changed (release_id);
+                    }
+                } catch (GLib.Error error) {
+                    storage_warning (error.message);
+                    ok = false;
+                }
+            } else if (!state.can_write) {
+                warn_blocked (state.warning);
+                ok = false;
+            }
+            var positions_snapshot = positions.snapshot ();
+            try {
+                positions.clear_all ();
+                if (positions_snapshot != null) {
+                    var touched = new HashTable<int, bool> (GLib.direct_hash, GLib.direct_equal);
+                    foreach (var key in positions_snapshot.keys) {
+                        int release_id = release_id_from_key (key);
+                        if (release_id != 0) {
+                            touched[release_id] = true;
+                        }
+                    }
+                    foreach (var release_id in touched.get_keys ()) {
+                        positions_changed (release_id);
+                    }
+                }
+            } catch (GLib.Error error) {
+                storage_warning (error.message);
+                ok = false;
+            }
+            try {
+                episode_index.clear ();
+            } catch (GLib.Error error) {
+                storage_warning (error.message);
+                ok = false;
+            }
+            return ok;
         }
 
         public void recover_tags () throws GLib.Error {
