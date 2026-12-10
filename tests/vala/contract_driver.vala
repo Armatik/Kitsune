@@ -101,12 +101,82 @@ private Json.Object queue_state (Kitsune.PendingQueueLoadResult result) {
     return object;
 }
 
+private Json.Object tags_data (Kitsune.TagsSnapshot snapshot) {
+    var root = snapshot.extra_fields.get_object ();
+    var array = new Json.Array ();
+    foreach (var tag in snapshot.get_tags ()) {
+        var value = tag.extra_fields.get_object ();
+        value.set_string_member ("id", tag.id);
+        value.set_string_member ("name", tag.name);
+        value.set_string_member ("icon_type", tag.icon_type);
+        value.set_string_member ("icon_value", tag.icon_value);
+        value.set_boolean_member ("builtin", tag.builtin);
+        value.set_int_member ("order", tag.order);
+        var releases = new Json.Array ();
+        foreach (var release_id in tag.get_releases ()) {
+            releases.add_int_element (release_id);
+        }
+        value.set_array_member ("releases", releases);
+        if (tag.color != null) {
+            value.set_string_member ("color", tag.color);
+        }
+        array.add_object_element (value);
+    }
+    root.set_array_member ("tags", array);
+    return root;
+}
+
+private Json.Object tags_state (Kitsune.TagsLoadResult result) {
+    var object = new Json.Object ();
+    set_common_fields (object, result.status, result.can_write, result.sync_blocked, result.warning);
+    if (result.snapshot == null) {
+        object.set_null_member ("data");
+    } else {
+        object.set_object_member ("data", tags_data (result.snapshot));
+    }
+    return object;
+}
+
+private Json.Object index_data (Kitsune.EpisodeIndexSnapshot snapshot) {
+    var root = new Json.Object ();
+    root.set_int_member ("version", 1);
+    var index = new Json.Object ();
+    foreach (var key in snapshot.keys) {
+        var entry = snapshot.get_entry (key);
+        var value = new Json.Object ();
+        value.set_int_member ("release_id", entry.release_id);
+        value.set_double_member ("ordinal", entry.ordinal);
+        index.set_object_member (key, value);
+    }
+    root.set_object_member ("index", index);
+    return root;
+}
+
+private Json.Object index_state (Kitsune.EpisodeIndexLoadResult result) {
+    var object = new Json.Object ();
+    set_common_fields (object, result.status, result.can_write, result.sync_blocked, result.warning);
+    if (result.snapshot == null) {
+        object.set_null_member ("data");
+    } else {
+        object.set_object_member ("data", index_data (result.snapshot));
+    }
+    return object;
+}
+
 private void inspect_profile (GLib.File directory) {
     var positions = Kitsune.WatchPositionsStore.load (directory.get_child ("watch_positions.json"));
     var queue = Kitsune.PendingQueueStore.load (directory.get_child ("pending_ops.json"));
     var root = new Json.Object ();
     root.set_object_member ("positions", positions_state (positions));
     root.set_object_member ("queue", queue_state (queue));
+    var tags = Kitsune.TagsStore.load (directory.get_child ("tags.json"));
+    var index = Kitsune.EpisodeIndexStore.load (directory.get_child ("episode_index.json"));
+    var scan = new Kitsune.AutoScanStore (directory.get_child ("auto_collections.json"));
+    root.set_object_member ("tags", tags_state (tags));
+    root.set_object_member ("index", index_state (index));
+    var scan_object = new Json.Object ();
+    scan_object.set_double_member ("last_scan", scan.get_last_scan_time ());
+    root.set_object_member ("scan", scan_object);
     var node = new Json.Node (Json.NodeType.OBJECT);
     node.set_object (root);
     var generator = new Json.Generator ();
@@ -137,9 +207,57 @@ private void roundtrip_queue (GLib.File directory) throws GLib.Error {
     new Kitsune.PendingQueueStore (target).save (result.snapshot);
 }
 
+private void migrate_tags (GLib.File directory) throws GLib.Error {
+    var target = directory.get_child ("tags.json");
+    var result = Kitsune.TagsStore.load (target);
+    if (!result.can_write) {
+        throw new GLib.IOError.PERMISSION_DENIED (result.warning ?? "Tags are read-only");
+    }
+    new Kitsune.TagsStore (target).save (result.snapshot);
+}
+
+private void roundtrip_index (GLib.File directory) throws GLib.Error {
+    var target = directory.get_child ("episode_index.json");
+    var result = Kitsune.EpisodeIndexStore.load (target);
+    if (!result.can_write) {
+        throw new GLib.IOError.PERMISSION_DENIED (result.warning ?? "Episode index is read-only");
+    }
+    new Kitsune.EpisodeIndexStore (target).save (result.snapshot);
+}
+
+private void mutate_positions (GLib.File directory) throws GLib.Error {
+    var service = new Kitsune.WatchPositions (directory.get_child ("watch_positions.json"));
+    service.save_position (42, 2.5, 240.25, "episode-42-2");
+    service.mark_completed (42, 3.0, "episode-42-3");
+    var marks = new Kitsune.EpisodeMark[] {
+        new Kitsune.EpisodeMark (4.0, "episode-42-4"),
+        new Kitsune.EpisodeMark (5.0, "episode-42-5"),
+        new Kitsune.EpisodeMark (6.0, "episode-42-6")
+    };
+    service.mark_completed_many (42, marks);
+    service.remove_positions (42, new double[] {5.0});
+}
+
+private void roundtrip_scan (GLib.File directory) throws GLib.Error {
+    var store = new Kitsune.AutoScanStore (directory.get_child ("auto_collections.json"));
+    store.record_scan_time (store.get_last_scan_time ());
+}
+
+private void recover_tags (GLib.File directory) throws GLib.Error {
+    new Kitsune.TagsStore (directory.get_child ("tags.json")).recover_empty ();
+}
+
+private void recover_positions (GLib.File directory) throws GLib.Error {
+    new Kitsune.WatchPositions (directory.get_child ("watch_positions.json")).recover_fresh ();
+}
+
+private void recover_index (GLib.File directory) throws GLib.Error {
+    new Kitsune.EpisodeIndexStore (directory.get_child ("episode_index.json")).recover_empty ();
+}
+
 public int main (string[] args) {
     if (args.length != 3) {
-        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue PROFILE_DIR\n", args[0]);
+        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|roundtrip-scan|recover-tags|recover-positions|recover-index PROFILE_DIR\n", args[0]);
         return 2;
     }
     var directory = GLib.File.new_for_path (args[2]);
@@ -150,6 +268,20 @@ public int main (string[] args) {
             migrate_positions (directory);
         } else if (args[1] == "roundtrip-queue") {
             roundtrip_queue (directory);
+        } else if (args[1] == "migrate-tags" || args[1] == "roundtrip-tags") {
+            migrate_tags (directory);
+        } else if (args[1] == "roundtrip-index") {
+            roundtrip_index (directory);
+        } else if (args[1] == "mutate-positions") {
+            mutate_positions (directory);
+        } else if (args[1] == "roundtrip-scan") {
+            roundtrip_scan (directory);
+        } else if (args[1] == "recover-tags") {
+            recover_tags (directory);
+        } else if (args[1] == "recover-positions") {
+            recover_positions (directory);
+        } else if (args[1] == "recover-index") {
+            recover_index (directory);
         } else {
             stderr.printf ("Unknown command: %s\n", args[1]);
             return 2;

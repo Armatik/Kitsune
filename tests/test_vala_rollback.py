@@ -38,7 +38,7 @@ def profile(tmp_path, monkeypatch):
 @pytest.fixture
 def sentinels(profile):
     contents = {
-        'tags.json': b'{"sentinel":true}\n',
+        'tags.json': b'{"tags":[]}\n',
         'device_id': b'device-sentinel\n',
         'settings.ini': b'[sentinel]\nvalue=unchanged\n',
         'unrelated.json': b'{"do_not_touch":[1,2,3]}\n',
