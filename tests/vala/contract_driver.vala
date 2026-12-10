@@ -290,9 +290,161 @@ private void mutate_library (GLib.File directory) throws GLib.Error {
     }
 }
 
+private class DriverTokenStore : Object, Kitsune.TokenStore {
+    public async string? load () throws Kitsune.TokenStoreError { return null; }
+    public async void save (string token) throws Kitsune.TokenStoreError { }
+    public async void clear () throws Kitsune.TokenStoreError { }
+}
+
+private Json.Node empty_payload () {
+    var node = new Json.Node (Json.NodeType.OBJECT);
+    node.set_object (new Json.Object ());
+    return node;
+}
+
+private Json.Node collection_payload (string collection_type) {
+    var object = new Json.Object ();
+    object.set_string_member ("collection_type", collection_type);
+    var node = new Json.Node (Json.NodeType.OBJECT);
+    node.set_object (object);
+    return node;
+}
+
+private Json.Node timecode_payload (string episode_id, double time, bool is_watched) {
+    var object = new Json.Object ();
+    object.set_string_member ("episode_id", episode_id);
+    object.set_double_member ("time", time);
+    object.set_boolean_member ("is_watched", is_watched);
+    var node = new Json.Node (Json.NodeType.OBJECT);
+    node.set_object (object);
+    return node;
+}
+
+private void mutate_queue (GLib.File directory) throws GLib.Error {
+    var queue = new Kitsune.PendingQueue (directory.get_child ("pending_ops.json"));
+    if (queue.sync_blocked) {
+        throw new GLib.IOError.PERMISSION_DENIED (
+            "Pending queue is blocked pending explicit recovery");
+    }
+    queue.enqueue ("save_timecode", 42, 7, timecode_payload ("episode-42-1", 240.25, false));
+    queue.enqueue ("add_favorite", 44, 7, empty_payload ());
+    queue.enqueue ("add_collection", 45, 7, collection_payload ("watching"));
+    queue.enqueue ("remove_collection", 46, 7, collection_payload ("planned"));
+}
+
+private void recover_queue (GLib.File directory) throws GLib.Error {
+    var target = directory.get_child ("pending_ops.json");
+    new Kitsune.PendingQueueStore (target).recover_empty ();
+    // A PendingQueue constructed before recovery stays blocked: recreate it
+    // before any reuse.
+    var queue = new Kitsune.PendingQueue (target);
+    if (queue.sync_blocked || queue.size != 0 || queue.peek_ready (0.0).length != 0) {
+        throw new GLib.IOError.FAILED ("Recovered pending queue is not usable");
+    }
+}
+
+private void print_device_id (GLib.File directory) {
+    // Same production path as the app: SessionManager.initialize() with a
+    // fake token store and an unreachable loopback transport performs no
+    // network I/O and loads/creates the stable device file.
+    var transport = new Kitsune.ApiTransport ("http://127.0.0.1:9/api/v1", "contract-driver");
+    var client = new Kitsune.ApiClient (transport);
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var session = new Kitsune.SessionManager (client, new DriverTokenStore (),
+        directory.get_child ("device_id"), settings);
+    var loop = new GLib.MainLoop ();
+    session.initialize.begin ((obj, res) => {
+        session.initialize.end (res);
+        loop.quit ();
+    });
+    loop.run ();
+    stdout.printf ("%s\n", session.device_id);
+    session.close ();
+}
+
+private bool fixture_number (Json.Object object, string name, out double value) {
+    value = 0.0;
+    if (!object.has_member (name)) {
+        return false;
+    }
+    var node = object.get_member (name);
+    if (node.get_node_type () != Json.NodeType.VALUE) {
+        return false;
+    }
+    if (node.get_value_type () == typeof (double)) {
+        value = node.get_double ();
+        return true;
+    }
+    if (node.get_value_type () == typeof (int64)) {
+        value = (double) node.get_int ();
+        return true;
+    }
+    return false;
+}
+
+private void apply_server_timecodes (GLib.File directory, string fixture_path) throws GLib.Error {
+    string contents;
+    GLib.FileUtils.get_contents (fixture_path, out contents);
+    var parser = new Json.Parser ();
+    parser.load_from_data (contents);
+    var root = parser.get_root ();
+    if (root == null || root.get_node_type () != Json.NodeType.ARRAY) {
+        throw new GLib.IOError.FAILED ("Timecode fixture must be a JSON array");
+    }
+    Kitsune.ServerTimecodeEntry[] items = {};
+    foreach (var element in root.get_array ().get_elements ()) {
+        if (element.get_node_type () != Json.NodeType.OBJECT) {
+            throw new GLib.IOError.FAILED ("Timecode fixture entry must be an object");
+        }
+        var object = element.get_object ();
+        double time = 0.0;
+        double updated_at = 0.0;
+        if (!object.has_member ("episode_id") ||
+            object.get_member ("episode_id").get_value_type () != typeof (string) ||
+            !fixture_number (object, "time", out time) ||
+            !object.has_member ("is_watched") ||
+            object.get_member ("is_watched").get_value_type () != typeof (bool) ||
+            !fixture_number (object, "updated_at", out updated_at)) {
+            throw new GLib.IOError.FAILED ("Malformed timecode fixture entry");
+        }
+        items += new Kitsune.ServerTimecodeEntry (
+            object.get_string_member ("episode_id"), time,
+            object.get_boolean_member ("is_watched"), updated_at);
+    }
+    var paths = Kitsune.StoragePaths.for_profile (
+        directory.get_parent ().get_path (),
+        GLib.Environment.get_user_cache_dir (),
+        directory.get_basename ());
+    var library = new Kitsune.Library (paths);
+    var summary = library.apply_server_timecodes (items);
+    stdout.printf ("{\"applied\":%d,\"skipped\":%d,\"unmapped\":%d,\"blocked\":%d}\n",
+        summary.applied, summary.skipped, summary.unmapped, summary.blocked);
+    if (summary.blocked > 0) {
+        throw new GLib.IOError.PERMISSION_DENIED (
+            "Server timecodes were blocked by read-only storage");
+    }
+}
+
+private void clear_synced (GLib.File directory) throws GLib.Error {
+    var paths = Kitsune.StoragePaths.for_profile (
+        directory.get_parent ().get_path (),
+        GLib.Environment.get_user_cache_dir (),
+        directory.get_basename ());
+    var library = new Kitsune.Library (paths);
+    var queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"));
+    var transport = new Kitsune.ApiTransport ("http://127.0.0.1:9/api/v1", "contract-driver");
+    var engine = new Kitsune.SyncEngine (new Kitsune.ApiClient (transport), library, queue);
+    // The exact logout wiper sequence from SessionManager.logout.
+    bool ok = engine.clear_queue_on_logout () && engine.wipe_local_synced ();
+    engine.close ();
+    if (!ok) {
+        throw new GLib.IOError.FAILED ("Logout cleanup failed");
+    }
+}
+
 public int main (string[] args) {
-    if (args.length != 3) {
-        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|mutate-library|roundtrip-scan|recover-tags|recover-positions|recover-index PROFILE_DIR\n", args[0]);
+    if (args.length != 3 && args.length != 4) {
+        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|mutate-library|roundtrip-scan|recover-tags|recover-positions|recover-index|mutate-queue|recover-queue|device-id|clear-synced PROFILE_DIR | apply-server-timecodes PROFILE_DIR FIXTURE\n", args[0]);
         return 2;
     }
     var directory = GLib.File.new_for_path (args[2]);
@@ -319,6 +471,20 @@ public int main (string[] args) {
             recover_positions (directory);
         } else if (args[1] == "recover-index") {
             recover_index (directory);
+        } else if (args[1] == "mutate-queue") {
+            mutate_queue (directory);
+        } else if (args[1] == "recover-queue") {
+            recover_queue (directory);
+        } else if (args[1] == "device-id") {
+            print_device_id (directory);
+        } else if (args[1] == "apply-server-timecodes") {
+            if (args.length != 4) {
+                stderr.printf ("apply-server-timecodes requires PROFILE_DIR FIXTURE\n");
+                return 2;
+            }
+            apply_server_timecodes (directory, args[3]);
+        } else if (args[1] == "clear-synced") {
+            clear_synced (directory);
         } else {
             stderr.printf ("Unknown command: %s\n", args[1]);
             return 2;
