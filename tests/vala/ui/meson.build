@@ -135,3 +135,24 @@ else
     is_parallel: false,
   )
 endif
+
+vala_tags_view_tests = executable('vala-tags-view-tests',
+  'test_tags_view.vala',
+  store_test_utils_mirror,
+  dependencies: kitsune_vala_dep,
+)
+
+if xvfb_run.found()
+  test('vala_tags_view', xvfb_run,
+    args: ['-a', vala_tags_view_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_tags_view', vala_tags_view_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif

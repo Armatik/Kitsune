@@ -6,5 +6,7 @@ kitsune_ui_sources = files(
   'image-loader.vala',
   'release-view.vala',
   'tag-popover.vala',
+  'tag-releases-view.vala',
   'tag-style.vala',
+  'tags-view.vala',
 )

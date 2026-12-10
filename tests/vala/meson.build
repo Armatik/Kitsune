@@ -2,6 +2,18 @@ vala_test_env = environment()
 vala_test_env.set('KITSUNE_CONTRACT_FIXTURES',
   meson.project_source_root() / 'tests' / 'fixtures' / 'contract')
 
+fs = import('fs')
+
+vala_test_schemas = custom_target('vala-test-schemas',
+  input: meson.project_source_root() / 'data' / 'net.armatik.Kitsune.gschema.xml',
+  output: 'gschemas.compiled',
+  command: [find_program('sh'), '-c',
+    'cp "$1" "$2/" && glib-compile-schemas "$2"', 'sh', '@INPUT@', '@OUTDIR@'],
+)
+
+vala_test_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
+vala_test_env.set('GSETTINGS_BACKEND', 'memory')
+
 subdir('storage')
 subdir('platform')
 subdir('api')
@@ -95,6 +107,7 @@ test('vala-version', py_installation,
 test('vala_preview_smoke', py_installation,
   args: [meson.current_source_dir() / 'test_preview_smoke.py', kitsune_vala],
   env: vala_test_env,
+  depends: vala_test_schemas,
   is_parallel: false,
   timeout: 30,
 )
@@ -103,6 +116,7 @@ test('vala_slice_smoke', py_installation,
   args: [meson.current_source_dir() / 'test_slice_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,
+  depends: vala_test_schemas,
   is_parallel: false,
   timeout: 90,
 )

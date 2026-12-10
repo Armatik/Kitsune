@@ -106,15 +106,6 @@ test('vala_auto_collections', vala_auto_collections_tests,
   env: vala_test_env,
 )
 
-fs = import('fs')
-
-vala_test_schemas = custom_target('vala-test-schemas',
-  input: meson.project_source_root() / 'data' / 'net.armatik.Kitsune.gschema.xml',
-  output: 'gschemas.compiled',
-  command: [find_program('sh'), '-c',
-    'cp "$1" "$2/" && glib-compile-schemas "$2"', 'sh', '@INPUT@', '@OUTDIR@'],
-)
-
 vala_library_tests = executable('vala-library-tests',
   'test_library.vala',
   'store-test-utils.vala',
