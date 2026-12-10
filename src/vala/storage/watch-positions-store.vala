@@ -272,6 +272,23 @@ namespace Kitsune {
                 throw new GLib.IOError.PERMISSION_DENIED (
                     state.warning ?? "Watch positions are read-only");
             }
+            write_snapshot (snapshot);
+        }
+
+        // Explicit caller-confirmed recovery: only when the corrupt bytes are
+        // already quarantined and no live file exists. The quarantine file is
+        // preserved; ordinary save() stays blocked until this is called.
+        public void recover_empty () throws GLib.Error {
+            if (target.query_exists ()) {
+                throw new GLib.IOError.FAILED ("Watch positions file exists; nothing to recover");
+            }
+            if (!CorruptionQuarantine.exists (target)) {
+                throw new GLib.IOError.FAILED ("No quarantined watch positions to recover from");
+            }
+            write_snapshot (new WatchPositionsSnapshot.empty ());
+        }
+
+        private void write_snapshot (WatchPositionsSnapshot snapshot) throws GLib.Error {
             var root = snapshot.to_json ();
             var node = new Json.Node (Json.NodeType.OBJECT);
             node.set_object (root);
