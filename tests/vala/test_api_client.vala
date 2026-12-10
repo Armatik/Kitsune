@@ -195,6 +195,7 @@ private class ClientOutcome : Object {
     internal Kitsune.CatalogResponse? catalog;
     internal Kitsune.Release? release;
     internal Kitsune.Franchise? franchise;
+    internal Json.Node? raw;
     internal bool franchise_completed = false;
     internal Kitsune.ApiError? error;
     internal int completions = 0;
@@ -218,6 +219,19 @@ private ClientOutcome start_release (Kitsune.ApiClient client, string id_or_alia
     client.get_release.begin (id_or_alias, cancellable, (source, result) => {
         try {
             outcome.release = client.get_release.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private ClientOutcome start_release_raw (Kitsune.ApiClient client, string id_or_alias) {
+    var outcome = new ClientOutcome ();
+    client.get_release_raw.begin (id_or_alias, null, (source, result) => {
+        try {
+            outcome.raw = client.get_release_raw.end (result);
         } catch (Kitsune.ApiError error) {
             outcome.error = error;
         }
@@ -387,6 +401,35 @@ private void test_release_errors () {
     }
 }
 
+private void test_release_raw () {
+    try {
+        var endpoints = new AnimeEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+
+        var outcome = wait_outcome (start_release_raw (client, "test-alias"));
+        assert (outcome.error == null);
+        assert (endpoints.method == "GET");
+        assert (endpoints.path == "/anime/releases/test-alias");
+        assert (outcome.raw != null);
+        assert (outcome.raw.get_node_type () == Json.NodeType.OBJECT);
+        assert (outcome.raw.get_object ().get_int_member ("id") == 42);
+        assert (outcome.raw.get_object ().get_array_member ("episodes").get_length () == 2);
+
+        // Raw passthrough does not model-decode: a non-object body is returned
+        // as-is (the cache layer decides what is storable).
+        var shaped = wait_outcome (start_release_raw (client, "wrong-shape"));
+        assert (shaped.error == null);
+        assert (shaped.raw.get_node_type () == Json.NodeType.ARRAY);
+
+        assert_error (wait_outcome (start_release_raw (client, "missing")),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_error (wait_outcome (start_release_raw (client, "empty")),
+            new Kitsune.ApiError.DECODE ("expected"));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_franchise_decode_and_empty () {
     try {
         var endpoints = new AnimeEndpoints ();
@@ -474,6 +517,7 @@ public int main (string[] args) {
     Test.add_func ("/api-client/release-decode", test_release_decode);
     Test.add_func ("/api-client/release-percent-encoding", test_release_alias_percent_encoding);
     Test.add_func ("/api-client/release-errors", test_release_errors);
+    Test.add_func ("/api-client/release-raw", test_release_raw);
     Test.add_func ("/api-client/franchise-decode-empty", test_franchise_decode_and_empty);
     Test.add_func ("/api-client/franchise-errors", test_franchise_errors);
     Test.add_func ("/api-client/timeout", test_timeout);

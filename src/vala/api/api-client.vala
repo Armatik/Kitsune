@@ -37,6 +37,13 @@ namespace Kitsune {
             }
         }
 
+        public async Json.Node get_release_raw (string id_or_alias,
+                                                GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/releases/%s".printf (GLib.Uri.escape_string (id_or_alias, "/", false));
+            var response = yield transport.request_json ("GET", path, null, cancellable);
+            return require_body (response.body);
+        }
+
         public async Franchise? get_franchise_for_release (int release_id,
                                                            GLib.Object? cancellable = null) throws ApiError {
             var path = "/anime/franchises/release/%d".printf (release_id);
