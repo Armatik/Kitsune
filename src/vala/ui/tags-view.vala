@@ -50,8 +50,18 @@ namespace Kitsune {
             nav_stack.add_named (card_grid, "main");
             nav_stack.add_named (new Gtk.Box (Gtk.Orientation.VERTICAL, 0), "releases");
             append (nav_stack);
-            tags_handler = library.tags_changed.connect ((release_id) => { refresh (); });
+            tags_handler = connect_tags_changed (library, this);
             populate ();
+        }
+
+        private static ulong connect_tags_changed (Library library, TagsView view) {
+            var weak_view = GLib.WeakRef (view);
+            return library.tags_changed.connect ((release_id) => {
+                var current = weak_view.get () as TagsView;
+                if (current != null) {
+                    current.refresh ();
+                }
+            });
         }
 
         public override void dispose () {
@@ -166,8 +176,7 @@ namespace Kitsune {
             dialog.set_default_response ("cancel");
             dialog.set_close_response ("cancel");
             dialog.response.connect ((response) => {
-                if (response == "delete") {
-                    library.delete_tag (tag.id);
+                if (response == "delete" && library.delete_tag (tag.id)) {
                     if (in_releases && _current_tag != null && _current_tag.id == tag.id) {
                         go_back ();
                     }

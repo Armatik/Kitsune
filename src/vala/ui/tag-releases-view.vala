@@ -14,6 +14,7 @@ namespace Kitsune {
         private Release[] batch = {};
         private uint batch_idle = 0;
         private int[] loaded_release_ids = {};
+        private int[] displayed_release_ids = {};
         private GLib.Cancellable? fetch_cancellable = null;
         private uint fetch_generation = 0;
 
@@ -60,6 +61,7 @@ namespace Kitsune {
             var snapshot = library.tags_snapshot ();
             int[] release_ids = snapshot == null ? new int[0] : snapshot.release_ids_for_tag (tag.id);
             loaded_release_ids = {};
+            displayed_release_ids = {};
             foreach (var release_id in release_ids) {
                 loaded_release_ids += release_id;
             }
@@ -90,6 +92,7 @@ namespace Kitsune {
                 show_all (pending);
                 return;
             }
+            show_all (pending, false);
             fetch_generation++;
             uint generation = fetch_generation;
             var cancellable = new GLib.Cancellable ();
@@ -108,26 +111,43 @@ namespace Kitsune {
                             library.release_cache.save (requested_id, raw);
                         } catch (GLib.Error error) {
                         }
-                        pending += release;
+                        queue_release (release);
                     } catch (GLib.Error error) {
                     }
                     completed++;
                     if (completed == missing.length) {
                         fetch_cancellable = null;
-                        show_all (pending);
+                        grid.set_spinner_visible (false);
+                        if (batch.length == 0) {
+                            grid.show_end ();
+                        }
                     }
                 });
             }
         }
 
-        private void show_all (Release[] pending) {
-            grid.set_spinner_visible (false);
+        private void show_all (Release[] pending, bool finished = true) {
+            grid.set_spinner_visible (!finished);
             if (pending.length == 0) {
-                grid.show_end ();
+                if (finished) {
+                    grid.show_end ();
+                }
                 return;
             }
             batch = pending;
             add_batch ();
+        }
+
+        private void queue_release (Release release) {
+            foreach (var id in displayed_release_ids) {
+                if (id == release.id) {
+                    return;
+                }
+            }
+            batch += release;
+            if (batch_idle == 0) {
+                add_batch ();
+            }
         }
 
         private bool add_batch () {
@@ -137,6 +157,7 @@ namespace Kitsune {
             }
             int count = int.min (BATCH_SIZE, batch.length);
             for (int index = 0; index < count; index++) {
+                displayed_release_ids += batch[index].id;
                 grid.append_child (new ReleaseCard (batch[index], image_loader));
             }
             if (count < batch.length) {
@@ -154,10 +175,6 @@ namespace Kitsune {
         }
 
         private void on_map () {
-            if (batch.length > 0 && batch_idle == 0) {
-                batch_idle = GLib.Idle.add (add_batch);
-                return;
-            }
             var snapshot = library.tags_snapshot ();
             int[] fresh = snapshot == null ? new int[0] : snapshot.release_ids_for_tag (tag.id);
             if (!same_ids (fresh, loaded_release_ids)) {
@@ -166,6 +183,10 @@ namespace Kitsune {
                 batch = {};
                 grid.clear ();
                 load_releases ();
+                return;
+            }
+            if (batch.length > 0 && batch_idle == 0) {
+                batch_idle = GLib.Idle.add (add_batch);
             }
         }
 
