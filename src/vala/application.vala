@@ -71,7 +71,19 @@ public class Kitsune.ValaApplication : Adw.Application {
             var cache_root = GLib.File.new_build_filename (
                 GLib.Environment.get_user_cache_dir (), "kitsune-devel", "posters"
             );
-            main_window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root)) {
+            GLib.Settings? preferences = null;
+            Kitsune.Library? library = null;
+            try {
+                preferences = new GLib.Settings ("net.armatik.Kitsune");
+                var paths = Kitsune.StoragePaths.for_profile (
+                    GLib.Environment.get_user_data_dir (),
+                    GLib.Environment.get_user_cache_dir (),
+                    "kitsune-devel");
+                library = new Kitsune.Library (paths, null, preferences);
+            } catch (GLib.Error error) {
+                GLib.warning ("Local library unavailable: %s", error.message);
+            }
+            main_window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root), library, preferences) {
                 application = this
             };
         }
