@@ -411,6 +411,14 @@ namespace Kitsune {
             return captured_epoch != epoch || captured_uid != current_uid ();
         }
 
+        // Pull/reindex legs use the same late-completion guard as drain, plus
+        // the pre-logout window: once logout/switch/close has begun, a late
+        // HTTP completion must never apply server state into wiped or
+        // new-account storage.
+        private bool stale_pull (uint64 captured_epoch, int captured_uid) {
+            return closed || logging_out || late_completion (captured_epoch, captured_uid);
+        }
+
         private async bool dispatch_single (PendingOperation operation) {
             auth_failed = false;
             queue.mark_in_flight (operation.id);
@@ -620,6 +628,8 @@ namespace Kitsune {
             }
             pull_running = true;
             sync_started ();
+            uint64 captured_epoch = epoch;
+            int captured_uid = current_uid ();
             // Capture pending release IDs BEFORE the drain kick: even ops
             // drained during this sync stay protected against server
             // read-after-write replication lag.
@@ -631,6 +641,9 @@ namespace Kitsune {
 
             try {
                 var server_ids = yield client.get_favorite_ids (cancellable);
+                if (stale_pull (captured_epoch, captured_uid)) {
+                    return abort_pull ();
+                }
                 var local_snapshot = library.tags_snapshot ();
                 int[] local_ids = local_snapshot != null
                     ? local_snapshot.release_ids_for_tag ("favorites") : new int[0];
@@ -677,6 +690,9 @@ namespace Kitsune {
             if (!planning_stopped) {
                 try {
                     var entries = yield client.get_collection_ids (cancellable);
+                    if (stale_pull (captured_epoch, captured_uid)) {
+                        return abort_pull ();
+                    }
                     PendingOperationInput[] inputs = {};
                     foreach (unowned var definition in CollectionRegistry.all ()) {
                         int[] server_ids = {};
@@ -735,7 +751,7 @@ namespace Kitsune {
             }
 
             if (!planning_stopped) {
-                if (!yield pull_timecodes (cancellable)) {
+                if (!yield pull_timecodes (cancellable, captured_epoch, captured_uid)) {
                     success = false;
                 }
             }
@@ -744,11 +760,21 @@ namespace Kitsune {
                 success = yield run_reindex (cancellable);
             }
             pull_running = false;
-            if (success) {
+            if (success && !stale_pull (captured_epoch, captured_uid)) {
                 last_sync = clock.now ();
+            } else {
+                success = false;
             }
             sync_complete (success);
             return success;
+        }
+
+        // A superseded pull ends inert: no local apply, no enqueue, no
+        // watermark, no last_sync and no success signal.
+        private bool abort_pull () {
+            pull_running = false;
+            sync_complete (false);
+            return false;
         }
 
         private bool persist_plan (PendingOperationInput[] inputs, int uid) {
@@ -768,9 +794,13 @@ namespace Kitsune {
             return true;
         }
 
-        private async bool pull_timecodes (GLib.Cancellable? cancellable) {
+        private async bool pull_timecodes (GLib.Cancellable? cancellable,
+                                           uint64 captured_epoch, int captured_uid) {
             try {
                 var body = yield client.get_timecodes (cancellable);
+                if (stale_pull (captured_epoch, captured_uid)) {
+                    return false;
+                }
                 ServerTimecodeEntry[] items;
                 bool valid = parse_server_timecodes (body, out items);
                 var summary = library.apply_server_timecodes (items);
@@ -900,6 +930,8 @@ namespace Kitsune {
         // The marker is written even on partial failures so a deleted/404
         // release cannot re-trigger the full reindex on every start.
         private async bool run_reindex (GLib.Cancellable? cancellable) {
+            uint64 captured_epoch = epoch;
+            int captured_uid = current_uid ();
             var ids = new HashTable<int, bool> (GLib.direct_hash, GLib.direct_equal);
             bool ok = true;
             try {
@@ -909,6 +941,9 @@ namespace Kitsune {
             } catch (GLib.Error error) {
                 message ("Reindex favorites fetch failed: %s", error.message);
                 ok = false;
+            }
+            if (stale_pull (captured_epoch, captured_uid)) {
+                return false;
             }
             try {
                 foreach (var entry in yield client.get_collection_ids (cancellable)) {
@@ -920,17 +955,26 @@ namespace Kitsune {
                 message ("Reindex collections fetch failed: %s", error.message);
                 ok = false;
             }
+            if (stale_pull (captured_epoch, captured_uid)) {
+                return false;
+            }
             foreach (var id in ids.get_keys ()) {
                 try {
                     var raw = yield client.get_release_raw (id.to_string (), cancellable);
+                    if (stale_pull (captured_epoch, captured_uid)) {
+                        return false;
+                    }
                     library.release_cache.save (id, raw);
                 } catch (GLib.Error error) {
                     message ("Reindex release %d fetch failed: %s", id, error.message);
                     ok = false;
                 }
             }
-            if (!yield pull_timecodes (cancellable)) {
+            if (!yield pull_timecodes (cancellable, captured_epoch, captured_uid)) {
                 ok = false;
+            }
+            if (stale_pull (captured_epoch, captured_uid)) {
+                return false;
             }
             mark_reindexed ();
             return ok;

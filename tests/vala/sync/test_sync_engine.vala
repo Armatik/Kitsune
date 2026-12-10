@@ -77,6 +77,7 @@ private class SyncTestServer : Object {
     public string favorites_json = "[]";
     public string collections_json = "[]";
     public string timecodes_json = "[]";
+    public string profile_json = "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}";
     public GLib.HashTable<string, string> releases =
         new GLib.HashTable<string, string> (GLib.str_hash, GLib.str_equal);
     public GLib.HashTable<string, uint> get_status_overrides =
@@ -149,10 +150,6 @@ private class SyncTestServer : Object {
             respond (message, 200, "{\"token\":\"fixture-token\"}");
             return;
         }
-        if (path == "/accounts/users/me/profile") {
-            respond (message, 200, "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}");
-            return;
-        }
         if (path == "/accounts/users/auth/logout") {
             respond (message, 204, null);
             return;
@@ -181,7 +178,7 @@ private class SyncTestServer : Object {
 
     private void respond_get (Soup.ServerMessage message, string path) {
         if (path == "/accounts/users/me/profile") {
-            respond (message, 200, "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}");
+            respond (message, 200, profile_json);
             return;
         }
         if (get_status_overrides.contains (path)) {
@@ -1383,6 +1380,118 @@ private class PushWatermarkWriterCase : EngineCase {
     }
 }
 
+// Logout while a pull GET is in flight: the late completion must not apply
+// the old account's server state into the freshly wiped store, must not
+// report success, and must not run the remaining legs.
+private class LogoutMidPullCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.favorites_json = "[10]";
+        f.server.collections_json = "[[21,\"WATCHING\"]]";
+        f.server.hold_get_path = "/accounts/users/me/favorites/ids";
+        bool done = false;
+        bool result = true;
+        f.engine.initial_sync.begin (Kitsune.MergeStrategy.MERGE, null, (source, async_result) => {
+            result = f.engine.initial_sync.end (async_result);
+            done = true;
+        });
+        yield wait_until (() => f.server.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
+        yield f.session.logout ();
+        assert (!f.session.is_logged_in);
+        f.server.release_delayed ();
+        yield wait_until (() => done);
+        assert (!result);
+        assert (!f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        assert (!f.library.is_favorited (10));
+        assert (f.library.tags_snapshot ().release_ids_for_tag ("watching").length == 0);
+        assert (f.queue.size == 0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/collections/ids") == 0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+        f.cleanup ();
+    }
+}
+
+// Account switch (expired re-login as a different user) while a pull GET is
+// in flight: the late completion must not apply or enqueue the old account's
+// data into the new account's wiped state, and must not report success.
+private class SwitchMidPullCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.favorites_json = "[10]";
+        f.server.collections_json = "[[21,\"WATCHING\"]]";
+        f.server.hold_get_path = "/accounts/users/me/favorites/ids";
+        bool done = false;
+        bool result = true;
+        f.engine.initial_sync.begin (Kitsune.MergeStrategy.MERGE, null, (source, async_result) => {
+            result = f.engine.initial_sync.end (async_result);
+            done = true;
+        });
+        yield wait_until (() => f.server.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
+        // Expire the session through a rejected mutation, then re-login as
+        // user 8: SessionManager runs clear_account(7) + set_user_id(8).
+        f.server.mutation_status = 401;
+        f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
+        assert (!yield f.engine.drain_ready ());
+        yield wait_until (() => f.session.is_expired);
+        f.server.mutation_status = 204;
+        f.server.profile_json = "{\"id\":8,\"login\":\"u8\",\"nickname\":\"Eight\"}";
+        yield f.login ();
+        assert (f.session.user.id == 8);
+        assert (f.queue.size == 0);
+        f.server.release_delayed ();
+        yield wait_until (() => done);
+        assert (!result);
+        assert (!f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        assert (!f.library.is_favorited (10));
+        assert (f.library.tags_snapshot ().release_ids_for_tag ("watching").length == 0);
+        assert (f.queue.size == 0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/collections/ids") == 0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+        f.cleanup ();
+    }
+}
+
+// Account switch while a reindex release fetch is in flight: the late
+// completion must not cache/index the old account's release, must not write
+// the reindex marker for the new account, and must not report success.
+private class SwitchMidReindexCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.server.favorites_json = "[10]";
+        f.server.releases["10"] =
+            "{\"id\":10,\"episodes\":[{\"id\":\"ep10\",\"ordinal\":1.0}]}";
+        f.server.hold_get_path = "/anime/releases/10";
+        bool done = false;
+        bool result = true;
+        f.engine.initial_sync.begin (Kitsune.MergeStrategy.MERGE, null, (source, async_result) => {
+            result = f.engine.initial_sync.end (async_result);
+            done = true;
+        });
+        yield wait_until (() => f.server.count_path ("GET", "/anime/releases/10") == 1);
+        // The wiper path SessionManager uses on an account switch.
+        assert (f.engine.clear_account (7));
+        f.engine.set_user_id (8);
+        f.server.release_delayed ();
+        yield wait_until (() => done);
+        assert (!result);
+        assert (!f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+        assert (f.library.release_cache.get (10) == null);
+        assert (f.library.episode_index.snapshot_size () == 0);
+        assert (f.engine.needs_reindex);
+        assert (!f.library.is_favorited (10));
+        assert (f.queue.size == 0);
+        f.cleanup ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/sync-engine/drain-batches", () => { new DrainBatchesCase ().execute (); });
@@ -1413,5 +1522,8 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/reset-to-server", () => { new ResetToServerCase ().execute (); });
     Test.add_func ("/sync-engine/server-counts", () => { new ServerCountsCase ().execute (); });
     Test.add_func ("/sync-engine/push-watermark-writer", () => { new PushWatermarkWriterCase ().execute (); });
+    Test.add_func ("/sync-engine/logout-mid-pull", () => { new LogoutMidPullCase ().execute (); });
+    Test.add_func ("/sync-engine/switch-mid-pull", () => { new SwitchMidPullCase ().execute (); });
+    Test.add_func ("/sync-engine/switch-mid-reindex", () => { new SwitchMidReindexCase ().execute (); });
     return Test.run ();
 }
