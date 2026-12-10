@@ -120,3 +120,12 @@ test('vala_slice_smoke', py_installation,
   is_parallel: false,
   timeout: 90,
 )
+
+test('vala_library_smoke', py_installation,
+  args: [meson.current_source_dir() / 'test_library_smoke.py', kitsune_vala,
+         meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  is_parallel: false,
+  timeout: 240,
+)
