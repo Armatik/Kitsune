@@ -67,6 +67,15 @@ private class WithheldTagEndpoints : Object {
         server.disconnect ();
     }
 
+    internal void finish_request () {
+        foreach (var message in pending) {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, RELEASE_2_JSON.data);
+            server.unpause_message (message);
+        }
+        pending = {};
+    }
+
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
         if (message.get_method () != "GET") {
             non_get_requests++;
@@ -124,6 +133,19 @@ private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
             return child;
         }
         var found = find_descendant (child, type);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Widget? find_visible_descendant (Gtk.Widget root, GLib.Type type) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.get_type () == type && child.get_mapped ()) {
+            return child;
+        }
+        var found = find_visible_descendant (child, type);
         if (found != null) {
             return found;
         }
@@ -243,7 +265,12 @@ private void test_cached_subset_is_visible_while_get_is_withheld () {
 
     assert (spin_until (() => endpoints.release_requests == 1));
     assert (count_cards (flowbox, typeof (Kitsune.ReleaseCard)) == 1);
+    assert (find_visible_descendant (releases, typeof (Adw.Spinner)) != null);
     assert (endpoints.non_get_requests == 0);
+
+    endpoints.finish_request ();
+    assert (spin_until (() => count_cards (flowbox, typeof (Kitsune.ReleaseCard)) == 2));
+    assert (spin_until (() => find_visible_descendant (releases, typeof (Adw.Spinner)) == null));
     window.destroy ();
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
@@ -263,6 +290,7 @@ private void test_cached_subset_remains_visible_when_get_fails () {
 
     assert (spin_until (() => endpoints.release_requests == 1));
     assert (count_cards (flowbox, typeof (Kitsune.ReleaseCard)) == 1);
+    assert (spin_until (() => find_visible_descendant (releases, typeof (Adw.Spinner)) == null));
     assert (endpoints.non_get_requests == 0);
     window.destroy ();
     StoreTest.remove_tree (GLib.File.new_for_path (directory));

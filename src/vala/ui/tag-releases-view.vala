@@ -169,7 +169,11 @@ namespace Kitsune {
                 batch_idle = GLib.Idle.add (add_batch);
             } else {
                 batch = {};
-                grid.show_end ();
+                if (fetch_cancellable == null) {
+                    grid.show_end ();
+                } else {
+                    grid.set_spinner_visible (true);
+                }
             }
             return GLib.Source.REMOVE;
         }
