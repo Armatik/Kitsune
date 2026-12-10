@@ -258,6 +258,14 @@ namespace Kitsune {
                 new PendingQueueSnapshot (operations), StorageStatus.READY, true, false);
         }
 
+        public void recover_empty () throws GLib.Error {
+            if (!CorruptionQuarantine.target_is_missing (target) || !CorruptionQuarantine.exists (target)) {
+                throw new GLib.IOError.PERMISSION_DENIED (
+                    "Pending queue recovery requires a missing live file and an existing quarantine");
+            }
+            save (new PendingQueueSnapshot.empty ());
+        }
+
         public void save (PendingQueueSnapshot snapshot) throws GLib.Error {
             var state = load_store ();
             if (!state.can_write) {
