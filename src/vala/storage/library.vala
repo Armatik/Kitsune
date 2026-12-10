@@ -366,6 +366,11 @@ namespace Kitsune {
                 storage_warning (error.message);
                 return false;
             }
+            foreach (var episode in release.episodes) {
+                if (episode.id.length > 0) {
+                    writer.timecode_saved (release.id, episode.id, 0.0, false);
+                }
+            }
             positions_changed (release.id);
             return true;
         }

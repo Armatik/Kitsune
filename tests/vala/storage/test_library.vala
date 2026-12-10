@@ -8,12 +8,16 @@ private extern GLib.SettingsBackend new_memory_settings_backend ();
 
 private class RecordingWriter : Object, Kitsune.LibraryWriter {
     public string[] calls = {};
+    public string[] timecode_values = {};
     public void favorite_added (int release_id) { calls += "fav+:%d".printf (release_id); }
     public void favorite_removed (int release_id) { calls += "fav-:%d".printf (release_id); }
     public void collection_added (int release_id, string api_type) { calls += "col+:%d:%s".printf (release_id, api_type); }
     public void collection_removed (int release_id, string api_type) { calls += "col-:%d:%s".printf (release_id, api_type); }
     public void collection_moved (int release_id, string from_api_type, string to_api_type) { calls += "move:%d:%s>%s".printf (release_id, from_api_type, to_api_type); }
-    public void timecode_saved (int release_id, string episode_id, double position, bool is_watched) { calls += "tc:%d:%s".printf (release_id, episode_id); }
+    public void timecode_saved (int release_id, string episode_id, double position, bool is_watched) {
+        calls += "tc:%d:%s".printf (release_id, episode_id);
+        timecode_values += "%s:%s".printf (position.to_string (), is_watched.to_string ());
+    }
 }
 
 private class CountingOperations : Object, Kitsune.AtomicFileOperations {
@@ -138,6 +142,9 @@ private void test_library_positions_and_auto () {
         // unmark-all removes positions, no auto action.
         assert (library.unmark_all (two_episodes ()));
         assert (library.positions.get_completed_count () == 0);
+        assert (writer.timecode_values.length == 5);
+        assert (writer.timecode_values[3] == "0:false");
+        assert (writer.timecode_values[4] == "0:false");
 
         // Suggest path: planned + partial progress emits, does not apply.
         assert (library.set_membership ("planned", 7, true));

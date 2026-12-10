@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
+    public enum ServerTimecodeResult {
+        APPLIED,
+        SKIPPED,
+        UNMAPPED,
+        BLOCKED
+    }
+
     public class EpisodeMark : Object {
         public double ordinal { get; construct; }
         public string? episode_id { get; construct; }
@@ -182,6 +189,50 @@ namespace Kitsune {
             }
             persist (new WatchPositionsSnapshot (keys, entries, snapshot.last_push_at));
             return true;
+        }
+
+        public ServerTimecodeResult apply_server_entry (string episode_id, double position,
+                                                         bool is_watched, double updated_at,
+                                                         EpisodeIndexStore index) {
+            var state = store.load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                return ServerTimecodeResult.BLOCKED;
+            }
+            var snapshot = state.snapshot;
+            string? key = null;
+            WatchPositionEntry? existing = null;
+            foreach (var existing_key in snapshot.keys) {
+                var candidate = snapshot.get_entry (existing_key);
+                if (candidate.episode_id == episode_id) {
+                    key = existing_key;
+                    existing = candidate;
+                    break;
+                }
+            }
+            if (key == null) {
+                var index_state = index.load_store ();
+                if (!index_state.can_write || index_state.snapshot == null) {
+                    return ServerTimecodeResult.BLOCKED;
+                }
+                var mapped = index_state.snapshot.get_entry (episode_id);
+                if (mapped == null) {
+                    return ServerTimecodeResult.UNMAPPED;
+                }
+                key = PositionKey.make (mapped.release_id, mapped.ordinal);
+                existing = snapshot.get_entry (key);
+            }
+            if (existing != null && existing.updated_at >= updated_at) {
+                cached = snapshot;
+                return ServerTimecodeResult.SKIPPED;
+            }
+            var entry = new WatchPositionEntry (
+                is_watched ? -1.0 : position, episode_id, updated_at);
+            try {
+                persist (with_entry (snapshot, key, entry));
+            } catch (GLib.Error error) {
+                return ServerTimecodeResult.BLOCKED;
+            }
+            return ServerTimecodeResult.APPLIED;
         }
 
         public double get_position (int release_id, double ordinal) {

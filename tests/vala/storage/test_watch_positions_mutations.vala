@@ -203,6 +203,28 @@ private void test_clear_all_deletes_file () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_apply_server_entry_preserves_raw_position () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "watch_positions.json");
+    StoreTest.write_file (target,
+        "{\"version\":2,\"entries\":{\"42_1.5\":{\"pos\":10.0,\"episode_id\":\"e-raw\",\"updated_at\":100.0}}}\n");
+    var index = new Kitsune.EpisodeIndexStore (StoreTest.data_file (directory, "episode_index.json"));
+    try {
+        index.save (new Kitsune.EpisodeIndexSnapshot.empty ().with_entry (
+            "e-raw", new Kitsune.EpisodeIndexEntry (42, 1.5)));
+        var positions = new Kitsune.WatchPositions (target);
+        assert (positions.apply_server_entry ("e-raw", 0.0, true, 101.0, index) == Kitsune.ServerTimecodeResult.APPLIED);
+        assert (positions.snapshot ().get_entry ("42_1.5").position == -1.0);
+        assert (positions.apply_server_entry ("e-raw", 123.456789, false, 102.0, index) == Kitsune.ServerTimecodeResult.APPLIED);
+        assert (positions.snapshot ().get_entry ("42_1.5").position == 123.456789);
+        assert (positions.apply_server_entry ("e-raw", 999.0, false, 102.0, index) == Kitsune.ServerTimecodeResult.SKIPPED);
+        assert (positions.apply_server_entry ("missing", 1.0, false, 103.0, index) == Kitsune.ServerTimecodeResult.UNMAPPED);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/watch-positions-mutations/save-rules", test_save_position_rules);
@@ -211,5 +233,6 @@ public int main (string[] args) {
     Test.add_func ("/watch-positions-mutations/queries", test_queries);
     Test.add_func ("/watch-positions-mutations/blocked-recovery", test_blocked_mutations_and_explicit_recovery);
     Test.add_func ("/watch-positions-mutations/clear-all", test_clear_all_deletes_file);
+    Test.add_func ("/watch-positions-mutations/apply-server-entry", test_apply_server_entry_preserves_raw_position);
     return Test.run ();
 }
