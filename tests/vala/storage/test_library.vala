@@ -230,6 +230,57 @@ private void test_library_blocked_and_recovery () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_library_create_and_delete_tag () {
+    var directory = StoreTest.make_directory ();
+    var writer = new RecordingWriter ();
+    var counting = new CountingOperations ();
+    var library = make_library (directory, writer, counting);
+
+    var created = library.create_tag ("My tag", "emoji", "🦊");
+    assert (created != null);
+    assert (created.name == "My tag");
+    assert (!created.builtin);
+    assert (created.get_releases ().length == 0);
+    var snapshot = library.tags_snapshot ();
+    assert (snapshot != null && snapshot.find (created.id) != null);
+
+    // Deletion emits tags_changed per former member.
+    assert (library.set_membership (created.id, 42, true));
+    int notifications = 0;
+    int notified_id = 0;
+    library.tags_changed.connect ((release_id) => { notifications++; notified_id = release_id; });
+    assert (library.delete_tag (created.id));
+    assert (notifications == 1 && notified_id == 42);
+    assert (library.tags_snapshot ().find (created.id) == null);
+
+    // Builtins and unknown ids are refused without touching storage.
+    assert (!library.delete_tag ("favorites"));
+    assert (!library.delete_tag ("does-not-exist"));
+    assert (library.tags_snapshot ().find ("favorites") != null);
+
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_library_create_blocked_when_corrupt () {
+    var directory = StoreTest.make_directory ();
+    var writer = new RecordingWriter ();
+    var counting = new CountingOperations ();
+    var library = make_library (directory, writer, counting);
+    var data_dir = library.paths.data_dir;
+    StoreTest.write_file (data_dir.get_child ("tags.json"), "{broken json\n");
+    library.refresh_status ();
+    assert (library.writes_blocked);
+    string? warning = null;
+    library.storage_warning.connect ((message) => { warning = message; });
+    assert (library.create_tag ("Nope", "emoji", "⭐") == null);
+    assert (warning != null);
+    assert (!library.delete_tag ("favorites"));
+    // Quarantine preserved, no live file written.
+    assert (!data_dir.get_child ("tags.json").query_exists ());
+    assert (StoreTest.children_with_prefix (data_dir.get_path (), "tags.json.corrupt-").length == 1);
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/library/favorite-membership", test_library_favorite_and_membership);
@@ -237,5 +288,7 @@ public int main (string[] args) {
     Test.add_func ("/library/settings-gates", test_library_settings_gates);
     Test.add_func ("/library/idle-scan", test_library_idle_scan);
     Test.add_func ("/library/blocked-recovery", test_library_blocked_and_recovery);
+    Test.add_func ("/library/create-delete-tag", test_library_create_and_delete_tag);
+    Test.add_func ("/library/create-delete-blocked", test_library_create_blocked_when_corrupt);
     return Test.run ();
 }

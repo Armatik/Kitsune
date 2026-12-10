@@ -218,6 +218,50 @@ namespace Kitsune {
             return true;
         }
 
+        public Tag? create_tag (string name, string icon_type, string icon_value) {
+            var state = tags_store.load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                warn_blocked (state.warning);
+                return null;
+            }
+            var next = state.snapshot.create_tag (name, icon_type, icon_value);
+            try {
+                tags_store.save (next);
+            } catch (GLib.Error error) {
+                storage_warning (error.message);
+                return null;
+            }
+            // create_tag appends; the last tag is the created one.
+            var tags = next.get_tags ();
+            return tags[tags.length - 1];
+        }
+
+        public bool delete_tag (string tag_id) {
+            var state = tags_store.load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                warn_blocked (state.warning);
+                return false;
+            }
+            var tag = state.snapshot.find (tag_id);
+            if (tag == null || tag.builtin) {
+                return false;
+            }
+            var next = state.snapshot.delete_tag (tag_id);
+            if (next == null) {
+                return false;
+            }
+            try {
+                tags_store.save (next);
+            } catch (GLib.Error error) {
+                storage_warning (error.message);
+                return false;
+            }
+            foreach (var release_id in tag.get_releases ()) {
+                tags_changed (release_id);
+            }
+            return true;
+        }
+
         public bool save_position (int release_id, double ordinal, double position,
                                    string? episode_id = null, Release? meta = null) {
             try {
