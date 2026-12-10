@@ -26,6 +26,11 @@ public class Kitsune.TagCard : Gtk.FlowBoxChild {
     public Tag tag { get; construct; }
     public signal void delete_requested (Tag tag);
 
+    // Live session state for the cloud badge. TagsView builds cards without
+    // session context, so the window flips this flag on login/logout/sync
+    // completion and refreshes the grid; only builtin tags ever show it.
+    public static bool synced = false;
+
     public TagCard (Tag tag) {
         Object (tag: tag);
     }
@@ -50,8 +55,9 @@ public class Kitsune.TagCard : Gtk.FlowBoxChild {
         } else {
             count_label.visible = false;
         }
-        // No sync in Phase 3: the cloud badge never shows.
-        sync_badge.visible = false;
+        // Cloud badge only for synced builtin tags (favorites + five
+        // collections); custom tags never carry it.
+        sync_badge.visible = tag.builtin && synced;
         delete_badge.visible = !tag.builtin;
         if (!tag.builtin) {
             delete_badge.clicked.connect (() => { delete_requested (tag); });

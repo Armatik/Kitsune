@@ -36,14 +36,26 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     [GtkChild] private unowned Gtk.Button add_tag_btn;
     [GtkChild] private unowned Gtk.Button delete_tag_btn;
     [GtkChild] private unowned Gtk.Box narrow_tabs_box;
+    [GtkChild] private unowned Gtk.Box narrow_sheet_box;
 
     public ApiClient client { get; construct; }
     public ImageLoader image_loader { get; construct; }
     public Library? library { get; construct; }
     public GLib.Settings? settings { get; construct; }
+    public SessionManager? session { get; construct; }
+    public SyncEngine? sync { get; construct; }
 
     private CatalogView catalog_view;
     private TagsView? tags_view = null;
+    private ProfileView? profile_view = null;
+    private Adw.ActionRow? auth_row = null;
+    private Adw.Avatar? auth_avatar = null;
+    private Adw.ActionRow? narrow_auth_row = null;
+    private Adw.Avatar? narrow_auth_avatar = null;
+    private ulong[] session_handlers = {};
+    private ulong[] sync_handlers = {};
+    private ulong close_handler = 0;
+    private bool restored_started = false;
     private string[] sidebar_tab_ids = {};
     private string[] narrow_tab_ids = {};
     private Gtk.Button[] narrow_tab_buttons = {};
@@ -56,8 +68,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private bool narrow = false;
 
     public Window (ApiClient client, ImageLoader image_loader,
-                   Library? library = null, GLib.Settings? settings = null) {
-        Object (client: client, image_loader: image_loader, library: library, settings: settings);
+                   Library? library = null, GLib.Settings? settings = null,
+                   SessionManager? session = null, SyncEngine? sync = null) {
+        Object (client: client, image_loader: image_loader, library: library, settings: settings,
+                session: session, sync: sync);
     }
 
     construct {
@@ -118,6 +132,198 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         switch_tab (sidebar_tab_ids[0]);
         if (library != null) {
             setup_storage_banner ();
+        }
+        if (session != null && sync != null) {
+            setup_auth_sidebar ();
+            session_handlers += session.logged_in.connect (on_logged_in);
+            session_handlers += session.logged_out.connect (on_logged_out);
+            session_handlers += session.session_expired.connect (() => {
+                session_expired_banner.revealed = true;
+            });
+            session_handlers += session.session_restored.connect (on_session_restored);
+            sync_handlers += sync.sync_complete.connect (on_sync_complete);
+            close_handler = close_request.connect (() => {
+                session.close ();
+                sync.close ();
+                return false;
+            });
+            restore_session ();
+        }
+    }
+
+    // Validates a restored token (quiet PREFER_SERVER pull on success). The
+    // application starts session.initialize before constructing the window;
+    // when the token load finishes later it calls this again. Idempotent.
+    public void restore_session () {
+        if (session == null || sync == null || restored_started || !session.is_logged_in) {
+            return;
+        }
+        restored_started = true;
+        session.validate_session.begin (null, (obj, res) => {
+            try {
+                var user = session.validate_session.end (res);
+                if (user == null) {
+                    return;
+                }
+                update_auth_sidebar ();
+                if (profile_view != null) {
+                    profile_view.update_profile (user);
+                }
+                sync.pull_from_server.begin ((pull_obj, pull_res) => {
+                    sync.pull_from_server.end (pull_res);
+                });
+            } catch (GLib.Error error) {
+                // A 401 already surfaced through session_expired; other
+                // failures leave the restored token for the next sync.
+            }
+        });
+    }
+
+    private void setup_auth_sidebar () {
+        // Seed the synced flag from the live session: a restored token is
+        // already logged in before the window exists, so no logged_in signal
+        // will fire for it.
+        TagCard.synced = session.is_logged_in;
+        auth_sidebar_list.visible = true;
+        auth_avatar = new Adw.Avatar (28, "", true);
+        auth_row = new Adw.ActionRow () { activatable = true };
+        auth_row.add_css_class ("auth-row-bold");
+        auth_row.add_prefix (auth_avatar);
+        auth_sidebar_list.append (auth_row);
+
+        // Narrow: the wide sidebar is hidden, so the sheet carries the same
+        // login/profile row.
+        narrow_auth_avatar = new Adw.Avatar (28, "", true);
+        narrow_auth_row = new Adw.ActionRow () { activatable = true };
+        narrow_auth_row.add_css_class ("auth-row-bold");
+        narrow_auth_row.add_prefix (narrow_auth_avatar);
+        narrow_auth_row.activated.connect (() => {
+            if (session != null && session.is_logged_in) {
+                switch_tab ("profile");
+            } else {
+                show_auth_dialog ();
+            }
+        });
+        narrow_sheet_box.append (narrow_auth_row);
+        update_auth_sidebar ();
+    }
+
+    private void update_auth_sidebar () {
+        if (auth_row == null) {
+            return;
+        }
+        if (session != null && session.is_logged_in) {
+            var user = session.user;
+            string nick = user != null ? user.nickname : "...";
+            auth_row.title = nick;
+            auth_row.subtitle = format_last_sync ();
+            auth_avatar.set_text (nick);
+            narrow_auth_row.title = nick;
+            narrow_auth_avatar.set_text (nick);
+        } else {
+            auth_row.title = "Login";
+            auth_row.subtitle = "";
+            auth_avatar.set_text ("");
+            narrow_auth_row.title = "Login";
+            narrow_auth_avatar.set_text ("");
+        }
+    }
+
+    private string format_last_sync () {
+        if (sync == null || sync.last_sync <= 0) {
+            return "Not synced yet";
+        }
+        var when = new GLib.DateTime.from_unix_local ((int64) sync.last_sync);
+        var now = new GLib.DateTime.now_local ();
+        if (when.get_year () == now.get_year () && when.get_day_of_year () == now.get_day_of_year ()) {
+            return "Synced at %s".printf (when.format ("%H:%M"));
+        }
+        return "Synced %s".printf (when.format ("%b %d %H:%M"));
+    }
+
+    private void show_auth_dialog () {
+        if (session == null) {
+            return;
+        }
+        // Fresh dialog per open: AuthDialog's cancellable is single-use and
+        // stays cancelled after close.
+        var dialog = new AuthDialog (session);
+        dialog.present (this);
+    }
+
+    private void on_logged_in (User user) {
+        TagCard.synced = true;
+        update_auth_sidebar ();
+        if (profile_view != null) {
+            profile_view.update_profile (user);
+        }
+        if (tags_view != null) {
+            tags_view.refresh ();
+        }
+        switch_tab ("profile");
+        // Fresh login merges local intent into the server library.
+        sync.initial_sync.begin (MergeStrategy.MERGE, null, (obj, res) => {
+            sync.initial_sync.end (res);
+        });
+    }
+
+    private void on_session_restored () {
+        session_expired_banner.revealed = false;
+        TagCard.synced = true;
+        update_auth_sidebar ();
+        if (profile_view != null) {
+            profile_view.update_profile (session.user);
+        }
+        if (tags_view != null) {
+            tags_view.refresh ();
+        }
+        // Expired same-user re-login: quiet PREFER_SERVER pull, no tab jump.
+        sync.pull_from_server.begin ((obj, res) => {
+            sync.pull_from_server.end (res);
+        });
+    }
+
+    private void on_logged_out () {
+        session_expired_banner.revealed = false;
+        TagCard.synced = false;
+        update_auth_sidebar ();
+        if (profile_view != null) {
+            profile_view.update_profile (null);
+        }
+        if (tags_view != null) {
+            tags_view.refresh ();
+        }
+        if (content_stack.visible_child_name == "profile") {
+            switch_tab ("catalog");
+        }
+    }
+
+    private void on_sync_complete (bool success) {
+        update_auth_sidebar ();
+        if (success && tags_view != null) {
+            tags_view.refresh ();
+        }
+        // SyncEngine.persist_plan enqueues merge intent without scheduling a
+        // drain; the composition root kicks the replay once the pull landed.
+        // Guarded by queue_size so an idle drain's own sync_complete cannot
+        // loop back into another drain.
+        if (success && sync != null && sync.queue_size > 0) {
+            sync.drain_ready.begin ((obj, res) => {
+                sync.drain_ready.end (res);
+            });
+        }
+    }
+
+    private void ensure_profile_view () {
+        if (profile_view != null || session == null || sync == null || library == null) {
+            return;
+        }
+        profile_view = new ProfileView (session, sync, library);
+        profile_view.navigate_tag.connect (navigate_to_tag);
+        content_stack.add_named (profile_view, "profile");
+        profile_view.set_narrow (narrow);
+        if (session.user != null) {
+            profile_view.update_profile (session.user);
         }
     }
 
@@ -216,6 +422,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (name == "tags") {
             ensure_tags_view ();
             tags_view.refresh ();
+        } else if (name == "profile") {
+            ensure_profile_view ();
+            if (profile_view == null) {
+                return;
+            }
+            profile_view.refresh_counts ();
         }
         content_stack.visible_child_name = name;
         sync_sidebar_selection (name);
@@ -224,16 +436,24 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void sync_sidebar_selection (string name) {
-        int index = 0;
-        foreach (var tab_id in sidebar_tab_ids) {
-            if (tab_id == name) {
-                suppress_sidebar_callback = true;
-                sidebar_list.select_row (sidebar_list.get_row_at_index (index));
-                suppress_sidebar_callback = false;
-                return;
+        suppress_sidebar_callback = true;
+        if (name == "profile") {
+            if (auth_row != null) {
+                auth_sidebar_list.select_row (auth_row);
             }
-            index++;
+            sidebar_list.unselect_all ();
+        } else {
+            int index = 0;
+            foreach (var tab_id in sidebar_tab_ids) {
+                if (tab_id == name) {
+                    sidebar_list.select_row (sidebar_list.get_row_at_index (index));
+                    break;
+                }
+                index++;
+            }
+            auth_sidebar_list.unselect_all ();
         }
+        suppress_sidebar_callback = false;
     }
 
     private void update_nav_tabs (string active) {
@@ -251,6 +471,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         bool at_main = nav_view.visible_page.tag == "main";
         bool tags_in_releases = tab == "tags" && tags_view != null && tags_view.in_releases;
         string title = tab == "tags" ? "Favorites and Tags" : "Catalog";
+        if (tab == "profile") {
+            title = "Profile";
+        }
         if (at_main && tags_in_releases) {
             title = tags_view.current_tag_name;
         }
@@ -428,6 +651,16 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (suppress_sidebar_callback || row == null) {
             return;
         }
+        if (row.get_parent () == auth_sidebar_list) {
+            if (session != null && session.is_logged_in) {
+                switch_tab ("profile");
+            } else {
+                show_auth_dialog ();
+                // Deselect so clicking the row again re-triggers the signal.
+                auth_sidebar_list.unselect_row (row);
+            }
+            return;
+        }
         int index = row.get_index ();
         if (index >= 0 && index < sidebar_tab_ids.length) {
             switch_tab (sidebar_tab_ids[index]);
@@ -489,6 +722,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (tags_view != null) {
             tags_view.set_narrow (true);
         }
+        if (profile_view != null) {
+            profile_view.set_narrow (true);
+        }
         var pushed_tag_page = nav_view.visible_page.child as TagReleasesView;
         if (pushed_tag_page != null) {
             pushed_tag_page.set_narrow (true);
@@ -503,6 +739,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         catalog_view.set_narrow (false);
         if (tags_view != null) {
             tags_view.set_narrow (false);
+        }
+        if (profile_view != null) {
+            profile_view.set_narrow (false);
         }
         var pushed_tag_page = nav_view.visible_page.child as TagReleasesView;
         if (pushed_tag_page != null) {
@@ -521,11 +760,30 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 suggest_handler = 0;
             }
         }
+        if (session != null) {
+            foreach (var handler in session_handlers) {
+                GLib.SignalHandler.disconnect (session, handler);
+            }
+        }
+        session_handlers = {};
+        if (sync != null) {
+            foreach (var handler in sync_handlers) {
+                GLib.SignalHandler.disconnect (sync, handler);
+            }
+        }
+        sync_handlers = {};
+        if (close_handler != 0) {
+            GLib.SignalHandler.disconnect (this, close_handler);
+            close_handler = 0;
+        }
         base.dispose ();
     }
 
     [GtkCallback] private void on_filter_clicked () {}
     [GtkCallback] private void on_search_clicked () {}
     [GtkCallback] private void on_mode_toggled () {}
-    [GtkCallback] private void on_session_banner_login () {}
+    [GtkCallback]
+    private void on_session_banner_login () {
+        show_auth_dialog ();
+    }
 }

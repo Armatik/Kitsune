@@ -83,7 +83,33 @@ public class Kitsune.ValaApplication : Adw.Application {
             } catch (GLib.Error error) {
                 GLib.warning ("Local library unavailable: %s", error.message);
             }
-            main_window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root), library, preferences) {
+            Kitsune.SessionManager? session = null;
+            Kitsune.SyncEngine? sync = null;
+            if (library != null && preferences != null) {
+                var queue = new Kitsune.PendingQueue (
+                    library.paths.data_dir.get_child ("pending_ops.json"));
+                sync = new Kitsune.SyncEngine (client, library, queue);
+                library.writer = sync;
+                // Preview profile: the Devel secret service keeps the stable
+                // Python token contract untouched (class default stays
+                // net.armatik.Kitsune for the later stable build).
+                var tokens = new Kitsune.SecretTokenStore ("net.armatik.Kitsune.Devel", "session");
+                session = new Kitsune.SessionManager (client, tokens,
+                    library.paths.data_dir.get_child ("device_id"), preferences, sync);
+                sync.set_session (session);
+                // Start initialize BEFORE constructing/showing the window so
+                // its synchronous wiper UID restore precedes any UI or await.
+                // A token backend failure leaves the session logged out and
+                // the library fully usable for local-only flows.
+                session.initialize.begin ((obj, res) => {
+                    session.initialize.end (res);
+                    if (main_window != null) {
+                        main_window.restore_session ();
+                    }
+                });
+            }
+            main_window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root),
+                library, preferences, session, sync) {
                 application = this
             };
         }

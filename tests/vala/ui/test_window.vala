@@ -5,6 +5,13 @@ private class WindowEndpoints : Object {
     internal string base_url;
     internal int catalog_requests = 0;
     internal bool fail_catalog_transport = false;
+    internal string[] requests = {};
+    internal string favorites_json = "[]";
+    internal string collections_json = "[]";
+    internal string profile_json =
+        "{\"id\":7,\"login\":\"fox\",\"nickname\":\"Fox\",\"email\":\"fox@example.com\",\"created_at\":\"2020-05-15T10:00:00Z\"}";
+    internal uint profile_status = 200;
+    internal bool fail_mutations = false;
 
     internal WindowEndpoints () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Window-Test");
@@ -17,7 +24,29 @@ private class WindowEndpoints : Object {
         server.disconnect ();
     }
 
+    internal int count_path (string method, string path) {
+        int count = 0;
+        foreach (var request in requests) {
+            if (request == "%s %s".printf (method, path)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    internal int non_get_count () {
+        int count = 0;
+        foreach (var request in requests) {
+            if (!request.has_prefix ("GET ")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        var method = message.get_method ();
+        requests += "%s %s".printf (method, path);
         if (path == "/anime/catalog/releases") {
             catalog_requests++;
             if (fail_catalog_transport) {
@@ -41,6 +70,57 @@ private class WindowEndpoints : Object {
         if (path == "/anime/franchises/release/1") {
             message.set_status (200, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY, "[]".data);
+            return;
+        }
+        if (method != "GET" && fail_mutations) {
+            message.set_status (500, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+            return;
+        }
+        if (path == "/accounts/users/auth/login") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, "{\"token\":\"fixture-token\"}".data);
+            return;
+        }
+        if (path == "/accounts/users/auth/logout") {
+            message.set_status (204, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+            return;
+        }
+        if (path == "/accounts/users/me/profile") {
+            if (profile_status == 200) {
+                message.set_status (200, null);
+                message.set_response ("application/json", Soup.MemoryUse.COPY, profile_json.data);
+            } else {
+                message.set_status (profile_status, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            }
+            return;
+        }
+        if (path == "/accounts/users/me/favorites/ids") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, favorites_json.data);
+            return;
+        }
+        if (path == "/accounts/users/me/collections/ids") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, collections_json.data);
+            return;
+        }
+        if (path == "/accounts/users/me/views/timecodes") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, "[]".data);
+            return;
+        }
+        if (path.has_prefix ("/anime/releases/")) {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                "{\"id\":900,\"alias\":\"release-900\",\"name\":{\"main\":\"Fixture\"},\"episodes\":[],\"members\":[],\"torrents\":[]}".data);
+            return;
+        }
+        if (method == "POST" || method == "DELETE") {
+            message.set_status (204, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
             return;
         }
         message.set_status (404, null);
@@ -184,6 +264,7 @@ private void test_catalog_release_related_and_back_navigation () {
     back.clicked ();
     assert (spin_until (() => nav.visible_page.tag == "main"));
     assert (!back.visible);
+    assert (endpoints.non_get_count () == 0);
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -617,6 +698,488 @@ private void test_suggest_toast_moves_collection () {
     move_button.clicked ();
     assert (spin_until (() => library.tags_snapshot ().release_ids_for_tag ("watching").length == 1));
     assert (library.tags_snapshot ().release_ids_for_tag ("planned").length == 0);
+    assert (endpoints.non_get_count () == 0);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+// --- Phase 4: session/sync integration ---
+
+[CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
+private extern GLib.SettingsBackend new_memory_settings_backend ();
+
+private class FakeTokenStore : Object, Kitsune.TokenStore {
+    public string? value = null;
+
+    public async string? load () throws Kitsune.TokenStoreError {
+        return value;
+    }
+
+    public async void save (string token) throws Kitsune.TokenStoreError {
+        value = token;
+    }
+
+    public async void clear () throws Kitsune.TokenStoreError {
+        value = null;
+    }
+}
+
+private class WindowSessionFixture : Object {
+    public string directory;
+    public WindowEndpoints endpoints;
+    public Kitsune.ApiTransport transport;
+    public Kitsune.ApiClient client;
+    public Kitsune.Library library;
+    public Kitsune.PendingQueue queue;
+    public Kitsune.SyncEngine engine;
+    public Kitsune.SessionManager session;
+    public FakeTokenStore store;
+    public GLib.Settings settings;
+
+    public WindowSessionFixture () {
+        try {
+            directory = GLib.DirUtils.make_tmp ("kitsune-window-session-XXXXXX");
+            endpoints = new WindowEndpoints ();
+            transport = new Kitsune.ApiTransport (endpoints.base_url, "test");
+            client = new Kitsune.ApiClient (transport);
+            settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+            settings.set_boolean ("auto-collections-watch-events", false);
+            settings.set_boolean ("auto-collections-idle-scan", false);
+            var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-devel");
+            if (!paths.data_dir.query_exists ()) {
+                paths.data_dir.make_directory_with_parents ();
+            }
+            if (!paths.cache_dir.query_exists ()) {
+                paths.cache_dir.make_directory_with_parents ();
+            }
+            library = new Kitsune.Library (paths, null, settings);
+            queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"));
+            engine = new Kitsune.SyncEngine (client, library, queue);
+            library.writer = engine;
+            store = new FakeTokenStore ();
+            session = new Kitsune.SessionManager (client, store,
+                paths.data_dir.get_child ("device_id"), settings, engine);
+            engine.set_session (session);
+        } catch (GLib.Error error) {
+            GLib.Test.fail_printf ("fixture setup failed: %s", error.message);
+            assert_not_reached ();
+        }
+    }
+
+    ~WindowSessionFixture () {
+        session.close ();
+        engine.close ();
+    }
+
+    public Kitsune.Window show_window () {
+        var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
+        var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
+            library, settings, session, engine);
+        window.present ();
+        return window;
+    }
+
+    public void initialize_session () {
+        bool done = false;
+        session.initialize.begin ((obj, res) => {
+            session.initialize.end (res);
+            done = true;
+        });
+        assert (spin_until (() => done));
+    }
+
+    public void login_direct () {
+        bool done = false;
+        session.login_with_credentials.begin ("fox", "pw", null, (obj, res) => {
+            try {
+                session.login_with_credentials.end (res);
+            } catch (GLib.Error error) {
+                GLib.Test.fail_printf ("login failed: %s", error.message);
+            }
+            done = true;
+        });
+        assert (spin_until (() => done));
+        assert (session.is_logged_in);
+    }
+}
+
+private Gtk.Label? find_label (Gtk.Widget root, string text) {
+    var label = root as Gtk.Label;
+    if (label != null && label.label == text) {
+        return label;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_label (child, text);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.ListBox[] collect_listboxes (Gtk.Widget root) {
+    Gtk.ListBox[] boxes = {};
+    var box = root as Gtk.ListBox;
+    if (box != null) {
+        boxes += box;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        foreach (var found in collect_listboxes (child)) {
+            boxes += found;
+        }
+    }
+    return boxes;
+}
+
+private Gtk.ListBox auth_sidebar (Kitsune.Window window) {
+    var boxes = collect_listboxes (window);
+    assert (boxes.length >= 2);
+    return boxes[1];
+}
+
+private Adw.ActionRow auth_row (Kitsune.Window window) {
+    var row = auth_sidebar (window).get_row_at_index (0) as Adw.ActionRow;
+    assert (row != null);
+    return row;
+}
+
+private Kitsune.AuthDialog? find_auth_dialog () {
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        var dialog = find_descendant (toplevel, typeof (Kitsune.AuthDialog)) as Kitsune.AuthDialog;
+        if (dialog != null) {
+            return dialog;
+        }
+    }
+    return null;
+}
+
+private void drive_dialog_login (Kitsune.AuthDialog dialog) {
+    var login_entry = find_descendant (dialog, typeof (Gtk.Entry)) as Gtk.Entry;
+    var password_entry = find_descendant (dialog, typeof (Gtk.PasswordEntry)) as Gtk.PasswordEntry;
+    assert (login_entry != null && password_entry != null);
+    login_entry.set_text ("fox");
+    password_entry.set_text ("pw");
+    var sign_in = button_by_label (dialog, "Sign in");
+    assert (sign_in != null);
+    sign_in.clicked ();
+}
+
+private Adw.Banner? expired_banner (Kitsune.Window window) {
+    return find_banner_by_prefix (window, "Your session has expired");
+}
+
+private Adw.Banner? find_banner_by_prefix (Gtk.Widget root, string prefix) {
+    var banner = root as Adw.Banner;
+    if (banner != null && banner.title.has_prefix (prefix)) {
+        return banner;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_banner_by_prefix (child, prefix);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Image? image_by_tooltip (Gtk.Widget root, string tooltip) {
+    var image = root as Gtk.Image;
+    if (image != null && image.tooltip_text == tooltip) {
+        return image;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = image_by_tooltip (child, tooltip);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_auth_row_opens_fresh_dialog_per_open () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    var window = f.show_window ();
+    assert (auth_sidebar (window).visible);
+    assert (auth_row (window).title == "Login");
+
+    auth_sidebar (window).select_row (auth_row (window));
+    var first = find_auth_dialog ();
+    assert (first != null);
+    assert (!first.cancellable.is_cancelled ());
+    first.close ();
+    assert (spin_until (() => find_auth_dialog () == null));
+
+    // Single-use cancellable: a second open must build a fresh dialog.
+    auth_sidebar (window).select_row (auth_row (window));
+    var second = find_auth_dialog ();
+    assert (second != null && second != first);
+    assert (!second.cancellable.is_cancelled ());
+    second.close ();
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_login_shows_profile_and_merges () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    assert (f.library.set_membership ("favorites", 1, true));
+    var window = f.show_window ();
+    auth_sidebar (window).select_row (auth_row (window));
+    var dialog = find_auth_dialog ();
+    assert (dialog != null);
+    drive_dialog_login (dialog);
+    var stack = content_stack (window);
+    assert (spin_until (() => stack.visible_child_name == "profile"));
+    assert (f.session.is_logged_in);
+    assert (f.settings.get_int ("last-user-id") == 7);
+    var profile = find_descendant (window, typeof (Kitsune.ProfileView)) as Kitsune.ProfileView;
+    assert (profile != null);
+    assert (spin_until (() => find_label (profile, "Fox") != null));
+    assert (auth_row (window).title == "Fox");
+    // Fresh login uses MERGE: the local-only favorite becomes queue intent
+    // and is dispatched to the server.
+    assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/me/favorites") >= 1));
+    assert (spin_until (() => f.engine.queue_size == 0));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_restored_token_validates_with_quiet_prefer_server () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    assert (f.library.set_membership ("favorites", 1, true));
+    f.endpoints.favorites_json = "[2]";
+    f.initialize_session ();
+    assert (f.session.is_logged_in);
+    var window = f.show_window ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/profile") >= 1));
+    assert (auth_row (window).title == "Fox");
+    // Quiet PREFER_SERVER pull: server membership replaces local, no writes.
+    assert (spin_until (() => {
+        var ids = f.library.tags_snapshot ().release_ids_for_tag ("favorites");
+        return ids.length == 1 && ids[0] == 2;
+    }));
+    assert (f.endpoints.non_get_count () == 0);
+    assert (content_stack (window).visible_child_name != "profile");
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_401_reveals_expired_banner_and_pauses_sync () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    var window = f.show_window ();
+    var banner = expired_banner (window);
+    assert (banner != null && !banner.revealed);
+
+    f.endpoints.profile_status = 401;
+    bool done = false;
+    f.session.validate_session.begin (null, (obj, res) => {
+        try {
+            f.session.validate_session.end (res);
+        } catch (GLib.Error error) {
+        }
+        done = true;
+    });
+    assert (spin_until (() => done));
+    assert (f.session.is_expired);
+    assert (spin_until (() => banner.revealed));
+
+    // Paused: an authenticated mutation queues locally but never dispatches.
+    assert (f.engine.favorite_added (5));
+    assert (f.engine.queue_size == 1);
+    spin_until (() => false, 200);
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 0);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_banner_login_same_user_restores_and_resumes () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    var window = f.show_window ();
+    var banner = expired_banner (window);
+    f.endpoints.profile_status = 401;
+    bool done = false;
+    f.session.validate_session.begin (null, (obj, res) => {
+        try {
+            f.session.validate_session.end (res);
+        } catch (GLib.Error error) {
+        }
+        done = true;
+    });
+    assert (spin_until (() => done && banner.revealed));
+    assert (f.engine.favorite_added (5));
+
+    f.endpoints.profile_status = 200;
+    GLib.Signal.emit_by_name (banner, "button-clicked");
+    var dialog = find_auth_dialog ();
+    assert (dialog != null);
+    drive_dialog_login (dialog);
+    assert (spin_until (() => !f.session.is_expired && !banner.revealed));
+    // Expired same-user re-login uses PREFER_SERVER and resumes the queue.
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") >= 1));
+    assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/me/favorites") >= 1));
+    assert (spin_until (() => f.engine.queue_size == 0));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_logout_returns_to_catalog_and_empties_synced_state () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    assert (f.library.set_membership ("favorites", 1, true));
+    f.login_direct ();
+    f.endpoints.fail_mutations = true;
+    assert (f.engine.favorite_added (101));
+    var window = f.show_window ();
+    var stack = content_stack (window);
+    auth_sidebar (window).select_row (auth_row (window));
+    assert (spin_until (() => stack.visible_child_name == "profile"));
+    var profile = find_descendant (window, typeof (Kitsune.ProfileView)) as Kitsune.ProfileView;
+    assert (profile != null);
+    var logout = button_by_label (profile, "Log out");
+    assert (logout != null);
+    logout.clicked ();
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    GLib.Signal.emit_by_name (dialog, "response", "logout");
+    assert (spin_until (() => !f.session.is_logged_in));
+    assert (spin_until (() => stack.visible_child_name == "catalog"));
+    assert (f.library.tags_snapshot ().release_ids_for_tag ("favorites").length == 0);
+    assert (f.engine.queue_size == 0);
+    assert (f.settings.get_int ("last-user-id") == 0);
+    assert (auth_row (window).title == "Login");
+    var banner = expired_banner (window);
+    assert (!banner.revealed);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_close_closes_session_and_sync () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    var window = f.show_window ();
+    assert (f.engine.can_dispatch);
+    window.close ();
+    assert (spin_until (() => !f.engine.can_dispatch));
+    // Closed engine rejects authenticated intent; nothing reaches the wire.
+    assert (!f.engine.favorite_added (9));
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 0);
+    assert (critical_count == 0);
+}
+
+private void test_logged_out_flows_issue_zero_non_get () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    var window = f.show_window ();
+    var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+    assert (spin_until (() => catalog_flowbox (catalog).get_first_child () != null));
+    var sidebar = sidebar_list (window);
+    assert (spin_until (() => sidebar.get_row_at_index (1) != null));
+    sidebar.select_row (sidebar.get_row_at_index (1));
+    assert (spin_until (() => content_stack (window).visible_child_name == "tags"));
+    assert (f.library.toggle_favorite (1));
+    assert (f.library.save_position (1, 1.0, 120.0, "episode-1"));
+    assert (f.engine.queue_size == 0);
+    assert (f.endpoints.non_get_count () == 0);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_tag_sync_badge_builtin_only_and_follows_session () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    var custom = f.library.create_tag ("Custom", "emoji", "🦊");
+    assert (custom != null);
+    f.login_direct ();
+    var window = f.show_window ();
+    var sidebar = sidebar_list (window);
+    assert (spin_until (() => sidebar.get_row_at_index (1) != null));
+    sidebar.select_row (sidebar.get_row_at_index (1));
+    var tags_view = find_descendant (window, typeof (Kitsune.TagsView)) as Kitsune.TagsView;
+    assert (tags_view != null);
+    var flowbox = find_descendant (tags_view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => flowbox.get_first_child () != null));
+
+    bool checked_builtin = false;
+    bool checked_custom = false;
+    for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var card = child as Kitsune.TagCard;
+        if (card == null) {
+            continue;
+        }
+        var badge = image_by_tooltip (card, "Synced with your AniLibria account");
+        assert (badge != null);
+        if (card.tag.id == "favorites") {
+            assert (badge.visible);
+            checked_builtin = true;
+        } else if (card.tag.id == custom.id) {
+            assert (!badge.visible);
+            checked_custom = true;
+        }
+    }
+    assert (checked_builtin && checked_custom);
+
+    f.session.logout.begin ();
+    assert (spin_until (() => !f.session.is_logged_in));
+    assert (spin_until (() => {
+        for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
+            var card = child as Kitsune.TagCard;
+            if (card != null && card.tag.id == "favorites") {
+                var badge = image_by_tooltip (card, "Synced with your AniLibria account");
+                return badge != null && !badge.visible;
+            }
+        }
+        return false;
+    }));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private Adw.ActionRow? narrow_login_row (Gtk.Widget root) {
+    var row = root as Adw.ActionRow;
+    if (row != null && row.title == "Login") {
+        for (Gtk.Widget? parent = row.get_parent (); parent != null; parent = parent.get_parent ()) {
+            if (parent is Adw.BottomSheet) {
+                return row;
+            }
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = narrow_login_row (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_narrow_sheet_auth_row_opens_dialog () {
+    critical_count = 0;
+    string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
+    GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
+    var f = new WindowSessionFixture ();
+    var window = f.show_window ();
+    if (previous_width == null) {
+        GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
+    } else {
+        GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", previous_width, true);
+    }
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    var row = narrow_login_row (window);
+    assert (row != null);
+    row.activate ();
+    var dialog = find_auth_dialog ();
+    assert (dialog != null && !dialog.cancellable.is_cancelled ());
+    dialog.close ();
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -640,5 +1203,15 @@ public int main (string[] args) {
     Test.add_func ("/window/tag-pill-page", test_tag_pill_pushes_tag_releases_page);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
+    Test.add_func ("/window/auth-row-fresh-dialog", test_auth_row_opens_fresh_dialog_per_open);
+    Test.add_func ("/window/login-profile-merge", test_login_shows_profile_and_merges);
+    Test.add_func ("/window/restored-prefer-server", test_restored_token_validates_with_quiet_prefer_server);
+    Test.add_func ("/window/expired-banner-pause", test_401_reveals_expired_banner_and_pauses_sync);
+    Test.add_func ("/window/banner-relogin-restores", test_banner_login_same_user_restores_and_resumes);
+    Test.add_func ("/window/logout-catalog-empty", test_logout_returns_to_catalog_and_empties_synced_state);
+    Test.add_func ("/window/close-session-sync", test_close_closes_session_and_sync);
+    Test.add_func ("/window/logged-out-zero-non-get", test_logged_out_flows_issue_zero_non_get);
+    Test.add_func ("/window/tag-sync-badge", test_tag_sync_badge_builtin_only_and_follows_session);
+    Test.add_func ("/window/narrow-sheet-auth-row", test_narrow_sheet_auth_row_opens_dialog);
     return Test.run ();
 }
