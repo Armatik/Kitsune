@@ -1,0 +1,811 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// GMemorySettingsBackend is not bound in the glib-2.0 vapi; bind the public
+// GIO constructor directly. The harness must pass -X -DG_SETTINGS_ENABLE_BACKEND
+// for the gsettingsbackend.h declaration.
+[CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
+private extern GLib.SettingsBackend new_memory_settings_backend ();
+
+private class FakeTokenStore : Object, Kitsune.TokenStore {
+    public string? value = null;
+    public int save_count = 0;
+
+    public async string? load () throws Kitsune.TokenStoreError {
+        return value;
+    }
+
+    public async void save (string token) throws Kitsune.TokenStoreError {
+        save_count++;
+        value = token;
+    }
+
+    public async void clear () throws Kitsune.TokenStoreError {
+        value = null;
+    }
+}
+
+// Loopback stand-in for the account API. Held (paused) messages record a
+// `disconnected` flag so tests can prove the dialog cancelled the in-flight
+// request: a paused message whose client goes away emits `disconnected`,
+// while a released-and-completed message does not.
+private class AuthTestServer : Object {
+    internal Soup.Server server;
+    internal string base_url;
+    internal string[] requests = {};
+    internal string otp_response = "{\"otp\":{\"code\":\"058701\"},\"remaining_time\":120}";
+    internal string profile_response = "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}";
+    internal uint login_status = 200;
+    internal uint otp_get_status = 200;
+    internal uint otp_login_status = 200;
+    internal bool hold_login = false;
+    internal bool login_arrived = false;
+    internal bool login_disconnected = false;
+    internal bool hold_otp = false;
+    internal bool otp_arrived = false;
+    internal bool otp_disconnected = false;
+    internal bool hold_otp_login = false;
+    internal bool otp_login_arrived = false;
+    internal bool otp_login_disconnected = false;
+    internal string last_login_body = "";
+    internal string last_otp_device = "";
+    internal string last_otp_code = "";
+
+    private Soup.ServerMessage? delayed_login;
+    private Soup.ServerMessage? delayed_otp;
+    private Soup.ServerMessage? delayed_otp_login;
+
+    internal AuthTestServer () throws GLib.Error {
+        server = new Soup.Server ("server-header", "Kitsune-Auth-Dialog-Test");
+        server.add_handler (null, handle_request);
+        server.listen_local (0, 0);
+        var uri = server.get_uris ().data;
+        base_url = "http://127.0.0.1:%u".printf (uri.get_port ());
+    }
+
+    ~AuthTestServer () {
+        release_login ();
+        release_otp ();
+        release_otp_login ();
+        server.disconnect ();
+    }
+
+    internal void release_login () {
+        if (delayed_login != null) {
+            var message = delayed_login;
+            delayed_login = null;
+            if (login_status == 200) {
+                respond_json (message, 200, "{\"token\":\"fixture-token\"}");
+            } else {
+                message.set_status (login_status, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            }
+            message.unpause ();
+        }
+    }
+
+    internal void release_otp () {
+        if (delayed_otp != null) {
+            var message = delayed_otp;
+            delayed_otp = null;
+            respond_json (message, 200, otp_response);
+            message.unpause ();
+        }
+    }
+
+    internal void release_otp_login () {
+        if (delayed_otp_login != null) {
+            var message = delayed_otp_login;
+            delayed_otp_login = null;
+            if (otp_login_status == 200) {
+                respond_json (message, 200, "{\"token\":\"fixture-token\"}");
+            } else {
+                message.set_status (otp_login_status, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            }
+            message.unpause ();
+        }
+    }
+
+    private static void respond_json (Soup.ServerMessage message, uint status, string body) {
+        message.set_status (status, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+    }
+
+    private static Json.Object? body_object (Soup.ServerMessage message) {
+        var data = message.get_request_body ().flatten ().get_data ();
+        if (data.length == 0) {
+            return null;
+        }
+        var parser = new Json.Parser ();
+        try {
+            parser.load_from_data ((string) data, data.length);
+        } catch (GLib.Error error) {
+            return null;
+        }
+        var root = parser.get_root ();
+        if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
+            return null;
+        }
+        return root.get_object ();
+    }
+
+    private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        var method = message.get_method ();
+        requests += "%s %s".printf (method, path);
+
+        if (path == "/accounts/users/auth/login") {
+            last_login_body = (string) message.get_request_body ().flatten ().get_data ();
+            if (hold_login) {
+                login_arrived = true;
+                delayed_login = message;
+                message.disconnected.connect (() => { login_disconnected = true; });
+                message.pause ();
+                return;
+            }
+            if (login_status == 200) {
+                respond_json (message, 200, "{\"token\":\"fixture-token\"}");
+            } else {
+                message.set_status (login_status, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            }
+            return;
+        }
+        if (path == "/accounts/otp/get") {
+            var object = body_object (message);
+            if (object != null) {
+                last_otp_device = object.get_string_member ("device_id");
+            }
+            if (otp_get_status != 200) {
+                message.set_status (otp_get_status, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+                return;
+            }
+            if (hold_otp) {
+                otp_arrived = true;
+                delayed_otp = message;
+                message.disconnected.connect (() => { otp_disconnected = true; });
+                message.pause ();
+                return;
+            }
+            respond_json (message, 200, otp_response);
+            return;
+        }
+        if (path == "/accounts/otp/login") {
+            otp_login_arrived = true;
+            var object = body_object (message);
+            if (object != null) {
+                last_otp_code = object.get_string_member ("code");
+                last_otp_device = object.get_string_member ("device_id");
+            }
+            if (hold_otp_login) {
+                otp_login_arrived = true;
+                delayed_otp_login = message;
+                message.disconnected.connect (() => { otp_login_disconnected = true; });
+                message.pause ();
+                return;
+            }
+            if (otp_login_status == 200) {
+                respond_json (message, 200, "{\"token\":\"fixture-token\"}");
+            } else {
+                message.set_status (otp_login_status, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            }
+            return;
+        }
+        if (path == "/accounts/users/me/profile") {
+            respond_json (message, 200, profile_response);
+            return;
+        }
+        respond_json (message, 200, "{\"ok\":true}");
+    }
+}
+
+private class AuthFixture : Object {
+    public string directory;
+    public AuthTestServer server;
+    public Kitsune.ApiTransport transport;
+    public Kitsune.ApiClient client;
+    public FakeTokenStore store;
+    public GLib.Settings settings;
+    public Kitsune.SessionManager session;
+
+    public AuthFixture () throws GLib.Error {
+        directory = GLib.DirUtils.make_tmp ("kitsune-auth-dialog-XXXXXX");
+        server = new AuthTestServer ();
+        transport = new Kitsune.ApiTransport (server.base_url, "test");
+        client = new Kitsune.ApiClient (transport);
+        store = new FakeTokenStore ();
+        settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+            new_memory_settings_backend ());
+        var device_path = GLib.File.new_for_path (directory).get_child ("device_id");
+        session = new Kitsune.SessionManager (client, store, device_path, settings);
+        session.initialize.begin ();
+        assert (spin_until (() => session.device_id != ""));
+    }
+
+    ~AuthFixture () {
+        session.close ();
+        remove_tree (GLib.File.new_for_path (directory));
+    }
+
+    public bool request_count_is (int count) {
+        return server.requests.length == count;
+    }
+}
+
+private delegate bool ConditionFunc ();
+
+private bool spin_until (owned ConditionFunc condition, int timeout_ms = 5000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (!condition ()) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return false;
+        }
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    return true;
+}
+
+private void spin_for (int ms) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (timer.elapsed () * 1000 < ms) {
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+}
+
+private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.get_type () == type) {
+            return child;
+        }
+        var found = find_descendant (child, type);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Label? find_label (Gtk.Widget root, string text) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var label = child as Gtk.Label;
+        if (label != null && label.get_label () == text) {
+            return label;
+        }
+        var found = find_label (child, text);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Label? find_label_containing (Gtk.Widget root, string needle) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var label = child as Gtk.Label;
+        if (label != null && label.get_label ().contains (needle)) {
+            return label;
+        }
+        var found = find_label_containing (child, needle);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button? find_button (Gtk.Widget root, string label) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.get_label () == label) {
+            return button;
+        }
+        var found = find_button (child, label);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void remove_tree (GLib.File file) {
+    try {
+        if (!file.query_exists ()) {
+            return;
+        }
+        var enumerator = file.enumerate_children (
+            GLib.FileAttribute.STANDARD_NAME + "," + GLib.FileAttribute.STANDARD_TYPE,
+            GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
+        GLib.FileInfo info;
+        while ((info = enumerator.next_file ()) != null) {
+            var child = file.get_child (info.get_name ());
+            if (info.get_file_type () == GLib.FileType.DIRECTORY) {
+                remove_tree (child);
+            } else {
+                child.delete ();
+            }
+        }
+        file.delete ();
+    } catch (GLib.Error error) {
+        GLib.warning ("Test cleanup failed: %s", error.message);
+    }
+}
+
+private AuthFixture make_fixture () {
+    try {
+        return new AuthFixture ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+        assert_not_reached ();
+    }
+}
+
+private Gtk.Window present_dialog (Kitsune.AuthDialog dialog, int width) {
+    var window = new Gtk.Window ();
+    window.set_default_size (width, 720);
+    window.present ();
+    dialog.present (window);
+    assert (spin_until (() => dialog.get_mapped ()));
+    return window;
+}
+
+private void fill_credentials (Kitsune.AuthDialog dialog, string login, string password) {
+    var login_entry = find_descendant (dialog, typeof (Gtk.Entry)) as Gtk.Entry;
+    var password_entry =
+        find_descendant (dialog, typeof (Gtk.PasswordEntry)) as Gtk.PasswordEntry;
+    assert (login_entry != null && password_entry != null);
+    login_entry.set_text (login);
+    password_entry.set_text (password);
+}
+
+private void test_template_children_and_social_disabled () {
+    var f = make_fixture ();
+    var dialog = new Kitsune.AuthDialog (f.session);
+    // Adw.Dialog assembles its widget tree when presented.
+    var window = present_dialog (dialog, 480);
+    assert (dialog.cancellable != null);
+    assert (!dialog.cancellable.is_cancelled ());
+    assert (find_descendant (dialog, typeof (Adw.ToastOverlay)) != null);
+    assert (find_descendant (dialog, typeof (Adw.ToolbarView)) != null);
+    assert (find_descendant (dialog, typeof (Gtk.Entry)) != null);
+    assert (find_descendant (dialog, typeof (Gtk.PasswordEntry)) != null);
+    assert (find_descendant (dialog, typeof (Gtk.Picture)) != null);
+    assert (find_descendant (dialog, typeof (Gtk.Grid)) != null);
+    assert (find_descendant (dialog, typeof (Gtk.Stack)) != null);
+    assert (find_descendant (dialog, typeof (Gtk.LinkButton)) != null);
+    assert (find_button (dialog, "Sign in") != null);
+    // Logo comes from the embedded GResource, never from the network.
+    var logo = find_descendant (dialog, typeof (Gtk.Image)) as Gtk.Image;
+    assert (logo != null && logo.get_paintable () != null);
+
+    string[] social_labels = { "VK", "Google", "Discord", "Patreon" };
+    foreach (var label in social_labels) {
+        var button = find_button (dialog, label);
+        assert (button != null);
+        assert (!button.get_sensitive ());
+        // Even a forced clicked emission must not reach the network.
+        GLib.Signal.emit_by_name (button, "clicked");
+    }
+    spin_for (100);
+    assert (f.request_count_is (0));
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_empty_fields_show_toast_and_no_http () {
+    var f = make_fixture ();
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var login_button = find_button (dialog, "Sign in");
+    login_button.activate ();
+    assert (spin_until (() => find_label (dialog, "Fill in all fields") != null));
+    assert (f.request_count_is (0));
+    var login_entry = find_descendant (dialog, typeof (Gtk.Entry)) as Gtk.Entry;
+    var password_entry =
+        find_descendant (dialog, typeof (Gtk.PasswordEntry)) as Gtk.PasswordEntry;
+    assert (login_entry.has_css_class ("auth-error-field"));
+    assert (password_entry.has_css_class ("auth-error-field"));
+    assert (login_button.get_sensitive ());
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_wrong_credentials_reenable_and_error () {
+    var f = make_fixture ();
+    f.server.hold_login = true;
+    f.server.login_status = 401;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    fill_credentials (dialog, "fox", "wrong");
+    int authenticated_count = 0;
+    dialog.authenticated.connect (() => { authenticated_count++; });
+    var login_button = find_button (dialog, "Sign in");
+    login_button.activate ();
+    assert (spin_until (() => f.server.login_arrived));
+    assert (!login_button.get_sensitive ());
+    f.server.hold_login = false;
+    f.server.release_login ();
+    assert (spin_until (() => login_button.get_sensitive ()));
+    assert (spin_until (() => find_label (dialog, "Wrong login or password") != null));
+    var login_entry = find_descendant (dialog, typeof (Gtk.Entry)) as Gtk.Entry;
+    var password_entry =
+        find_descendant (dialog, typeof (Gtk.PasswordEntry)) as Gtk.PasswordEntry;
+    assert (login_entry.has_css_class ("auth-error-field"));
+    assert (password_entry.has_css_class ("auth-error-field"));
+    assert (authenticated_count == 0);
+    assert (!f.session.is_expired);
+    assert (dialog.get_mapped ());
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_login_success_preserves_password_spaces () {
+    var f = make_fixture ();
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    fill_credentials (dialog, "  fox  ", " pw with spaces ");
+    Kitsune.User? authenticated_user = null;
+    int authenticated_count = 0;
+    int closed_count = 0;
+    dialog.authenticated.connect ((user) => { authenticated_user = user; authenticated_count++; });
+    dialog.closed.connect (() => { closed_count++; });
+    var login_button = find_button (dialog, "Sign in");
+    login_button.activate ();
+    assert (spin_until (() => authenticated_count == 1));
+    assert (authenticated_user != null && authenticated_user.id == 7);
+    assert (spin_until (() => closed_count == 1));
+    assert (spin_until (() => !dialog.get_mapped ()));
+    assert (f.session.is_logged_in);
+    assert (f.store.save_count == 1);
+    var parser = new Json.Parser ();
+    try {
+        parser.load_from_data (f.server.last_login_body);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    var body = parser.get_root ().get_object ();
+    assert (body.get_string_member ("login") == "fox");
+    assert (body.get_string_member ("password") == " pw with spaces ");
+    window.destroy ();
+}
+
+private void test_enter_triggers_login_and_focus_transfer () {
+    var f = make_fixture ();
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    fill_credentials (dialog, "fox", "pw");
+    var login_entry = find_descendant (dialog, typeof (Gtk.Entry)) as Gtk.Entry;
+    var password_entry =
+        find_descendant (dialog, typeof (Gtk.PasswordEntry)) as Gtk.PasswordEntry;
+    // Enter in the password field submits. The login-entry focus transfer
+    // mirrors Python but cannot be asserted here: without a window manager
+    // the Xwayland window never becomes active, so grab_focus has no
+    // observable effect.
+    password_entry.activate ();
+    assert (spin_until (() => f.server.requests.length >= 1));
+    assert (f.server.requests[0] == "POST /accounts/users/auth/login");
+    assert (spin_until (() => f.session.is_logged_in));
+    window.destroy ();
+}
+
+private void test_otp_display_countdown_poll_and_success () {
+    var f = make_fixture ();
+    f.server.hold_otp = true;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+    var otp_button = otp_stack.get_parent () as Gtk.Button;
+    assert (otp_stack.get_visible_child_name () == "idle");
+    int authenticated_count = 0;
+    int closed_count = 0;
+    dialog.authenticated.connect (() => { authenticated_count++; });
+    dialog.closed.connect (() => { closed_count++; });
+    otp_button.activate ();
+    assert (spin_until (() => f.server.otp_arrived));
+    assert (otp_stack.get_visible_child_name () == "loading");
+    f.server.hold_otp = false;
+    f.server.release_otp ();
+    assert (spin_until (() => otp_stack.get_visible_child_name () == "code"));
+    assert (find_label (dialog, "058 701") != null);
+    assert (f.server.last_otp_device == f.session.device_id);
+    var timer_label = find_label_containing (dialog, "Remaining:");
+    assert (timer_label != null && timer_label.get_label ().contains ("2:00"));
+    // Countdown ticks once per second from remaining_time.
+    assert (spin_until (() => timer_label.get_label ().contains ("1:59"), 2500));
+    // Polling fires every 3 seconds with the raw code and the stable device ID.
+    assert (spin_until (() => f.server.otp_login_arrived, 6000));
+    assert (f.server.last_otp_code == "058701");
+    assert (f.server.last_otp_device == f.session.device_id);
+    assert (spin_until (() => authenticated_count == 1));
+    assert (spin_until (() => closed_count == 1));
+    assert (f.session.is_logged_in);
+    window.destroy ();
+}
+
+private void test_otp_countdown_expiry_resets_idle () {
+    var f = make_fixture ();
+    f.server.otp_response = "{\"otp\":{\"code\":\"058701\"},\"remaining_time\":2}";
+    f.server.otp_login_status = 400;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+    var otp_button = otp_stack.get_parent () as Gtk.Button;
+    otp_button.activate ();
+    assert (spin_until (() => otp_stack.get_visible_child_name () == "code"));
+    var timer_label = find_label_containing (dialog, "Remaining:");
+    assert (timer_label != null && timer_label.get_label ().contains ("0:02"));
+    assert (spin_until (() => otp_stack.get_visible_child_name () == "idle", 4000));
+    assert (find_label (dialog, "------") != null);
+    assert (!f.session.is_logged_in);
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_otp_start_error_returns_idle () {
+    var f = make_fixture ();
+    f.server.otp_get_status = 500;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+    var otp_button = otp_stack.get_parent () as Gtk.Button;
+    otp_button.activate ();
+    assert (spin_until (() => otp_stack.get_visible_child_name () == "idle"
+        && find_label (dialog, "No connection to server") != null));
+    assert (!f.session.is_logged_in);
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_close_cancels_pending_login_and_session_stays_usable () {
+    var f = make_fixture ();
+    f.server.hold_login = true;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    fill_credentials (dialog, "fox", "pw");
+    int authenticated_count = 0;
+    dialog.authenticated.connect (() => { authenticated_count++; });
+    var cancellable = dialog.cancellable;
+    int cancelled_count = 0;
+    cancellable.cancelled.connect (() => { cancelled_count++; });
+    var login_button = find_button (dialog, "Sign in");
+    login_button.activate ();
+    assert (spin_until (() => f.server.login_arrived));
+    assert (!login_button.get_sensitive ());
+    dialog.close ();
+    assert (spin_until (() => cancellable.is_cancelled ()));
+    assert (cancelled_count == 1);
+    f.server.hold_login = false;
+    f.server.release_login ();
+    // A paused message reports the dead client once unpause resumes I/O.
+    assert (spin_until (() => f.server.login_disconnected));
+    spin_for (200);
+    assert (authenticated_count == 0);
+    assert (!f.session.is_logged_in);
+    // The global session was never closed: a fresh login still works.
+    Kitsune.User? user = null;
+    GLib.Error? login_error = null;
+    f.session.login_with_credentials.begin ("fox", "pw", null, (obj, res) => {
+        try {
+            user = f.session.login_with_credentials.end (res);
+        } catch (GLib.Error error) {
+            login_error = error;
+        }
+    });
+    assert (spin_until (() => user != null || login_error != null));
+    assert (login_error == null && user != null && user.id == 7);
+    window.destroy ();
+}
+
+private void test_close_cancels_pending_otp_start () {
+    var f = make_fixture ();
+    f.server.hold_otp = true;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+    var otp_button = otp_stack.get_parent () as Gtk.Button;
+    int authenticated_count = 0;
+    dialog.authenticated.connect (() => { authenticated_count++; });
+    otp_button.activate ();
+    assert (spin_until (() => f.server.otp_arrived));
+    var cancellable = dialog.cancellable;
+    dialog.close ();
+    assert (spin_until (() => cancellable.is_cancelled ()));
+    f.server.hold_otp = false;
+    f.server.release_otp ();
+    assert (spin_until (() => f.server.otp_disconnected));
+    spin_for (200);
+    assert (authenticated_count == 0);
+    assert (!f.session.is_logged_in);
+    Kitsune.OtpChallenge? challenge = null;
+    f.session.start_otp.begin (null, (obj, res) => {
+        try {
+            challenge = f.session.start_otp.end (res);
+        } catch (GLib.Error error) {
+            GLib.Test.fail_printf ("%s", error.message);
+        }
+    });
+    assert (spin_until (() => challenge != null));
+    assert (challenge.code == "058701");
+    window.destroy ();
+}
+
+private void test_close_cancels_both_flows_with_one_cancellable () {
+    var f = make_fixture ();
+    f.server.hold_login = true;
+    f.server.hold_otp = true;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    fill_credentials (dialog, "fox", "pw");
+    int authenticated_count = 0;
+    dialog.authenticated.connect (() => { authenticated_count++; });
+    var login_button = find_button (dialog, "Sign in");
+    var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+    var otp_button = otp_stack.get_parent () as Gtk.Button;
+    login_button.activate ();
+    assert (spin_until (() => f.server.login_arrived));
+    otp_button.activate ();
+    assert (spin_until (() => f.server.otp_arrived));
+    // One dialog-owned cancellable backs both in-flight session calls.
+    dialog.close ();
+    f.server.hold_login = false;
+    f.server.hold_otp = false;
+    f.server.release_login ();
+    f.server.release_otp ();
+    assert (spin_until (() => f.server.login_disconnected && f.server.otp_disconnected));
+    spin_for (200);
+    assert (authenticated_count == 0);
+    assert (!f.session.is_logged_in);
+    window.destroy ();
+}
+
+private void test_close_stops_otp_poll_and_countdown_timers () {
+    var f = make_fixture ();
+    f.server.hold_otp_login = true;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+    var otp_button = otp_stack.get_parent () as Gtk.Button;
+    int authenticated_count = 0;
+    dialog.authenticated.connect (() => { authenticated_count++; });
+    otp_button.activate ();
+    assert (spin_until (() => otp_stack.get_visible_child_name () == "code"));
+    assert (spin_until (() => f.server.otp_login_arrived, 6000));
+    var timer_label = find_label_containing (dialog, "Remaining:");
+    var frozen_label = timer_label.get_label ();
+    var requests_before = f.server.requests.length;
+    dialog.close ();
+    f.server.hold_otp_login = false;
+    f.server.release_otp_login ();
+    assert (spin_until (() => f.server.otp_login_disconnected));
+    // Longer than both the 3s poll and the 1s countdown: neither may fire again.
+    spin_for (3600);
+    assert (f.server.requests.length == requests_before);
+    assert (timer_label.get_label () == frozen_label);
+    assert (authenticated_count == 0);
+    assert (!f.session.is_logged_in);
+    window.destroy ();
+}
+
+private void test_dispose_without_closed_cancels_cancellable () {
+    var f = make_fixture ();
+    var cancellable_holder = new GLib.Cancellable ();
+    {
+        var dialog = new Kitsune.AuthDialog (f.session);
+        cancellable_holder = dialog.cancellable;
+        assert (!cancellable_holder.is_cancelled ());
+        dialog = null;
+    }
+    assert (spin_until (() => cancellable_holder.is_cancelled ()));
+    assert (f.request_count_is (0));
+}
+
+private void test_dispose_after_held_login_does_not_authenticate () {
+    var f = make_fixture ();
+    f.server.hold_login = true;
+    var cancellable_holder = new GLib.Cancellable ();
+    int authenticated_count = 0;
+    {
+        var dialog = new Kitsune.AuthDialog (f.session);
+        var window = present_dialog (dialog, 480);
+        cancellable_holder = dialog.cancellable;
+        dialog.authenticated.connect (() => { authenticated_count++; });
+        fill_credentials (dialog, "fox", "pw");
+        var login_button = find_button (dialog, "Sign in");
+        login_button.activate ();
+        assert (spin_until (() => f.server.login_arrived));
+        // Destroy the host without closing the dialog, then drop the last
+        // external references; the in-flight callback keeps the dialog alive
+        // until the request settles, then dispose must cancel everything.
+        var root = dialog.get_root () as Gtk.Window;
+        root.destroy ();
+        window.destroy ();
+        login_button = null;
+        dialog = null;
+    }
+    f.server.login_status = 401;
+    f.server.hold_login = false;
+    f.server.release_login ();
+    assert (spin_until (() => cancellable_holder.is_cancelled ()));
+    spin_for (200);
+    assert (authenticated_count == 0);
+    assert (!f.session.is_logged_in);
+    assert (!f.session.is_expired);
+}
+
+private void test_narrow_400_social_2x2_links_vertical () {
+    var f = make_fixture ();
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 400);
+    assert (spin_until (() => dialog.get_current_breakpoint () != null));
+    var social_grid = find_descendant (dialog, typeof (Gtk.Grid)) as Gtk.Grid;
+    var vk = find_button (dialog, "VK");
+    var google = find_button (dialog, "Google");
+    var discord = find_button (dialog, "Discord");
+    var patreon = find_button (dialog, "Patreon");
+    var layout = social_grid.get_layout_manager () as Gtk.GridLayout;
+    var vk_child = layout.get_layout_child (vk) as Gtk.GridLayoutChild;
+    var google_child = layout.get_layout_child (google) as Gtk.GridLayoutChild;
+    var discord_child = layout.get_layout_child (discord) as Gtk.GridLayoutChild;
+    var patreon_child = layout.get_layout_child (patreon) as Gtk.GridLayoutChild;
+    assert (vk_child.row == 0 && vk_child.column == 0);
+    assert (google_child.row == 0 && google_child.column == 1);
+    assert (discord_child.row == 1 && discord_child.column == 0);
+    assert (patreon_child.row == 1 && patreon_child.column == 1);
+    var register_link =
+        find_descendant (dialog, typeof (Gtk.LinkButton)) as Gtk.LinkButton;
+    var links_box = register_link.get_parent () as Gtk.Box;
+    assert (links_box.get_orientation () == Gtk.Orientation.VERTICAL);
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_wide_480_social_row_links_horizontal () {
+    var f = make_fixture ();
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    // Adw.Dialog evaluates breakpoints against its content width.
+    dialog.set_content_width (480);
+    assert (spin_until (() => dialog.get_current_breakpoint () == null));
+    var social_grid = find_descendant (dialog, typeof (Gtk.Grid)) as Gtk.Grid;
+    var discord = find_button (dialog, "Discord");
+    var patreon = find_button (dialog, "Patreon");
+    var layout = social_grid.get_layout_manager () as Gtk.GridLayout;
+    var discord_child = layout.get_layout_child (discord) as Gtk.GridLayoutChild;
+    var patreon_child = layout.get_layout_child (patreon) as Gtk.GridLayoutChild;
+    assert (discord_child.row == 0 && discord_child.column == 2);
+    assert (patreon_child.row == 0 && patreon_child.column == 3);
+    var register_link =
+        find_descendant (dialog, typeof (Gtk.LinkButton)) as Gtk.LinkButton;
+    var links_box = register_link.get_parent () as Gtk.Box;
+    assert (links_box.get_orientation () == Gtk.Orientation.HORIZONTAL);
+    dialog.close ();
+    window.destroy ();
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    GLib.Log.set_always_fatal (0);
+    Gtk.init ();
+    Adw.init ();
+    Test.add_func ("/auth-dialog/template-children-social-disabled", test_template_children_and_social_disabled);
+    Test.add_func ("/auth-dialog/empty-fields-toast-no-http", test_empty_fields_show_toast_and_no_http);
+    Test.add_func ("/auth-dialog/wrong-credentials", test_wrong_credentials_reenable_and_error);
+    Test.add_func ("/auth-dialog/login-success-password-spaces", test_login_success_preserves_password_spaces);
+    Test.add_func ("/auth-dialog/enter-behavior", test_enter_triggers_login_and_focus_transfer);
+    Test.add_func ("/auth-dialog/otp-display-countdown-poll-success", test_otp_display_countdown_poll_and_success);
+    Test.add_func ("/auth-dialog/otp-countdown-expiry", test_otp_countdown_expiry_resets_idle);
+    Test.add_func ("/auth-dialog/otp-start-error", test_otp_start_error_returns_idle);
+    Test.add_func ("/auth-dialog/close-cancels-login", test_close_cancels_pending_login_and_session_stays_usable);
+    Test.add_func ("/auth-dialog/close-cancels-otp-start", test_close_cancels_pending_otp_start);
+    Test.add_func ("/auth-dialog/close-cancels-both-flows", test_close_cancels_both_flows_with_one_cancellable);
+    Test.add_func ("/auth-dialog/close-stops-otp-timers", test_close_stops_otp_poll_and_countdown_timers);
+    Test.add_func ("/auth-dialog/dispose-cancels", test_dispose_without_closed_cancels_cancellable);
+    Test.add_func ("/auth-dialog/dispose-after-held-login", test_dispose_after_held_login_does_not_authenticate);
+    Test.add_func ("/auth-dialog/narrow-400-layout", test_narrow_400_social_2x2_links_vertical);
+    Test.add_func ("/auth-dialog/wide-480-layout", test_wide_480_social_row_links_horizontal);
+    return Test.run ();
+}

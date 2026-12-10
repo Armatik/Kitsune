@@ -73,7 +73,7 @@ _SOCIAL_MAP = {
 
 @Gtk.Template(resource_path='/net/armatik/Kitsune/auth_dialog.ui')
 class AuthDialog(Adw.Dialog):
-    __gtype_name__ = 'AuthDialog'
+    __gtype_name__ = 'KitsuneAuthDialog'
 
     toast_overlay = Gtk.Template.Child()
     toolbar = Gtk.Template.Child()

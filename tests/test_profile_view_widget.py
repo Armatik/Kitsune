@@ -128,3 +128,36 @@ def test_queue_changed_updates_indicator():
     sync.fire_queue_changed(3)
     assert view.pending_row.get_visible() is True
     assert '3' in view.pending_label.get_label()
+
+
+def test_auth_dialog_template_loads_with_renamed_gtype(monkeypatch):
+    """Shared Blueprint template type is $KitsuneAuthDialog; the Python class
+    must register the same GType name and bind every template child. The hero
+    loader is patched out so the test never contacts the CDN."""
+    from kitsune.ui import auth_dialog as auth_dialog_module
+
+    monkeypatch.setattr(auth_dialog_module.AuthDialog, '_load_hero_image',
+                        lambda self: None)
+    assert auth_dialog_module.AuthDialog.__gtype_name__ == 'KitsuneAuthDialog'
+
+    dialog = auth_dialog_module.AuthDialog(FakeSession())
+    try:
+        assert dialog.__gtype__.name == 'KitsuneAuthDialog'
+        children = (
+            'toast_overlay', 'toolbar', 'header_bar', 'hero_picture',
+            'logo_block', 'logo_image', 'login_entry', 'password_entry',
+            'login_button', 'social_grid', 'links_box', 'register_link',
+            'forgot_link', 'vk_button', 'google_button', 'discord_button',
+            'patreon_button', 'otp_button', 'otp_stack', 'otp_code_label',
+            'otp_timer_label',
+        )
+        for name in children:
+            assert getattr(dialog, name) is not None, name
+        for name in ('vk_button', 'google_button', 'discord_button',
+                     'patreon_button'):
+            assert getattr(dialog, name).get_sensitive() is False
+        # Logo loads from the embedded GResource; no hero request was started.
+        assert dialog.logo_image.get_paintable() is not None
+        assert dialog._hero_session is None
+    finally:
+        dialog.close()
