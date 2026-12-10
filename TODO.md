@@ -48,3 +48,21 @@ marginal for today's users; cost is significant (~1.5–2 weeks).
 7. Replace per-card `refresh_tag_badges()` / `refresh_adult_blur()` with
    model-item-update + factory rebind.
 8. Migrate widget tests one by one.
+
+## Vala preview: first-run storage banner and wide auto-pagination
+
+Pristine profiles can miss `data/kitsune-devel` / `cache/kitsune-devel/releases`
+until the first atomic write. The current missing-directory path is classified as
+an IO error and reveals the storage banner; the banner shrinks the catalog
+viewport enough that wide auto-pagination may stall until the user scrolls
+(one-shot near-end recheck sees the settled two-row height).
+
+Revisit during the Vala UI parity phase:
+
+- create the preview storage directories on first run, or classify a genuinely
+  missing store as MISSING rather than IO_ERROR;
+- re-arm the catalog near-end check when the storage banner reveals/unrevers;
+- add a regression smoke with a pristine HOME and no pre-created storage dirs.
+
+Harness note: `vala_slice_smoke` intentionally pre-creates healthy storage dirs
+(like `vala_library_smoke`) so it tests the catalog slice deterministically.
