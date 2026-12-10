@@ -1184,6 +1184,35 @@ private void test_narrow_sheet_auth_row_opens_dialog () {
     window.destroy ();
 }
 
+// A failed mutation leaves its op in retry backoff. A later successful sync
+// (restored-session quiet pull) must not feed idle drain completions back
+// into new drains: drain_ready reports success=true even when nothing was
+// ready, so a sync_complete-triggered kick would livelock.
+private void test_backoff_sync_does_not_loop_drain () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    f.endpoints.fail_mutations = true;
+    assert (f.engine.favorite_added (101));
+    assert (spin_until (() => f.engine.queue_has_errors));
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 1);
+    f.endpoints.fail_mutations = false;
+
+    int complete_count = 0;
+    f.engine.sync_complete.connect ((success) => { complete_count++; });
+    var window = f.show_window ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") >= 1));
+    int baseline = complete_count;
+    spin_until (() => false, 300);
+    // At most the pull's own completion; no idle-drain feedback chain.
+    assert (complete_count <= baseline + 1);
+    // The backoff op is not dispatched early nor reset by idle drains.
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 1);
+    assert (f.engine.queue_size == 1);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -1213,5 +1242,6 @@ public int main (string[] args) {
     Test.add_func ("/window/logged-out-zero-non-get", test_logged_out_flows_issue_zero_non_get);
     Test.add_func ("/window/tag-sync-badge", test_tag_sync_badge_builtin_only_and_follows_session);
     Test.add_func ("/window/narrow-sheet-auth-row", test_narrow_sheet_auth_row_opens_dialog);
+    Test.add_func ("/window/backoff-sync-no-drain-loop", test_backoff_sync_does_not_loop_drain);
     return Test.run ();
 }

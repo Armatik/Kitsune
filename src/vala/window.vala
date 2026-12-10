@@ -56,6 +56,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private ulong[] sync_handlers = {};
     private ulong close_handler = 0;
     private bool restored_started = false;
+    // One-shot guard for the post-MERGE drain kick (see on_logged_in).
+    private bool merge_drain_pending = false;
     private string[] sidebar_tab_ids = {};
     private string[] narrow_tab_ids = {};
     private Gtk.Button[] narrow_tab_buttons = {};
@@ -261,9 +263,20 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             tags_view.refresh ();
         }
         switch_tab ("profile");
-        // Fresh login merges local intent into the server library.
+        // Fresh login merges local intent into the server library. The merge
+        // drain kick is one-shot: armed here, consumed in the completion
+        // callback, so idle/backoff drain completions can never re-arm it.
+        merge_drain_pending = true;
         sync.initial_sync.begin (MergeStrategy.MERGE, null, (obj, res) => {
             sync.initial_sync.end (res);
+            if (merge_drain_pending) {
+                merge_drain_pending = false;
+                if (sync.queue_size > 0) {
+                    sync.drain_ready.begin ((drain_obj, drain_res) => {
+                        sync.drain_ready.end (drain_res);
+                    });
+                }
+            }
         });
     }
 
@@ -303,15 +316,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (success && tags_view != null) {
             tags_view.refresh ();
         }
-        // SyncEngine.persist_plan enqueues merge intent without scheduling a
-        // drain; the composition root kicks the replay once the pull landed.
-        // Guarded by queue_size so an idle drain's own sync_complete cannot
-        // loop back into another drain.
-        if (success && sync != null && sync.queue_size > 0) {
-            sync.drain_ready.begin ((obj, res) => {
-                sync.drain_ready.end (res);
-            });
-        }
+        // No drain kick here: drain_ready emits sync_complete(true) even for
+        // an idle drain (backoff-only queue), so kicking on every completion
+        // would feed back into an unbounded drain chain. Merge replay is
+        // kicked one-shot at the MERGE initiation sites instead.
     }
 
     private void ensure_profile_view () {

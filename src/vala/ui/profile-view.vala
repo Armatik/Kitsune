@@ -335,6 +335,15 @@ public class Kitsune.ProfileView : Gtk.Box {
                 }
             }
             refresh_counts ();
+            // sync_now (MERGE) may have persisted merge intent; replay it
+            // once from the initiation site. Never kick from sync_complete:
+            // an idle drain (backoff-only queue) also reports success and
+            // would feed back into an unbounded drain chain.
+            if (sync.queue_size > 0) {
+                sync.drain_ready.begin ((drain_obj, drain_res) => {
+                    sync.drain_ready.end (drain_res);
+                });
+            }
         });
     }
 

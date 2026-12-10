@@ -665,6 +665,24 @@ private void test_dispose_disconnects_sync_handlers () {
     window.destroy ();
 }
 
+// Manual sync (MERGE) creates durable merge intent; the view must replay it
+// through the queue without relying on a Kitsune.Window host.
+private void test_manual_sync_drains_merge_intent () {
+    critical_count = 0;
+    var f = new ProfileFixture ();
+    assert (f.library.set_membership ("favorites", 1, true));
+    f.login ();
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var window = host_view (view);
+    var sync_button = button_by_tooltip (view, "Sync now");
+    assert (sync_button != null);
+    sync_button.clicked ();
+    assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/me/favorites") >= 1));
+    assert (spin_until (() => f.engine.queue_size == 0));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -686,5 +704,6 @@ public int main (string[] args) {
     Test.add_func ("/profile/logout-confirmation", test_logout_confirmation_clears_session_and_data);
     Test.add_func ("/profile/narrow-360", test_narrow_mode_layout_at_360);
     Test.add_func ("/profile/dispose-disconnect", test_dispose_disconnects_sync_handlers);
+    Test.add_func ("/profile/manual-sync-merge-drain", test_manual_sync_drains_merge_intent);
     return Test.run ();
 }
