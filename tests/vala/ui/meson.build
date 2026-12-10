@@ -75,6 +75,8 @@ endif
 
 vala_window_tests = executable('vala-window-tests',
   'test_window.vala',
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
   dependencies: kitsune_vala_dep,
 )
 
@@ -151,6 +153,29 @@ if xvfb_run.found()
   )
 else
   test('vala_tags_view', vala_tags_view_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
+
+vala_profile_view_tests = executable('vala-profile-view-tests',
+  'test_profile_view.vala',
+  kitsune_vala_resources,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+if xvfb_run.found()
+  test('vala_profile_view', xvfb_run,
+    args: ['-a', vala_profile_view_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_profile_view', vala_profile_view_tests,
     env: vala_test_env,
     timeout: 120,
     is_parallel: false,
