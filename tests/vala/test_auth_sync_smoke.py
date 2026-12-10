@@ -11,22 +11,22 @@ credentials or external network are touched.
 Scenarios:
   * wide-login-sync-logout   — credentials login, favorite toggle, failed
                                POST -> Retry now drain, confirmed logout.
-  * narrow-expired-relogin   — expired banner, real AuthDialog OTP relogin,
-                               durable queue resume.
+  * narrow-expired-relogin   — real sheet-row credentials login, favorite
+                               change, 401 -> expired banner, real AuthDialog
+                               OTP relogin, durable queue resume, and
+                               profile/logout reached via the sheet row.
   * logged-out-control       — favorite toggle stays local, zero non-GET.
 
 Every scenario asserts an exact (method, path) request allowlist, no CDN
 traffic, no CRITICAL output, and Devel-only Secret Service audit entries.
-Screenshots are captured only on failure, under the test temporary directory.
+Screenshots are captured only on failure, under the test temporary directory,
+which is retained on failure so the PNGs survive for inspection.
 
-Known production limitation (documented in task-10-report.md): the narrow
-bottom-sheet auth row is an ``Adw.ActionRow`` parented into a ``Gtk.Box``
-(window.vala ``narrow_sheet_box``), so it never emits ``activated`` on click.
-The narrow scenario therefore reaches the real AuthDialog through the
-session-expired banner button (the only clickable narrow dialog opener) and
-bootstraps the expired state with a restored fixture token; narrow sheet-row
-login/profile navigation and the "narrow profile/logout reachable" assertion
-are blocked by that defect and are reported, not silently bypassed.
+Narrow sheet-row quirk (T8 336cf34 made the row click-activatable): a real
+pointer click fires both the row-level GestureClick and ListBox row-activated,
+opening two stacked AuthDialogs. The narrow login closes the duplicate via its
+close button before entering credentials on the remaining dialog. This is a
+production side-effect reported in task-10-report.md, not a test seam.
 """
 
 import ctypes
@@ -648,6 +648,7 @@ NARROW_ALLOWED = {
     ("DELETE", "/accounts/users/me/favorites"),
     ("POST", "/accounts/otp/get"),
     ("POST", "/accounts/otp/login"),
+    ("POST", "/accounts/users/auth/logout"),
 }
 
 
@@ -660,43 +661,52 @@ def scenario_narrow(binary, fixture_dir, x11, root):
     output = ""
     try:
         bus.start()
-        # Bootstrap an expired restored session: the narrow sheet auth row is
-        # not click-activatable (production defect), so the real AuthDialog is
-        # reached through the session-expired banner. A restored fixture token
-        # rejected with 401 surfaces that banner without any fake-token env or
-        # production seam.
-        assert bus.helper("save", DEVEL, TOKEN) == 0
-        fixture.expired = True
+        assert bus.helper("expect-absent", DEVEL) == 0, "Devel token not initially absent"
         proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=True)
         try:
             window, attrs = wait_window(x11)
             geom = (attrs.width, attrs.height)
             width, height = geom
-            wait_for(proc, "narrow restored 401",
-                     lambda: fixture.count("GET", "/accounts/users/me/profile") >= 1,
+            wait_for(proc, "narrow catalog",
+                     lambda: fixture.count("GET", "/anime/catalog/releases") >= 1,
                      fixture.snapshot)
             time.sleep(1.0)
+            sheet_open = (width // 2, 545)
+            sheet_row = (width // 2, 563)
+            dialog_close = (421, 47)
+            sheet_close = (width // 2, 200)
             banner = (width // 2, height - 35)
-            catalog_tab = (int(width * 0.25), height - 113)
+            catalog_tab = (int(width * 0.25), height - 35)
             card = (width // 2, 200)
             fav = (width - 166, 28)
             back = (27, 27)
             otp_button = (width // 2, 426)
+            logout = (int(width * 0.694), 475)
+            logout_ok = (324, 358)
 
-            # Real credentials login through the banner-opened AuthDialog.
-            fixture.expired = False
-            click(x11, *banner)
+            # Initial login through the real narrow sheet auth row (T8 336cf34
+            # made it click-activatable). A real pointer click fires both the
+            # row gesture and row-activated, opening two stacked AuthDialogs;
+            # close the duplicate via its close button, then log in on the
+            # remaining one (see task-10-report.md fix round 1).
+            click(x11, *sheet_open)
+            time.sleep(0.6)
+            click(x11, *sheet_row)
             time.sleep(0.8)
+            click(x11, *dialog_close)
+            time.sleep(0.5)
             credentials_login(x11, geom, narrow=True)
             wait_for(proc, "narrow credentials login",
                      lambda: fixture.count("POST", "/accounts/users/auth/login") >= 1,
                      fixture.snapshot)
             wait_for(proc, "narrow credentials token saved",
                      lambda: bus.helper("expect-value", DEVEL, TOKEN) == 0, fixture.snapshot)
-            wait_for(proc, "narrow relogin pull",
+            wait_for(proc, "narrow fresh merge pull",
                      lambda: fixture.count("GET", "/accounts/users/me/favorites/ids") >= 1,
                      fixture.snapshot)
             time.sleep(0.5)
+            click(x11, *sheet_close)
+            time.sleep(0.6)
 
             # Favorite change while authenticated: add favorite drains.
             click(x11, *catalog_tab)
@@ -712,6 +722,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
                      fixture.snapshot)
             wait_for(proc, "narrow add queue empty", lambda: queue_ops(home) == 0,
                      fixture.snapshot)
+            assert 1 in favorites(home), "favorite add not stored locally"
 
             # Flip to 401; removing the favorite enqueues durably and the
             # dispatched DELETE is rejected -> expired banner, op stays queued.
@@ -751,13 +762,29 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             assert fixture.count("POST", "/accounts/otp/get") >= 1
             assert fixture.count("POST", "/accounts/otp/login") >= 1
 
-            # Narrow profile/logout reachability via the sheet auth row is
-            # blocked by the production AdwActionRow-in-GtkBox defect; report
-            # it rather than asserting a navigation that cannot happen.
-            print(f"{scenario}: NOTE narrow sheet auth row is not click-activatable "
-                  "(AdwActionRow in GtkBox); profile/logout navigation via the sheet "
-                  "is blocked by that production defect (see task-10-report.md).",
-                  flush=True)
+            # Narrow profile/logout remain reachable via the sheet auth row:
+            # logged-in row activation switches to the profile tab, then the
+            # logout button + confirmation drain a real logout POST.
+            click(x11, *sheet_open)
+            time.sleep(0.6)
+            click(x11, *sheet_row)
+            time.sleep(0.8)
+            click(x11, *sheet_close)
+            time.sleep(0.6)
+            x11.scroll(5)
+            time.sleep(0.5)
+            click(x11, *logout)
+            time.sleep(0.8)
+            click(x11, *logout_ok)
+            wait_for(proc, "narrow logout POST",
+                     lambda: fixture.count("POST", "/accounts/users/auth/logout") >= 1,
+                     fixture.snapshot)
+            wait_for(proc, "narrow token cleared",
+                     lambda: bus.helper("expect-absent", DEVEL) == 0, fixture.snapshot)
+            time.sleep(0.5)
+            assert fixture.count("POST", "/accounts/users/auth/logout") == 1
+            assert favorites(home) == [], f"favorites not wiped on narrow logout: {favorites(home)}"
+            assert queue_ops(home) == 0, "queue not cleared on narrow logout"
         except Exception:
             screenshot(x11, root, scenario)
             raise
@@ -812,10 +839,13 @@ def scenario_control(binary, fixture_dir, x11, root):
                         fixture.snapshot)
             time.sleep(0.5)
             click(x11, *fav)
-            time.sleep(1.0)
+            wait_for(proc, "control favorite added locally",
+                     lambda: 1 in favorites(home), fixture.snapshot)
+            assert 1 in favorites(home), "first toggle did not add the favorite locally"
             click(x11, *fav)
-            time.sleep(1.0)
-            assert 1 in favorites(home) or favorites(home) == [], "local favorite toggle failed"
+            wait_for(proc, "control favorite removed locally",
+                     lambda: favorites(home) == [], fixture.snapshot)
+            assert favorites(home) == [], "second toggle did not remove the favorite locally"
             non_get = [entry for entry in fixture.snapshot() if entry[0] != "GET"]
             assert not non_get, f"{scenario} issued non-GET requests: {non_get}"
             assert queue_ops(home) == 0, "logged-out toggle must not enqueue"
@@ -849,13 +879,19 @@ def main():
         print(f"SKIP: X11/XTest libraries unavailable: {error}")
         return 77
     root = tempfile.mkdtemp(prefix="kitsune-auth-sync-")
+    failed = False
     try:
         scenario_wide(binary, fixture_dir, x11, root)
         scenario_narrow(binary, fixture_dir, x11, root)
         scenario_control(binary, fixture_dir, x11, root)
+    except Exception:
+        failed = True
+        print(f"failure artifacts (screenshots) retained under {root}", flush=True)
+        raise
     finally:
         x11.close()
-        shutil.rmtree(root, ignore_errors=True)
+        if not failed:
+            shutil.rmtree(root, ignore_errors=True)
     print("ALL SCENARIOS PASSED", flush=True)
     return 0
 

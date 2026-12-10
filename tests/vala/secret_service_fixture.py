@@ -176,6 +176,7 @@ class SecretServiceMock:
         self.connection = None
         self.registered = []
         self.loop = GLib.MainLoop()
+        self.name_lost = False
 
     # --- audit -----------------------------------------------------------
 
@@ -261,6 +262,7 @@ class SecretServiceMock:
     def on_method_call(self, connection, sender, object_path, interface_name,
                        method_name, parameters, invocation):
         args = parameters.unpack()
+        handler = None
         # Dispatch by interface to keep Service/Collection SearchItems apart.
         if interface_name == SERVICE_IFACE:
             handler = getattr(self, "service_" + method_name, None)
@@ -479,6 +481,7 @@ class SecretServiceMock:
 
     def on_name_lost(self, connection, name):
         print(f"FATAL: lost or could not own {name}", file=sys.stderr, flush=True)
+        self.name_lost = True
         self.loop.quit()
 
     def run(self, address):
@@ -498,7 +501,7 @@ class SecretServiceMock:
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signum, self.on_signal)
         self.loop.run()
         Gio.bus_unown_name(self.owner_id)
-        return 0
+        return 1 if self.name_lost else 0
 
     def on_signal(self, *_args):
         self.loop.quit()
