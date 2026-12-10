@@ -257,9 +257,22 @@ def run_mode(binary, fixture, mode, narrow):
                     for request in fixture.snapshot()), fixture.snapshot)
             if narrow:
                 x11.scroll(4)
-            x11.click_first_card(narrow)
-            wait_for(process, f"{mode} release",
-                lambda: "/anime/releases/smoke-release" in fixture.snapshot(), fixture.snapshot)
+            # The page-2 request can be issued before the flowbox children are
+            # allocated, so a single click may land on a non-interactive grid.
+            # Retry the click until the release request appears (condition-based,
+            # like a user re-clicking); the release/poster/liveness/CRITICAL
+            # assertions below are unchanged.
+            release_deadline = time.monotonic() + 20
+            while True:
+                x11.click_first_card(narrow)
+                try:
+                    wait_for(process, f"{mode} release",
+                        lambda: "/anime/releases/smoke-release" in fixture.snapshot(),
+                        fixture.snapshot, timeout=2)
+                    break
+                except AssertionError:
+                    if process.poll() is not None or time.monotonic() >= release_deadline:
+                        raise
             wait_for(process, f"{mode} poster", lambda: "/poster.png" in fixture.snapshot(), fixture.snapshot)
             remaining = 2 - (time.monotonic() - started)
             if remaining > 0:

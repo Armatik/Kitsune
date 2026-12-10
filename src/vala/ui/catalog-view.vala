@@ -24,6 +24,7 @@ public class Kitsune.CatalogView : Gtk.Box {
     private Release[] pending_releases = {};
     private uint batch_idle = 0;
     private uint recheck_idle = 0;
+    private uint viewport_idle = 0;
     private GLib.Cancellable? request_cancellable = null;
     private uint request_generation = 0;
 
@@ -45,6 +46,7 @@ public class Kitsune.CatalogView : Gtk.Box {
     public override void dispose () {
         cancel_batch ();
         cancel_recheck ();
+        cancel_viewport_check ();
         request_generation++;
         if (request_cancellable != null) {
             request_cancellable.cancel ();
@@ -56,6 +58,7 @@ public class Kitsune.CatalogView : Gtk.Box {
     public override void unmap () {
         cancel_batch ();
         cancel_recheck ();
+        cancel_viewport_check ();
         base.unmap ();
     }
 
@@ -80,6 +83,7 @@ public class Kitsune.CatalogView : Gtk.Box {
         pending_releases = {};
         cancel_batch ();
         cancel_recheck ();
+        cancel_viewport_check ();
         page = 0;
         last_page = 1;
         loading = false;
@@ -144,7 +148,7 @@ public class Kitsune.CatalogView : Gtk.Box {
 
     private void on_scroll_near_end () {
         if (!loading && !reached_end && !failed && pending_releases.length == 0 && batch_idle == 0) {
-            load_next_page ();
+            schedule_load_next_page ();
         }
     }
 
@@ -153,8 +157,26 @@ public class Kitsune.CatalogView : Gtk.Box {
             return;
         }
         if (adjustment.get_upper () - adjustment.get_value () <= adjustment.get_page_size () + NEAR_END_OFFSET) {
-            load_next_page ();
+            schedule_load_next_page ();
         }
+    }
+
+    // Adjustment signals can fire in the middle of a size-allocation pass.
+    // Loading a page there shows the pagination spinner re-entrantly, growing
+    // the clamp's minimum height after its allocation was already computed
+    // (Gtk-CRITICAL "Allocation height too small"). Defer the decision to an
+    // idle so the grid is only mutated between allocation passes.
+    private void schedule_load_next_page () {
+        if (viewport_idle != 0) {
+            return;
+        }
+        viewport_idle = GLib.Idle.add (() => {
+            viewport_idle = 0;
+            if (!loading && !reached_end && !failed && pending_releases.length == 0 && batch_idle == 0) {
+                load_next_page ();
+            }
+            return GLib.Source.REMOVE;
+        });
     }
 
     private bool add_pending_batch () {
@@ -225,6 +247,13 @@ public class Kitsune.CatalogView : Gtk.Box {
         if (recheck_idle != 0) {
             GLib.Source.remove (recheck_idle);
             recheck_idle = 0;
+        }
+    }
+
+    private void cancel_viewport_check () {
+        if (viewport_idle != 0) {
+            GLib.Source.remove (viewport_idle);
+            viewport_idle = 0;
         }
     }
 }
