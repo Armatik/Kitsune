@@ -125,8 +125,11 @@ namespace Kitsune {
                 string? previous = snapshot == null
                     ? null : AutoCollections.current_user_collection (release_id, snapshot);
                 if (previous != null && previous != tag_id) {
-                    library.move_collection (release_id, previous, tag_id);
-                    collection_moved (previous, tag_id);
+                    if (library.move_collection (release_id, previous, tag_id)) {
+                        collection_moved (previous, tag_id);
+                        populate ();
+                        return;
+                    }
                     populate ();
                     return;
                 }

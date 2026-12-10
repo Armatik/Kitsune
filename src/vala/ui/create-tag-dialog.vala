@@ -42,6 +42,7 @@ namespace Kitsune {
             };
             string icon_type = "emoji";
             string icon_value = "⭐";
+            string emoji_value = "⭐";
 
             var type_toggle = new Adw.ToggleGroup () { homogeneous = true };
             type_toggle.add (new Adw.Toggle () { name = "emoji", label = "Emoji" });
@@ -53,6 +54,7 @@ namespace Kitsune {
             var emoji_chooser = new Gtk.EmojiChooser ();
             emoji_btn.popover = emoji_chooser;
             emoji_chooser.emoji_picked.connect ((emoji) => {
+                emoji_value = emoji;
                 icon_value = emoji;
                 emoji_btn.label = emoji;
             });
@@ -166,7 +168,8 @@ namespace Kitsune {
             type_toggle.notify["active-name"].connect (() => {
                 if (type_toggle.active_name == "emoji") {
                     icon_type = "emoji";
-                    icon_value = "⭐";
+                    icon_value = emoji_value;
+                    emoji_btn.label = emoji_value;
                     chooser_stack.visible_child_name = "emoji";
                     name_row.title = "Tag name";
                 } else {

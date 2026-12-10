@@ -73,10 +73,41 @@ private void test_membership_toggle_and_collection_exclusion () {
     assert (!check_for_row (popover, "Watching").active);
     assert (check_for_row (popover, "Watched").active);
 
+    favorites = check_for_row (popover, "Favorites");
+    assert (favorites != null && !favorites.active);
     favorites.active = true;
     assert (spin_until (() => library.is_favorited (42)));
+    favorites = check_for_row (popover, "Favorites");
+    assert (favorites != null && favorites.active);
     favorites.active = false;
     assert (spin_until (() => !library.is_favorited (42)));
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_failed_collection_move_does_not_emit_or_mutate () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    assert (library.set_membership ("watching", 42, true));
+    var popover = new Kitsune.TagPopover (42, library);
+    var watched = check_for_row (popover, "Watched");
+    assert (watched != null && !watched.active);
+
+    int moved_signals = 0;
+    popover.collection_moved.connect (() => { moved_signals++; });
+    var data_directory = library.paths.data_dir.get_path ();
+    assert (Posix.chmod (data_directory, 0555) == 0);
+    assert (Posix.access (data_directory, Posix.W_OK) != 0);
+    watched.active = true;
+    assert (Posix.chmod (data_directory, 0755) == 0);
+
+    var snapshot = library.tags_snapshot ();
+    assert (moved_signals == 0);
+    assert (snapshot.release_ids_for_tag ("watching").length == 1);
+    assert (snapshot.release_ids_for_tag ("watched").length == 0);
+    var watching = check_for_row (popover, "Watching");
+    watched = check_for_row (popover, "Watched");
+    assert (watching != null && watching.active);
+    assert (watched != null && !watched.active);
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
@@ -136,14 +167,28 @@ private Adw.AlertDialog? find_alert_dialog (Gtk.Widget host) {
     return null;
 }
 
+private void choose_response (Adw.AlertDialog dialog, Gtk.Window parent, string response) {
+    string? chosen = null;
+    dialog.choose.begin (parent, null, (obj, result) => {
+        try {
+            chosen = dialog.choose.end (result);
+        } catch (GLib.Error error) {
+            GLib.Test.fail_printf ("%s", error.message);
+        }
+    });
+    GLib.Signal.emit_by_name (dialog, "response", response);
+    assert (spin_until (() => chosen != null));
+    assert (chosen == response);
+}
+
 private void test_create_dialog_validation_and_create () {
     var directory = StoreTest.make_directory ();
     var library = make_library (directory);
     var parent = new Gtk.Window ();
     parent.present ();
     Kitsune.Tag? created = null;
-    bool called = false;
-    Kitsune.CreateTagDialog.show (parent, library, "", (tag) => { created = tag; called = true; });
+    int callback_count = 0;
+    Kitsune.CreateTagDialog.show (parent, library, "", (tag) => { created = tag; callback_count++; });
     var dialog = find_alert_dialog (parent);
     assert (dialog != null);
     var entry = find_descendant (dialog, typeof (Adw.EntryRow)) as Adw.EntryRow;
@@ -154,13 +199,56 @@ private void test_create_dialog_validation_and_create () {
     assert (!dialog.get_response_enabled ("create")); // duplicate (case-insensitive)
     entry.text = "My new tag";
     assert (dialog.get_response_enabled ("create"));
-    GLib.Signal.emit_by_name (dialog, "response", "create");
-    assert (spin_until (() => called));
+    choose_response (dialog, parent, "create");
+    assert (callback_count == 1);
     assert (created != null && created.name == "My new tag");
     assert (library.tags_snapshot ().find (created.id) != null);
-    // Manual response emission does not auto-close; close() is the Adw.Dialog
-    // API (destroy() is a no-op on non-toplevel widgets).
-    dialog.close ();
+    parent.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_create_dialog_cancel_calls_back_once () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var parent = new Gtk.Window ();
+    parent.present ();
+    int callback_count = 0;
+    bool cancelled = false;
+    Kitsune.CreateTagDialog.show (parent, library, "", (tag) => {
+        callback_count++;
+        cancelled = tag == null;
+    });
+    var dialog = find_alert_dialog (parent);
+    assert (dialog != null);
+    choose_response (dialog, parent, "cancel");
+    assert (callback_count == 1);
+    assert (cancelled);
+    parent.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_create_dialog_preserves_selected_emoji_across_type_toggles () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var parent = new Gtk.Window ();
+    parent.present ();
+    Kitsune.Tag? created = null;
+    int callback_count = 0;
+    Kitsune.CreateTagDialog.show (parent, library, "", (tag) => { created = tag; callback_count++; });
+    var dialog = find_alert_dialog (parent);
+    assert (dialog != null);
+    var chooser = find_descendant (dialog, typeof (Gtk.EmojiChooser)) as Gtk.EmojiChooser;
+    assert (chooser != null);
+    GLib.Signal.emit_by_name (chooser, "emoji_picked", "🦊");
+    var type_toggle = find_descendant (dialog, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    assert (type_toggle != null);
+    type_toggle.active_name = "color";
+    type_toggle.active_name = "emoji";
+    var emoji_button = find_descendant (dialog, typeof (Gtk.MenuButton)) as Gtk.MenuButton;
+    assert (emoji_button != null && emoji_button.label == "🦊");
+    choose_response (dialog, parent, "create");
+    assert (callback_count == 1);
+    assert (created != null && created.icon_type == "emoji" && created.icon_value == "🦊");
     parent.destroy ();
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
@@ -172,7 +260,10 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/tag-popover/membership-exclusion", test_membership_toggle_and_collection_exclusion);
+    Test.add_func ("/tag-popover/failed-collection-move", test_failed_collection_move_does_not_emit_or_mutate);
     Test.add_func ("/tag-popover/search", test_search_filters_rows);
     Test.add_func ("/tag-popover/create-dialog", test_create_dialog_validation_and_create);
+    Test.add_func ("/tag-popover/create-dialog-cancel", test_create_dialog_cancel_calls_back_once);
+    Test.add_func ("/tag-popover/create-dialog-emoji-toggle", test_create_dialog_preserves_selected_emoji_across_type_toggles);
     return Test.run ();
 }
