@@ -396,6 +396,68 @@ private void test_queue_unknown_fields_survive_queue_save () {
     queue_remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_queue_blocked_mutations_preserve_state () {
+    var directory = queue_tmpdir ();
+    var target = queue_target (directory);
+    string original = "{\"version\":999,\"ops\":[],\"future\":true}\n";
+    queue_write (target, original);
+    var queue = queue_new (target, new FixedQueueClock (1000.0));
+    assert (queue.sync_blocked);
+
+    bool failed = false;
+    try {
+        queue.enqueue ("add_favorite", 42, 7, queue_empty_payload ());
+    } catch (GLib.Error error) {
+        failed = true;
+    }
+    assert (failed);
+    assert (queue.size == 0);
+    assert (queue.peek_ready (double.MAX).length == 0);
+    assert (queue.release_ids ().length == 0);
+    assert (!queue.has_dispatchable ({"add_favorite", "save_timecode"}));
+    assert (!queue.has_errors);
+
+    failed = false;
+    try {
+        Kitsune.PendingOperationInput[] inputs = {
+            new Kitsune.PendingOperationInput ("add_favorite", 43, queue_empty_payload ()),
+            new Kitsune.PendingOperationInput ("save_timecode", 44, queue_timecode ("ep", 1.0))
+        };
+        queue.enqueue_many (inputs, 7);
+    } catch (GLib.Error error) {
+        failed = true;
+    }
+    assert (failed);
+    assert (queue.size == 0);
+    assert (queue.peek_ready (double.MAX).length == 0);
+    assert (queue.release_ids ().length == 0);
+    assert (!queue.has_dispatchable ({"add_favorite", "save_timecode"}));
+
+    failed = false;
+    try {
+        queue.clear_for_user (7);
+    } catch (GLib.Error error) {
+        failed = true;
+    }
+    assert (failed);
+    assert (queue.size == 0);
+    assert (queue.release_ids ().length == 0);
+
+    failed = false;
+    try {
+        queue.clear ();
+    } catch (GLib.Error error) {
+        failed = true;
+    }
+    assert (failed);
+    assert (queue.size == 0);
+    assert (queue.peek_ready (double.MAX).length == 0);
+    assert (!queue.has_dispatchable ({"add_favorite", "save_timecode"}));
+
+    assert (queue_read (target) == original);
+    queue_remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/pending-queue/coalescing", test_queue_coalescing_rules);
@@ -408,5 +470,6 @@ public int main (string[] args) {
     Test.add_func ("/pending-queue/unknown-version", test_queue_unknown_version_is_read_only);
     Test.add_func ("/pending-queue/recovery", test_queue_corruption_requires_explicit_recovery);
     Test.add_func ("/pending-queue/extra-fields", test_queue_unknown_fields_survive_queue_save);
+    Test.add_func ("/pending-queue/blocked-mutations", test_queue_blocked_mutations_preserve_state);
     return Test.run ();
 }

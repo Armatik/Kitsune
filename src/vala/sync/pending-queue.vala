@@ -94,6 +94,7 @@ namespace Kitsune {
 
         private void persist (PendingQueueSnapshot before, string[] flight_before) throws GLib.Error {
             if (blocked) {
+                restore (before, flight_before);
                 throw new GLib.IOError.PERMISSION_DENIED ("Pending queue is blocked pending explicit recovery");
             }
             try {
