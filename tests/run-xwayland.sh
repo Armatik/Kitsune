@@ -26,4 +26,6 @@ until DISPLAY="$display" GDK_BACKEND=x11 xdpyinfo >/dev/null 2>&1; do
     sleep 0.1
 done
 
-DISPLAY="$display" GDK_BACKEND=x11 "$@"
+# The GL renderer's DRI3 swap buffers can block the GTK main loop ~1s per
+# frame under host Xwayland; force the software renderer for deterministic timing.
+DISPLAY="$display" GDK_BACKEND=x11 GSK_RENDERER=cairo "$@"
