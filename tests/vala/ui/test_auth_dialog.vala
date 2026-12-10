@@ -791,6 +791,7 @@ public int main (string[] args) {
     GLib.Log.set_always_fatal (0);
     Gtk.init ();
     Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/auth-dialog/template-children-social-disabled", test_template_children_and_social_disabled);
     Test.add_func ("/auth-dialog/empty-fields-toast-no-http", test_empty_fields_show_toast_and_no_http);
     Test.add_func ("/auth-dialog/wrong-credentials", test_wrong_credentials_reenable_and_error);
