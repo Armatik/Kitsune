@@ -113,10 +113,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         catalog_view = new CatalogView (client, image_loader);
         catalog_view.release_activated.connect (show_release);
         content_stack.add_named (catalog_view, "catalog");
-        content_stack.visible_child_name = "catalog";
         nav_view.pushed.connect (() => update_content_header ());
         nav_view.popped.connect (() => update_content_header ());
-        update_nav_tabs ("catalog");
+        switch_tab (sidebar_tab_ids[0]);
         if (library != null) {
             setup_storage_banner ();
         }

@@ -305,6 +305,37 @@ private Gtk.Button? button_by_label (Gtk.Widget root, string label) {
     return null;
 }
 
+private void test_initial_tab_follows_visible_settings_and_defaults_to_catalog () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-initial-tags-XXXXXX");
+    var library = make_window_library (directory);
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    settings.set_boolean ("navbar-sync", true);
+    settings.set_string ("navbar-desktop", "[\"tags\"]");
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    var stack = content_stack (window);
+    assert (stack.visible_child_name == "tags");
+    assert (stack.visible_child is Kitsune.TagsView);
+    var sidebar = sidebar_list (window);
+    assert (sidebar.get_selected_row () == sidebar.get_row_at_index (0));
+    window.set_default_size (480, 700);
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    assert (spin_until (() => collect_nav_buttons (window).length > 0));
+    var nav_buttons = collect_nav_buttons (window);
+    foreach (var button in nav_buttons) {
+        assert (nav_button_label (button) == "Favorites");
+        assert (button.has_css_class ("nav-tab-active"));
+    }
+    window.destroy ();
+
+    window = show_window (endpoints);
+    assert (content_stack (window).visible_child_name == "catalog");
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_tags_tab_navigation_and_header_matrix () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-tags-XXXXXX");
@@ -602,6 +633,7 @@ public int main (string[] args) {
     Test.add_func ("/window/home", test_home_returns_to_main_navigation);
     Test.add_func ("/window/offline-retry", test_offline_banner_retry_reloads_catalog);
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);
+    Test.add_func ("/window/initial-visible-tab", test_initial_tab_follows_visible_settings_and_defaults_to_catalog);
     Test.add_func ("/window/tags-navigation", test_tags_tab_navigation_and_header_matrix);
     Test.add_func ("/window/narrow-bottom-bar", test_narrow_bottom_bar_switches_tabs);
     Test.add_func ("/window/narrow-mobile-settings", test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab);
