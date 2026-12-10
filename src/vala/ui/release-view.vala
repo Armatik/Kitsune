@@ -58,6 +58,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     private string watch_filter = "all";
     private ulong tags_handler = 0;
     private ulong positions_handler = 0;
+    private ulong collection_moved_handler = 0;
+    private ulong episodes_filter_handler = 0;
     private Adw.ToggleGroup tabs_toggle;
     private string[] visible_tabs = {};
     private Adw.Spinner header_spinner;
@@ -93,7 +95,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     construct {
         if (library != null) {
             tag_popover = new TagPopover (release.id, library);
-            tag_popover.collection_moved.connect (on_collection_moved);
+            collection_moved_handler = connect_collection_moved (tag_popover, this);
             tag_split_btn.popover = tag_popover;
             tag_split_btn.visible = true;
             setup_episodes_controls ();
@@ -125,6 +127,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     }
 
     public override void dispose () {
+        if (disposed) {
+            return;
+        }
         disposed = true;
         poster_generation++;
         cancel_requests ();
@@ -141,6 +146,20 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
                 GLib.SignalHandler.disconnect (library, positions_handler);
                 positions_handler = 0;
             }
+        }
+        if (tag_popover != null) {
+            if (collection_moved_handler != 0) {
+                GLib.SignalHandler.disconnect (tag_popover, collection_moved_handler);
+                collection_moved_handler = 0;
+            }
+            tag_popover = null;
+        }
+        if (episodes_filter != null) {
+            if (episodes_filter_handler != 0) {
+                GLib.SignalHandler.disconnect (episodes_filter, episodes_filter_handler);
+                episodes_filter_handler = 0;
+            }
+            episodes_filter = null;
         }
         base.dispose ();
     }
@@ -882,6 +901,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
         populate_episodes ();
     }
 
+    private static ulong connect_collection_moved (TagPopover popover, ReleaseView view) {
+        var weak_view = GLib.WeakRef (view);
+        return popover.collection_moved.connect ((from_tag, to_tag) => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null) {
+                target.on_collection_moved (from_tag, to_tag);
+            }
+        });
+    }
+
     private void on_collection_moved (string from_tag, string to_tag) {
         var toast = new Adw.Toast (
             "Moved to \"%s\" (removed from \"%s\")".printf (
@@ -934,10 +963,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
         episodes_filter.add (new Adw.Toggle () { name = "watched", label = "Watched" });
         episodes_filter.add (new Adw.Toggle () { name = "unwatched", label = "Unwatched" });
         episodes_filter.active_name = "all";
-        episodes_filter.notify["active-name"].connect (() => {
-            watch_filter = episodes_filter.active_name ?? "all";
-            populate_episodes ();
-        });
+        episodes_filter_handler = connect_episodes_filter (episodes_filter, this);
         episodes_controls.append (episodes_filter);
 
         var mark_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { css_classes = { "linked" } };
@@ -954,11 +980,24 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
         episodes_controls.append (mark_box);
     }
 
+    private static ulong connect_episodes_filter (Adw.ToggleGroup filter, ReleaseView view) {
+        var weak_view = GLib.WeakRef (view);
+        return filter.notify["active-name"].connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null) {
+                target.watch_filter = filter.active_name ?? "all";
+                target.populate_episodes ();
+            }
+        });
+    }
+
     private void on_mark_all_watched () {
         if (library == null) {
             return;
         }
-        library.mark_all_watched (release);
+        if (!library.mark_all_watched (release)) {
+            return;
+        }
     }
 
     private void on_unmark_all () {
@@ -977,8 +1016,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
         dialog.set_close_response ("cancel");
         dialog.response.connect ((response) => {
             if (response == "clear") {
-                library.unmark_all (release);
-                maybe_suggest_remove_from_watched ();
+                if (library.unmark_all (release)) {
+                    maybe_suggest_remove_from_watched ();
+                }
             }
         });
         dialog.present (get_root () as Gtk.Window);

@@ -555,6 +555,21 @@ private Kitsune.Library make_library (string directory) {
     }
 }
 
+private Gtk.Button? find_tag_pill (Gtk.Widget root, string name) {
+    var button = root as Gtk.Button;
+    if (button != null && (button.has_css_class ("release-chip")
+        || button.has_css_class ("release-chip-compact")) && has_label (button, name)) {
+        return button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_tag_pill (child, name);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private Gtk.Button? find_button_by_tooltip (Gtk.Widget root, string tooltip) {
     var button = root as Gtk.Button;
     if (button != null && button.tooltip_text == tooltip) {
@@ -649,7 +664,12 @@ private void test_favorite_toggle_and_pills () {
     assert (spin_until (() => library.is_favorited (42)));
     assert (split.has_css_class ("favorite-active"));
     assert (split.icon_name == "net.armatik.Kitsune.starred-symbolic");
-    assert (has_label (view, "Favorites"));
+    var pill = find_tag_pill (view, "Favorites");
+    assert (pill != null);
+    Kitsune.Tag? activated_tag = null;
+    view.tag_pill_clicked.connect ((tag) => { activated_tag = tag; });
+    pill.clicked ();
+    assert (activated_tag != null && activated_tag.id == "favorites");
     GLib.Signal.emit_by_name (split, "clicked");
     assert (spin_until (() => !library.is_favorited (42)));
     assert (!split.has_css_class ("favorite-active"));
@@ -730,6 +750,88 @@ private void test_mark_all_auto_moves_and_unmark_all () {
     assert (spin_until (() => library.tags_snapshot ().release_ids_for_tag ("watched").length == 0));
     dialog.close ();
     window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_failed_unmark_all_keeps_watched_without_suggestion () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    assert (library.set_membership ("watched", 42, true));
+    seed_position (library, 1.0, -1.0, "episode-1");
+    seed_position (library, 2.0, -1.0, "episode-2");
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader (), library);
+    var window = show_view (view);
+    Adw.Toast? offered = null;
+    string? warning = null;
+    view.toast_requested.connect ((toast) => { offered = toast; });
+    library.storage_warning.connect ((message) => { warning = message; });
+    assert (GLib.FileUtils.chmod (library.paths.data_dir.get_path (), 0555) == 0);
+
+    var unmark = find_button_by_tooltip (view, "Unmark all");
+    unmark.clicked ();
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    GLib.Signal.emit_by_name (dialog, "response", "clear");
+    spin_for (50);
+
+    assert (warning != null);
+    assert (offered == null);
+    assert (library.positions.get_position (42, 1.0) == -1.0);
+    assert (library.positions.get_position (42, 2.0) == -1.0);
+    assert (library.tags_snapshot ().release_ids_for_tag ("watched").length == 1);
+    assert (GLib.FileUtils.chmod (library.paths.data_dir.get_path (), 0755) == 0);
+    dialog.close ();
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_failed_mark_all_keeps_watch_state () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    assert (library.set_membership ("watching", 42, true));
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader (), library);
+    var window = show_view (view);
+    string? warning = null;
+    library.storage_warning.connect ((message) => { warning = message; });
+    assert (GLib.FileUtils.chmod (library.paths.data_dir.get_path (), 0555) == 0);
+
+    var mark = find_button_by_tooltip (view, "Mark all as watched");
+    mark.clicked ();
+    spin_for (50);
+
+    assert (warning != null);
+    assert (library.positions.get_position (42, 1.0) == 0.0);
+    assert (library.positions.get_position (42, 2.0) == 0.0);
+    assert (library.tags_snapshot ().release_ids_for_tag ("watching").length == 1);
+    assert (library.tags_snapshot ().release_ids_for_tag ("watched").length == 0);
+    assert (GLib.FileUtils.chmod (library.paths.data_dir.get_path (), 0755) == 0);
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_window_destroy_releases_view () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    Kitsune.ReleaseView? view = new Kitsune.ReleaseView (
+        release_from_json (FULL_RELEASE_JSON), client, test_image_loader (), library);
+    var window = show_view (view);
+    assert (spin_until (() => endpoints.release_requests == 1 && endpoints.related_requests == 1));
+    spin_for (50);
+    var weak_ref = GLib.WeakRef (view);
+    view = null;
+    window.destroy ();
+    window = null;
+    spin_for (50);
+    assert (weak_ref.get () == null);
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
@@ -817,6 +919,9 @@ public int main (string[] args) {
     Test.add_func ("/release-view/favorite-pills", test_favorite_toggle_and_pills);
     Test.add_func ("/release-view/episode-watch-state", test_episode_watch_state_and_filter);
     Test.add_func ("/release-view/mark-unmark-all", test_mark_all_auto_moves_and_unmark_all);
+    Test.add_func ("/release-view/failed-unmark-all", test_failed_unmark_all_keeps_watched_without_suggestion);
+    Test.add_func ("/release-view/failed-mark-all", test_failed_mark_all_keeps_watch_state);
+    Test.add_func ("/release-view/window-destroy-lifecycle", test_window_destroy_releases_view);
     Test.add_func ("/release-view/cache", test_cache_read_on_construct_and_save_on_refresh);
     Test.add_func ("/release-view/collection-move-toast", test_collection_move_toast);
     return Test.run ();
