@@ -312,6 +312,38 @@ namespace Kitsune {
             } catch (TokenStoreError error) {
                 warning ("Could not clear token after failed login: %s", error.message);
             }
+            // A real async backend can suspend the clear across a newer login
+            // or a logout. Reconcile the store with the live session state so
+            // the late rollback neither wipes a newer token nor leaves a
+            // stale one behind. After close the state is frozen, so the loop
+            // always terminates.
+            var last_write = "";
+            while (true) {
+                var target = _token;
+                if (target == null) {
+                    if (last_write == "" || _logging_out) {
+                        return;
+                    }
+                    try {
+                        yield tokens.clear ();
+                        last_write = "";
+                    } catch (TokenStoreError error) {
+                        warning ("Could not clear stale token after failed login: %s", error.message);
+                        return;
+                    }
+                    continue;
+                }
+                if (target == last_write) {
+                    return;
+                }
+                try {
+                    yield tokens.save (target);
+                    last_write = target;
+                } catch (TokenStoreError error) {
+                    warning ("Could not restore token after failed login: %s", error.message);
+                    return;
+                }
+            }
         }
 
         private void on_token_rejected (string rejected_token, uint64 rejected_generation) {

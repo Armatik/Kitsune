@@ -73,6 +73,38 @@ private class GatedTokenStore : Object, Kitsune.TokenStore {
     }
 }
 
+// A store whose clear suspends like a real async backend (libsecret), so a
+// second login can complete while a failed login's rollback clear is held.
+private class GatedClearTokenStore : Object, Kitsune.TokenStore {
+    public string? value = null;
+    public int save_count = 0;
+    public int clear_count = 0;
+    public bool clear_started = false;
+    public bool release_clear = false;
+
+    public async string? load () throws Kitsune.TokenStoreError {
+        return value;
+    }
+
+    public async void save (string token) throws Kitsune.TokenStoreError {
+        save_count++;
+        value = token;
+    }
+
+    public async void clear () throws Kitsune.TokenStoreError {
+        clear_started = true;
+        while (!release_clear) {
+            GLib.Timeout.add (2, () => {
+                clear.callback ();
+                return GLib.Source.REMOVE;
+            });
+            yield;
+        }
+        clear_count++;
+        value = null;
+    }
+}
+
 private class SessionJournal : Object {
     public string[] entries = {};
 
@@ -1044,6 +1076,57 @@ private class NewLoginSupersedesCase : SessionCase {
     }
 }
 
+private class RollbackClearSupersededCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var gated = new GatedClearTokenStore ();
+        var f = new SessionFixture (gated);
+        yield f.session.initialize ();
+        // Login A saves its token, then fails at the profile fetch, entering
+        // rollback whose async clear suspends in the store.
+        f.server.profile_status = 500;
+        bool first_done = false;
+        GLib.Error? first_error = null;
+        f.session.login_with_credentials.begin ("first", "pw", null, (source, result) => {
+            try {
+                f.session.login_with_credentials.end (result);
+            } catch (GLib.Error error) {
+                first_error = error;
+            }
+            first_done = true;
+        });
+        yield wait_until (() => gated.clear_started);
+        assert (!f.session.is_logged_in);
+        assert (f.transport.token == null);
+        // Login B completes fully while A's rollback clear is suspended.
+        f.server.profile_status = 200;
+        f.server.token_response = "{\"token\":\"second-token\"}";
+        var user = yield f.login ("second", "pw2");
+        assert (user.id == 7);
+        assert (f.session.is_logged_in);
+        assert (f.transport.token == "second-token");
+        assert (gated.value == "second-token");
+        // Release the late clear: it must not wipe B's stored token.
+        gated.release_clear = true;
+        yield wait_until (() => first_done);
+        assert (first_error != null);
+        assert (f.session.is_logged_in);
+        assert (f.session.user != null && f.session.user.id == 7);
+        assert (f.transport.token == "second-token");
+        assert (gated.value == "second-token");
+        assert (f.logged_in_count == 1);
+        assert (f.restored_count == 0);
+        assert (f.settings.get_int ("last-user-id") == 7);
+        assert (f.wiper.uid == 7);
+        // A fresh manager over the same store must still find B's token.
+        var restarted = new Kitsune.SessionManager (f.client, gated, f.device_path,
+            f.settings, f.wiper);
+        yield restarted.initialize ();
+        assert (restarted.is_logged_in);
+        assert (f.transport.token == "second-token");
+        restarted.close ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     // Injected backend/cleanup failures are logged as warnings by design.
@@ -1068,5 +1151,6 @@ public int main (string[] args) {
     Test.add_func ("/session/close-pending", () => { new ClosePendingCase ().execute (); });
     Test.add_func ("/session/otp-flow", () => { new OtpFlowCase ().execute (); });
     Test.add_func ("/session/new-login-supersedes", () => { new NewLoginSupersedesCase ().execute (); });
+    Test.add_func ("/session/rollback-clear-superseded", () => { new RollbackClearSupersededCase ().execute (); });
     return Test.run ();
 }
