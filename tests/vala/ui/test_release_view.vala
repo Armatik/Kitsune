@@ -541,6 +541,263 @@ private void test_narrow_breakpoint () {
     window.destroy ();
 }
 
+private Kitsune.Library make_library (string directory) {
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-test");
+        paths.data_dir.make_directory_with_parents ();
+        if (!paths.cache_dir.query_exists ()) {
+            paths.cache_dir.make_directory_with_parents ();
+        }
+        return new Kitsune.Library (paths);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+        assert_not_reached ();
+    }
+}
+
+private Gtk.Button? find_button_by_tooltip (Gtk.Widget root, string tooltip) {
+    var button = root as Gtk.Button;
+    if (button != null && button.tooltip_text == tooltip) {
+        return button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_button_by_tooltip (child, tooltip);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Adw.ActionRow? episode_row (Kitsune.ReleaseView view, string title) {
+    return find_action_row (view, title);
+}
+
+private Adw.ToggleGroup? find_filter_toggle (Gtk.Widget root) {
+    var group = root as Adw.ToggleGroup;
+    if (group != null) {
+        var toggles = group.get_toggles ();
+        for (uint index = 0; index < toggles.get_n_items (); index++) {
+            var toggle = toggles.get_item (index) as Adw.Toggle;
+            if (toggle != null && toggle.name == "unwatched") {
+                return group;
+            }
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_filter_toggle (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Adw.AlertDialog? find_alert_dialog_in (Gtk.Widget root) {
+    var dialog = root as Adw.AlertDialog;
+    if (dialog != null) {
+        return dialog;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_alert_dialog_in (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Adw.AlertDialog? find_alert_dialog (Gtk.Widget host) {
+    var found = find_alert_dialog_in (host);
+    if (found != null) {
+        return found;
+    }
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        found = find_alert_dialog_in (toplevel);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void seed_position (Kitsune.Library library, double ordinal, double pos, string episode_id) {
+    try {
+        if (pos == -1.0) {
+            library.positions.mark_completed (42, ordinal, episode_id);
+        } else {
+            library.positions.save_position (42, ordinal, pos, episode_id);
+        }
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_favorite_toggle_and_pills () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader (), library);
+    var window = show_view (view);
+    var split = find_descendant (view, typeof (Adw.SplitButton)) as Adw.SplitButton;
+    assert (split != null && split.visible);
+    assert (!split.has_css_class ("favorite-active"));
+    assert (!library.is_favorited (42));
+    GLib.Signal.emit_by_name (split, "clicked");
+    assert (spin_until (() => library.is_favorited (42)));
+    assert (split.has_css_class ("favorite-active"));
+    assert (split.icon_name == "net.armatik.Kitsune.starred-symbolic");
+    assert (has_label (view, "Favorites"));
+    GLib.Signal.emit_by_name (split, "clicked");
+    assert (spin_until (() => !library.is_favorited (42)));
+    assert (!split.has_css_class ("favorite-active"));
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_episode_watch_state_and_filter () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    seed_position (library, 1.0, -1.0, "episode-1");
+    seed_position (library, 2.0, 600.0, "episode-2");
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader (), library);
+    var window = show_view (view);
+    assert (spin_until (() => episode_row (view, "1. Beginning") != null));
+    var watched_row = episode_row (view, "1. Beginning");
+    assert (watched_row.subtitle == "Watched (24 min)");
+    assert (find_descendant (watched_row, typeof (Gtk.Image)) != null);
+    var partial_row = episode_row (view, "2. Episode 2");
+    assert (partial_row.subtitle == "Remaining: 15 min of 25 min");
+    var progress = find_descendant (partial_row, typeof (Gtk.ProgressBar)) as Gtk.ProgressBar;
+    assert (progress != null);
+    assert (GLib.Math.fabs (progress.fraction - 0.4) < 0.001);
+
+    var filter = find_filter_toggle (view);
+    assert (filter != null);
+    assert (library.save_position (42, 2.0, 0.0, "episode-2"));
+    assert (spin_until (() => {
+        var row = episode_row (view, "2. Episode 2");
+        return row != null && find_descendant (row, typeof (Gtk.ProgressBar)) == null;
+    }));
+    filter.active_name = "watched";
+    assert (spin_until (() => episode_row (view, "2. Episode 2") == null));
+    assert (episode_row (view, "1. Beginning") != null);
+    filter.active_name = "unwatched";
+    assert (spin_until (() => episode_row (view, "1. Beginning") == null));
+    assert (episode_row (view, "2. Episode 2") != null);
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_mark_all_auto_moves_and_unmark_all () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    assert (library.set_membership ("watching", 42, true));
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader (), library);
+    var window = show_view (view);
+    assert (spin_until (() => episode_row (view, "1. Beginning") != null));
+
+    var mark = find_button_by_tooltip (view, "Mark all as watched");
+    assert (mark != null);
+    mark.clicked ();
+    assert (spin_until (() => library.positions.get_position (42, 1.0) == -1.0
+        && library.positions.get_position (42, 2.0) == -1.0));
+    assert (spin_until (() => library.tags_snapshot ().release_ids_for_tag ("watched").length == 1));
+    assert (library.tags_snapshot ().release_ids_for_tag ("watching").length == 0);
+    assert (episode_row (view, "1. Beginning").subtitle == "Watched (24 min)");
+
+    Adw.Toast? offered = null;
+    view.toast_requested.connect ((toast) => { offered = toast; });
+    var unmark = find_button_by_tooltip (view, "Unmark all");
+    assert (unmark != null);
+    unmark.clicked ();
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    GLib.Signal.emit_by_name (dialog, "response", "clear");
+    assert (spin_until (() => library.positions.get_position (42, 1.0) == 0.0
+        && library.positions.get_position (42, 2.0) == 0.0));
+    assert (spin_until (() => offered != null));
+    assert (offered.button_label == "Remove");
+    GLib.Signal.emit_by_name (offered, "button-clicked");
+    assert (spin_until (() => library.tags_snapshot ().release_ids_for_tag ("watched").length == 0));
+    dialog.close ();
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_cache_read_on_construct_and_save_on_refresh () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data (
+            "{\"id\":42,\"name\":{\"main\":\"Stale cached title\"},\"episodes\":[],\"members\":[],\"torrents\":[]}", -1);
+        library.release_cache.save (42, parser.get_root ());
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    var endpoints = new ReleaseEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var bare = release_from_json ("{\"id\":42,\"name\":{\"main\":\"Bare\"},\"episodes\":[],\"members\":[],\"torrents\":[]}");
+    var view = new Kitsune.ReleaseView (bare, client, test_image_loader (), library);
+    assert (view.release.episodes.length == 0);
+    assert (view.title == "Stale cached title");
+    var window = show_view (view);
+    assert (spin_until (() => view.release.episodes.length == 2 && view.title == "Fixture title"));
+    assert (spin_until (() => {
+        var cached = library.release_cache.get (42);
+        if (cached == null) {
+            return false;
+        }
+        try {
+            return new Kitsune.Release.from_json (cached).name.main == "Fixture title";
+        } catch (Kitsune.CoreError error) {
+            return false;
+        }
+    }));
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_collection_move_toast () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    assert (library.set_membership ("watching", 42, true));
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader (), library);
+    var window = show_view (view);
+    Adw.Toast? toast = null;
+    view.toast_requested.connect ((t) => { toast = t; });
+    var split = find_descendant (view, typeof (Adw.SplitButton)) as Adw.SplitButton;
+    var popover = split.popover as Kitsune.TagPopover;
+    assert (popover != null);
+    var list = find_descendant (popover, typeof (Gtk.ListBox)) as Gtk.ListBox;
+    Gtk.CheckButton? watched_check = null;
+    for (var row = list.get_first_child (); row != null; row = row.get_next_sibling ()) {
+        var action_row = row as Adw.ActionRow;
+        if (action_row != null && action_row.title == "Watched") {
+            watched_check = find_descendant (action_row, typeof (Gtk.CheckButton)) as Gtk.CheckButton;
+        }
+    }
+    assert (watched_check != null);
+    watched_check.active = true;
+    assert (spin_until (() => toast != null));
+    assert (toast.title == "Moved to \"Watched\" (removed from \"Watching\")");
+    assert (library.tags_snapshot ().release_ids_for_tag ("watching").length == 0);
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -557,5 +814,10 @@ public int main (string[] args) {
     Test.add_func ("/release-view/background-poster", test_background_poster_becomes_visible);
     Test.add_func ("/release-view/stale-poster", test_stale_poster_result_is_ignored);
     Test.add_func ("/release-view/narrow-breakpoint", test_narrow_breakpoint);
+    Test.add_func ("/release-view/favorite-pills", test_favorite_toggle_and_pills);
+    Test.add_func ("/release-view/episode-watch-state", test_episode_watch_state_and_filter);
+    Test.add_func ("/release-view/mark-unmark-all", test_mark_all_auto_moves_and_unmark_all);
+    Test.add_func ("/release-view/cache", test_cache_read_on_construct_and_save_on_refresh);
+    Test.add_func ("/release-view/collection-move-toast", test_collection_move_toast);
     return Test.run ();
 }

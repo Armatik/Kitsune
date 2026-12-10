@@ -3,6 +3,12 @@
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
 public class Kitsune.ReleaseView : Adw.NavigationPage {
     private const string[] TAB_NAMES = { "episodes", "related", "team", "torrents" };
+    private const string LIST_PROGRESS_CSS = """
+        .list-progress { margin-top: 4px; }
+        .list-progress trough { min-height: 4px; }
+        .list-progress progress { min-height: 4px; background: @accent_bg_color; }
+    """;
+    private static bool list_progress_css_registered = false;
 
     [GtkChild] private unowned Adw.ToolbarView toolbar;
     [GtkChild] private unowned Adw.HeaderBar header_bar;
@@ -34,13 +40,24 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     [GtkChild] private unowned Gtk.Label torrents_empty;
     [GtkChild] private unowned Gtk.ListBox torrents_list;
     [GtkChild] private unowned Adw.SplitButton tag_split_btn;
+    [GtkChild] private unowned Gtk.Box episodes_controls;
+    [GtkChild] private unowned Gtk.SearchEntry episodes_search;
 
     public signal void related_activated (Release release);
     public signal void home_requested ();
+    public signal void tag_pill_clicked (Tag tag);
+    public signal void toast_requested (Adw.Toast toast);
 
     public Release release { get; construct set; }
     public ApiClient client { get; construct; }
     public ImageLoader image_loader { get; construct; }
+    public Library? library { get; construct; }
+    private TagPopover? tag_popover = null;
+    private Adw.WrapBox? tag_pills_wrap = null;
+    private Adw.ToggleGroup? episodes_filter = null;
+    private string watch_filter = "all";
+    private ulong tags_handler = 0;
+    private ulong positions_handler = 0;
     private Adw.ToggleGroup tabs_toggle;
     private string[] visible_tabs = {};
     private Adw.Spinner header_spinner;
@@ -57,13 +74,44 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     private uint refresh_timer = 0;
     private bool disposed = false;
 
-    public ReleaseView (Release release, ApiClient client, ImageLoader image_loader) {
-        Object (title: release.name.main, release: release, client: client, image_loader: image_loader);
+    public ReleaseView (Release release, ApiClient client, ImageLoader image_loader,
+                        Library? library = null) {
+        Release resolved = release;
+        if (library != null) {
+            var cached = library.release_cache.get (resolved.id);
+            if (cached != null) {
+                try {
+                    resolved = new Release.from_json (cached);
+                } catch (CoreError error) {
+                }
+            }
+        }
+        Object (title: resolved.name.main, release: resolved, client: client,
+                image_loader: image_loader, library: library);
     }
 
     construct {
-        tag_split_btn.visible = false;
-        episodes_toolbar.visible = false;
+        if (library != null) {
+            tag_popover = new TagPopover (release.id, library);
+            tag_popover.collection_moved.connect (on_collection_moved);
+            tag_split_btn.popover = tag_popover;
+            tag_split_btn.visible = true;
+            setup_episodes_controls ();
+            episodes_toolbar.visible = true;
+            update_favorite_icon ();
+            tags_handler = library.tags_changed.connect (on_library_tags_changed);
+            positions_handler = library.positions_changed.connect (on_library_positions_changed);
+            if (!list_progress_css_registered) {
+                var provider = new Gtk.CssProvider ();
+                provider.load_from_string (LIST_PROGRESS_CSS);
+                Gtk.StyleContext.add_provider_for_display (
+                    Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+                list_progress_css_registered = true;
+            }
+        } else {
+            tag_split_btn.visible = false;
+            episodes_toolbar.visible = false;
+        }
         setup_tabs ();
         populate_release ();
         setup_header_status ();
@@ -83,6 +131,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
         if (refresh_timer != 0) {
             GLib.Source.remove (refresh_timer);
             refresh_timer = 0;
+        }
+        if (library != null) {
+            if (tags_handler != 0) {
+                GLib.SignalHandler.disconnect (library, tags_handler);
+                tags_handler = 0;
+            }
+            if (positions_handler != 0) {
+                GLib.SignalHandler.disconnect (library, positions_handler);
+                positions_handler = 0;
+            }
         }
         base.dispose ();
     }
@@ -137,19 +195,27 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
         } else {
             header_spinner.visible = true;
         }
-        client.get_release.begin (release.alias.length > 0 ? release.alias : release.id.to_string (), cancellable,
+        client.get_release_raw.begin (release.alias.length > 0 ? release.alias : release.id.to_string (), cancellable,
             (source, result) => {
                 if (generation != refresh_generation) {
                     return;
                 }
                 try {
-                    release = client.get_release.end (result);
+                    var raw = client.get_release_raw.end (result);
+                    var updated = new Release.from_json (raw);
+                    if (library != null) {
+                        try {
+                            library.release_cache.save (updated.id, raw);
+                        } catch (GLib.Error error) {
+                        }
+                    }
+                    release = updated;
                     title = release.name.main;
                     populate_release ();
                     load_poster_if_needed ();
                     show_refresh_done ();
-                } catch (ApiError error) {
-                    if (error.code != ApiError.CANCELLED) {
+                } catch (GLib.Error error) {
+                    if (!(error is ApiError) || ((ApiError) error).code != ApiError.CANCELLED) {
                         show_refresh_error ();
                     }
                 }
@@ -218,6 +284,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
             }
             info_box.append (genres);
         }
+        if (library != null) {
+            tag_pills_wrap = new Adw.WrapBox () { line_spacing = 6, child_spacing = 6, margin_top = 4 };
+            update_tag_pills ();
+            info_box.append (tag_pills_wrap);
+        }
         var meta_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
             margin_top = 12
         };
@@ -270,26 +341,88 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
 
     private void populate_episodes () {
         clear_list (episodes_list);
+        var data = watch_data ();
         bool empty = release.episodes.length == 0;
         episodes_empty.visible = empty;
         episodes_list.visible = !empty;
         foreach (var episode in release.episodes) {
+            double pos = data.contains (episode.ordinal) ? data.lookup (episode.ordinal) : 0.0;
+            if (watch_filter == "watched" && pos == 0.0) {
+                continue;
+            }
+            if (watch_filter == "unwatched" && pos != 0.0) {
+                continue;
+            }
             string ordinal = episode.ordinal == (int) episode.ordinal
                 ? ((int) episode.ordinal).to_string ()
                 : episode.ordinal.to_string ();
             string title = episode.name != null && episode.name.length > 0
                 ? "%s. %s".printf (ordinal, episode.name)
-                : "Episode %s".printf (ordinal);
-            string subtitle = "";
-            if (episode.duration != null) {
-                subtitle = "%d min".printf (episode.duration / 60);
-            }
-            episodes_list.append (new Adw.ActionRow () {
+                : library != null ? "%s. Episode %s".printf (ordinal, ordinal) : "Episode %s".printf (ordinal);
+            var row = new Adw.ActionRow () {
                 title = title,
-                subtitle = subtitle,
+                subtitle = episode_subtitle (episode, pos),
                 use_markup = false
-            });
+            };
+            if (WatchPositions.is_completed (pos, episode.duration ?? 0)) {
+                row.add_suffix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
+                    css_classes = { "accent" },
+                    valign = Gtk.Align.CENTER
+                });
+            } else if (pos > 0.0 && episode.duration != null && episode.duration > 0) {
+                double fraction = pos / episode.duration;
+                if (fraction < 0.0) {
+                    fraction = 0.0;
+                } else if (fraction > 1.0) {
+                    fraction = 1.0;
+                }
+                var progress = new Gtk.ProgressBar () {
+                    fraction = fraction,
+                    valign = Gtk.Align.CENTER,
+                    css_classes = { "list-progress" }
+                };
+                progress.set_size_request (60, -1);
+                row.add_suffix (progress);
+            }
+            episodes_list.append (row);
         }
+    }
+
+    private GLib.HashTable<double?, double?> watch_data () {
+        var table = new GLib.HashTable<double?, double?> (GLib.double_hash, GLib.double_equal);
+        if (library != null) {
+            foreach (var entry in library.positions.get_all_for_release (release.id)) {
+                table.insert (entry.ordinal, entry.position);
+            }
+        }
+        return table;
+    }
+
+    private static string episode_subtitle (Episode episode, double pos) {
+        string[] parts = {};
+        int duration = episode.duration ?? 0;
+        if (WatchPositions.is_completed (pos, duration)) {
+            parts += duration > 0 ? "Watched (%d min)".printf (duration / 60) : "Watched";
+        } else if (pos > 0.0 && duration > 0) {
+            int remaining_min = (int) (duration > pos ? duration - pos : 0.0) / 60;
+            parts += "Remaining: %d min of %d min".printf (remaining_min, duration / 60);
+        } else if (duration > 0) {
+            parts += "%d min".printf (duration / 60);
+        }
+        string[] qualities = {};
+        if (episode.hls_1080 != null) {
+            qualities += "1080p";
+        }
+        if (episode.hls_720 != null) {
+            qualities += "720p";
+        }
+        if (episode.hls_480 != null) {
+            qualities += "480p";
+        }
+        if (qualities.length > 0) {
+            parts += string.joinv (" / ", qualities);
+        }
+        return parts.length > 0 ? string.joinv (" — ", parts) : "";
     }
 
     private void populate_team () {
@@ -693,12 +826,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     [GtkCallback]
     private void on_bp_apply () {
         narrow_mode = true;
+        update_tag_pills ();
         update_toolbar ();
     }
 
     [GtkCallback]
     private void on_bp_unapply () {
         narrow_mode = false;
+        update_tag_pills ();
         update_toolbar ();
     }
 
@@ -716,6 +851,163 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
         }
     }
 
+    private void update_favorite_icon () {
+        if (library == null) {
+            return;
+        }
+        bool is_fav = library.is_favorited (release.id);
+        tag_split_btn.icon_name = is_fav
+            ? "net.armatik.Kitsune.starred-symbolic"
+            : "net.armatik.Kitsune.non-starred-symbolic";
+        tag_split_btn.tooltip_text = is_fav ? "Remove from favorites" : "Add to favorites";
+        if (is_fav) {
+            tag_split_btn.add_css_class ("favorite-active");
+        } else {
+            tag_split_btn.remove_css_class ("favorite-active");
+        }
+    }
+
+    private void on_library_tags_changed (int release_id) {
+        if (release_id != release.id) {
+            return;
+        }
+        update_favorite_icon ();
+        update_tag_pills ();
+    }
+
+    private void on_library_positions_changed (int release_id) {
+        if (release_id != release.id) {
+            return;
+        }
+        populate_episodes ();
+    }
+
+    private void on_collection_moved (string from_tag, string to_tag) {
+        var toast = new Adw.Toast (
+            "Moved to \"%s\" (removed from \"%s\")".printf (
+                TagStyle.collection_name (to_tag), TagStyle.collection_name (from_tag))) {
+            timeout = 4
+        };
+        toast_requested (toast);
+    }
+
+    private void update_tag_pills () {
+        if (tag_pills_wrap == null || library == null) {
+            return;
+        }
+        Gtk.Widget? pill;
+        while ((pill = tag_pills_wrap.get_first_child ()) != null) {
+            tag_pills_wrap.remove (pill);
+        }
+        var snapshot = library.tags_snapshot ();
+        Tag[] tags = snapshot == null ? new Tag[0] : snapshot.tags_for_release (release.id);
+        if (tags.length == 0) {
+            tag_pills_wrap.visible = false;
+            return;
+        }
+        tag_pills_wrap.visible = true;
+        bool compact = tags.length > (narrow_mode ? 3 : 5);
+        foreach (var tag in tags) {
+            Gtk.Button tag_pill;
+            if (compact) {
+                tag_pill = new Gtk.Button () {
+                    child = TagStyle.create_icon (tag, 16),
+                    css_classes = { "release-chip-compact" },
+                    tooltip_text = TagStyle.display_name (tag)
+                };
+            } else {
+                var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5) { halign = Gtk.Align.CENTER };
+                box.append (TagStyle.create_icon (tag, 16));
+                box.append (new Gtk.Label (TagStyle.display_name (tag)));
+                tag_pill = new Gtk.Button () { child = box, css_classes = { "pill", "release-chip" } };
+            }
+            tag_pill.clicked.connect (() => { tag_pill_clicked (tag); });
+            tag_pills_wrap.append (tag_pill);
+        }
+    }
+
+    private void setup_episodes_controls () {
+        episodes_search.visible = false;
+        episodes_controls.spacing = 6;
+        episodes_filter = new Adw.ToggleGroup ();
+        episodes_filter.add (new Adw.Toggle () { name = "all", label = "All" });
+        episodes_filter.add (new Adw.Toggle () { name = "watched", label = "Watched" });
+        episodes_filter.add (new Adw.Toggle () { name = "unwatched", label = "Unwatched" });
+        episodes_filter.active_name = "all";
+        episodes_filter.notify["active-name"].connect (() => {
+            watch_filter = episodes_filter.active_name ?? "all";
+            populate_episodes ();
+        });
+        episodes_controls.append (episodes_filter);
+
+        var mark_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { css_classes = { "linked" } };
+        var mark_all = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
+            tooltip_text = "Mark all as watched"
+        };
+        mark_all.clicked.connect (on_mark_all_watched);
+        var unmark_all = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.cross-large-symbolic") {
+            tooltip_text = "Unmark all"
+        };
+        unmark_all.clicked.connect (on_unmark_all);
+        mark_box.append (mark_all);
+        mark_box.append (unmark_all);
+        episodes_controls.append (mark_box);
+    }
+
+    private void on_mark_all_watched () {
+        if (library == null) {
+            return;
+        }
+        library.mark_all_watched (release);
+    }
+
+    private void on_unmark_all () {
+        if (library == null) {
+            return;
+        }
+        var dialog = new Adw.AlertDialog (null, null) {
+            heading = "Clear Watch Progress?",
+            body = "Progress for all %d episodes will be removed, including partially watched positions. This cannot be undone."
+                .printf (release.episodes.length)
+        };
+        dialog.add_response ("cancel", "Cancel");
+        dialog.add_response ("clear", "Clear Progress");
+        dialog.set_response_appearance ("clear", Adw.ResponseAppearance.DESTRUCTIVE);
+        dialog.set_default_response ("cancel");
+        dialog.set_close_response ("cancel");
+        dialog.response.connect ((response) => {
+            if (response == "clear") {
+                library.unmark_all (release);
+                maybe_suggest_remove_from_watched ();
+            }
+        });
+        dialog.present (get_root () as Gtk.Window);
+    }
+
+    private void maybe_suggest_remove_from_watched () {
+        var snapshot = library.tags_snapshot ();
+        if (snapshot == null) {
+            return;
+        }
+        bool in_watched = false;
+        foreach (var release_id in snapshot.release_ids_for_tag ("watched")) {
+            if (release_id == release.id) {
+                in_watched = true;
+            }
+        }
+        if (!in_watched) {
+            return;
+        }
+        var toast = new Adw.Toast ("Remove this title from “Watched”?") {
+            button_label = "Remove",
+            timeout = 15
+        };
+        toast.button_clicked.connect (() => {
+            library.set_membership ("watched", release.id, false);
+        });
+        toast_requested (toast);
+    }
+
     [GtkCallback]
     private void on_home_clicked () {
         home_requested ();
@@ -723,6 +1015,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
 
     [GtkCallback]
     private void on_favorite_clicked () {
+        if (library == null) {
+            return;
+        }
+        library.toggle_favorite (release.id);
+        update_favorite_icon ();
     }
 
     private static void clear_box (Gtk.Box box) {
