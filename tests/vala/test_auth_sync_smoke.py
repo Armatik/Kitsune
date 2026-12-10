@@ -22,11 +22,12 @@ traffic, no CRITICAL output, and Devel-only Secret Service audit entries.
 Screenshots are captured only on failure, under the test temporary directory,
 which is retained on failure so the PNGs survive for inspection.
 
-Narrow sheet-row quirk (T8 336cf34 made the row click-activatable): a real
-pointer click fires both the row-level GestureClick and ListBox row-activated,
-opening two stacked AuthDialogs. The narrow login closes the duplicate via its
-close button before entering credentials on the remaining dialog. This is a
-production side-effect reported in task-10-report.md, not a test seam.
+Narrow sheet-row dialog count: T8 336cf34 made the row click-activatable and
+1694ee8 guards against stacked AuthDialogs (active_auth_dialog, cleared on
+closed), so a real sheet-row click opens exactly one dialog. The narrow login
+asserts this with exactly one login POST plus the post-login catalog
+navigation: a stacked duplicate would leave a stray modal over the profile tab
+and block that navigation (the release GET would never arrive).
 """
 
 import ctypes
@@ -673,7 +674,6 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             time.sleep(1.0)
             sheet_open = (width // 2, 545)
             sheet_row = (width // 2, 563)
-            dialog_close = (421, 47)
             sheet_close = (width // 2, 200)
             banner = (width // 2, height - 35)
             catalog_tab = (int(width * 0.25), height - 35)
@@ -685,20 +685,22 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             logout_ok = (324, 358)
 
             # Initial login through the real narrow sheet auth row (T8 336cf34
-            # made it click-activatable). A real pointer click fires both the
-            # row gesture and row-activated, opening two stacked AuthDialogs;
-            # close the duplicate via its close button, then log in on the
-            # remaining one (see task-10-report.md fix round 1).
+            # made it click-activatable; 1694ee8 guards against stacked dialogs
+            # so a click opens exactly one AuthDialog). Single-dialog assertion:
+            # exactly one login POST, and the post-login catalog navigation
+            # below must succeed — a stacked duplicate would leave a stray
+            # modal over the profile tab and block that navigation (the release
+            # GET would never arrive, timing out drive_until).
             click(x11, *sheet_open)
             time.sleep(0.6)
             click(x11, *sheet_row)
             time.sleep(0.8)
-            click(x11, *dialog_close)
-            time.sleep(0.5)
             credentials_login(x11, geom, narrow=True)
             wait_for(proc, "narrow credentials login",
                      lambda: fixture.count("POST", "/accounts/users/auth/login") >= 1,
                      fixture.snapshot)
+            assert fixture.count("POST", "/accounts/users/auth/login") == 1, \
+                "expected exactly one login POST (single AuthDialog)"
             wait_for(proc, "narrow credentials token saved",
                      lambda: bus.helper("expect-value", DEVEL, TOKEN) == 0, fixture.snapshot)
             wait_for(proc, "narrow fresh merge pull",
