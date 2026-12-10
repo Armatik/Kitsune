@@ -15,6 +15,7 @@ vala_test_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path(
 vala_test_env.set('GSETTINGS_BACKEND', 'memory')
 
 subdir('storage')
+subdir('sync')
 subdir('platform')
 subdir('api')
 subdir('ui')

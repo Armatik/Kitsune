@@ -24,6 +24,8 @@ endif
 subdir('core')
 subdir('api')
 subdir('storage')
+subdir('auth')
+subdir('sync')
 subdir('platform')
 subdir('ui')
 
@@ -49,6 +51,8 @@ kitsune_vala_lib = static_library('kitsune-vala-lib',
   kitsune_core_sources,
   kitsune_api_sources,
   kitsune_storage_sources,
+  kitsune_auth_sources,
+  kitsune_sync_sources,
   kitsune_platform_sources,
   kitsune_ui_sources,
   kitsune_ui_widget_sources,
