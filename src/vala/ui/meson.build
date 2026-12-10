@@ -1,6 +1,7 @@
 subdir('widgets')
 
 kitsune_ui_sources = files(
+  'auth-dialog.vala',
   'catalog-view.vala',
   'create-tag-dialog.vala',
   'image-loader.vala',
