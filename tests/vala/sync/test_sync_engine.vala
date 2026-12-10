@@ -638,6 +638,10 @@ private class WatermarkCase : EngineCase {
         assert (array.get_object_element (0).get_double_member ("time") == 120.456);
 
         // The newer value is still queued; releasing it pushes 150 at ts 2000.
+        // queue.size drops to 1 before the second POST reaches the fixture
+        // handler; releasing earlier would no-op and the held POST would hit
+        // the transport's 10s timeout, failing the drain.
+        yield wait_until (() => f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 2);
         f.server.release_delayed ();
         yield wait_until (() => drain_done);
         assert (drain_result);
