@@ -1143,9 +1143,9 @@ private void test_tag_sync_badge_builtin_only_and_follows_session () {
     window.destroy ();
 }
 
-private Adw.ActionRow? narrow_login_row (Gtk.Widget root) {
+private Adw.ActionRow? narrow_sheet_row (Gtk.Widget root) {
     var row = root as Adw.ActionRow;
-    if (row != null && row.title == "Login") {
+    if (row != null) {
         for (Gtk.Widget? parent = row.get_parent (); parent != null; parent = parent.get_parent ()) {
             if (parent is Adw.BottomSheet) {
                 return row;
@@ -1153,7 +1153,7 @@ private Adw.ActionRow? narrow_login_row (Gtk.Widget root) {
         }
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
-        var found = narrow_login_row (child);
+        var found = narrow_sheet_row (child);
         if (found != null) {
             return found;
         }
@@ -1174,12 +1174,60 @@ private void test_narrow_sheet_auth_row_opens_dialog () {
     }
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
     assert (spin_until (() => multi.layout_name == "narrow"));
-    var row = narrow_login_row (window);
+    var row = narrow_sheet_row (window);
     assert (row != null);
-    row.activate ();
-    var dialog = find_auth_dialog ();
-    assert (dialog != null && !dialog.cancellable.is_cancelled ());
-    dialog.close ();
+    // A real pointer click only activates a ListBoxRow hosted in a
+    // Gtk.ListBox; a row parented into a plain Gtk.Box is click-dead.
+    var list = row.get_parent () as Gtk.ListBox;
+    assert (list != null);
+    assert (list.selection_mode == Gtk.SelectionMode.NONE);
+    assert (row.activatable);
+    // Pointer path: a row-level click gesture must exist (the sheet's
+    // gesture interplay otherwise swallows plain listbox activation).
+    bool has_click_gesture = false;
+    var controllers = row.observe_controllers ();
+    for (uint i = 0; i < controllers.get_n_items (); i++) {
+        if (controllers.get_item (i) is Gtk.GestureClick) {
+            has_click_gesture = true;
+        }
+    }
+    assert (has_click_gesture);
+    // row-activated is the keyboard/programmatic activation path.
+    GLib.Signal.emit_by_name (list, "row-activated", row);
+    var first = find_auth_dialog ();
+    assert (first != null && !first.cancellable.is_cancelled ());
+    first.close ();
+    assert (spin_until (() => find_auth_dialog () == null));
+    GLib.Signal.emit_by_name (list, "row-activated", row);
+    var second = find_auth_dialog ();
+    assert (second != null && second != first);
+    assert (!second.cancellable.is_cancelled ());
+    second.close ();
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_narrow_sheet_auth_row_navigates_to_profile () {
+    critical_count = 0;
+    string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
+    GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    var window = f.show_window ();
+    if (previous_width == null) {
+        GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
+    } else {
+        GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", previous_width, true);
+    }
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    var row = narrow_sheet_row (window);
+    assert (row != null && row.title == "Fox");
+    var list = row.get_parent () as Gtk.ListBox;
+    assert (list != null && list.selection_mode == Gtk.SelectionMode.NONE);
+    GLib.Signal.emit_by_name (list, "row-activated", row);
+    assert (spin_until (() => content_stack (window).visible_child_name == "profile"));
+    assert (find_descendant (window, typeof (Kitsune.ProfileView)) != null);
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -1242,6 +1290,7 @@ public int main (string[] args) {
     Test.add_func ("/window/logged-out-zero-non-get", test_logged_out_flows_issue_zero_non_get);
     Test.add_func ("/window/tag-sync-badge", test_tag_sync_badge_builtin_only_and_follows_session);
     Test.add_func ("/window/narrow-sheet-auth-row", test_narrow_sheet_auth_row_opens_dialog);
+    Test.add_func ("/window/narrow-sheet-profile-nav", test_narrow_sheet_auth_row_navigates_to_profile);
     Test.add_func ("/window/backoff-sync-no-drain-loop", test_backoff_sync_does_not_loop_drain);
     return Test.run ();
 }

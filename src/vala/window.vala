@@ -51,10 +51,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private Adw.ActionRow? auth_row = null;
     private Adw.Avatar? auth_avatar = null;
     private Adw.ActionRow? narrow_auth_row = null;
+    private Gtk.ListBox? narrow_auth_list = null;
     private Adw.Avatar? narrow_auth_avatar = null;
     private ulong[] session_handlers = {};
     private ulong[] sync_handlers = {};
     private ulong close_handler = 0;
+    private ulong narrow_auth_handler = 0;
     private bool restored_started = false;
     // One-shot guard for the post-MERGE drain kick (see on_logged_in).
     private bool merge_drain_pending = false;
@@ -194,20 +196,39 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         auth_sidebar_list.append (auth_row);
 
         // Narrow: the wide sidebar is hidden, so the sheet carries the same
-        // login/profile row.
+        // login/profile row. ActionRow only activates on real clicks inside a
+        // Gtk.ListBox, so host it in a selection-free list (a row parented
+        // into the plain sheet Gtk.Box is click-dead).
         narrow_auth_avatar = new Adw.Avatar (28, "", true);
         narrow_auth_row = new Adw.ActionRow () { activatable = true };
         narrow_auth_row.add_css_class ("auth-row-bold");
         narrow_auth_row.add_prefix (narrow_auth_avatar);
-        narrow_auth_row.activated.connect (() => {
-            if (session != null && session.is_logged_in) {
-                switch_tab ("profile");
-            } else {
-                show_auth_dialog ();
-            }
+        var sheet_list = new Gtk.ListBox () { selection_mode = Gtk.SelectionMode.NONE };
+        sheet_list.add_css_class ("navigation-sidebar");
+        sheet_list.append (narrow_auth_row);
+        narrow_auth_list = sheet_list;
+        narrow_auth_handler = sheet_list.row_activated.connect ((row) => {
+            on_narrow_auth_activated ();
         });
-        narrow_sheet_box.append (narrow_auth_row);
+        // Pointer path: a row-level click gesture claims the button sequence
+        // before the sheet/listbox gestures can swallow it (the BottomSheet
+        // drag/click-outside interplay otherwise leaves the row click-dead).
+        // Keyboard activation still arrives through row_activated.
+        var click = new Gtk.GestureClick ();
+        click.released.connect ((n_press, x, y) => {
+            on_narrow_auth_activated ();
+        });
+        narrow_auth_row.add_controller (click);
+        narrow_sheet_box.append (sheet_list);
         update_auth_sidebar ();
+    }
+
+    private void on_narrow_auth_activated () {
+        if (session != null && session.is_logged_in) {
+            switch_tab ("profile");
+        } else {
+            show_auth_dialog ();
+        }
     }
 
     private void update_auth_sidebar () {
@@ -783,6 +804,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (close_handler != 0) {
             GLib.SignalHandler.disconnect (this, close_handler);
             close_handler = 0;
+        }
+        if (narrow_auth_handler != 0 && narrow_auth_list != null) {
+            GLib.SignalHandler.disconnect (narrow_auth_list, narrow_auth_handler);
+            narrow_auth_handler = 0;
         }
         base.dispose ();
     }
