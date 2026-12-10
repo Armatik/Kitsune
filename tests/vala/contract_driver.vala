@@ -255,9 +255,44 @@ private void recover_index (GLib.File directory) throws GLib.Error {
     new Kitsune.EpisodeIndexStore (directory.get_child ("episode_index.json")).recover_empty ();
 }
 
+private void mutate_library (GLib.File directory) throws GLib.Error {
+    var paths = Kitsune.StoragePaths.for_profile (
+        directory.get_parent ().get_path (),
+        GLib.Environment.get_user_cache_dir (),
+        directory.get_basename ());
+    var library = new Kitsune.Library (paths);
+    if (!library.toggle_favorite (42)) {
+        throw new GLib.IOError.FAILED ("favorite toggle failed");
+    }
+    if (!library.set_membership ("watching", 42, true)) {
+        throw new GLib.IOError.FAILED ("watching membership failed");
+    }
+    var tag = library.create_tag ("Driver tag", "emoji", "🦊");
+    if (tag == null) {
+        throw new GLib.IOError.FAILED ("tag creation failed");
+    }
+    if (!library.set_membership (tag.id, 42, true)) {
+        throw new GLib.IOError.FAILED ("custom tag membership failed");
+    }
+    if (!library.delete_tag (tag.id)) {
+        throw new GLib.IOError.FAILED ("tag deletion failed");
+    }
+    var parser = new Json.Parser ();
+    parser.load_from_data (
+        "{\"id\":42,\"episodes_total\":2,\"is_ongoing\":false," +
+        "\"episodes\":[{\"id\":\"e1\",\"ordinal\":1.0},{\"id\":\"e2\",\"ordinal\":2.0}]}");
+    var release = new Kitsune.Release.from_json (parser.get_root ());
+    if (!library.mark_all_watched (release)) {
+        throw new GLib.IOError.FAILED ("mark-all failed");
+    }
+    if (!library.unmark_all (release)) {
+        throw new GLib.IOError.FAILED ("unmark-all failed");
+    }
+}
+
 public int main (string[] args) {
     if (args.length != 3) {
-        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|roundtrip-scan|recover-tags|recover-positions|recover-index PROFILE_DIR\n", args[0]);
+        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|mutate-library|roundtrip-scan|recover-tags|recover-positions|recover-index PROFILE_DIR\n", args[0]);
         return 2;
     }
     var directory = GLib.File.new_for_path (args[2]);
@@ -274,6 +309,8 @@ public int main (string[] args) {
             roundtrip_index (directory);
         } else if (args[1] == "mutate-positions") {
             mutate_positions (directory);
+        } else if (args[1] == "mutate-library") {
+            mutate_library (directory);
         } else if (args[1] == "roundtrip-scan") {
             roundtrip_scan (directory);
         } else if (args[1] == "recover-tags") {

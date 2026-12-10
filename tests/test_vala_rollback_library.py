@@ -322,6 +322,34 @@ def test_corrupt_index_explicit_recovery_keeps_quarantine(
     assert_sentinels(profile, sentinels)
 
 
+def test_library_ui_mutations_roundtrip(
+    contract_driver, profile, sentinels, tmp_path, python_100_source
+):
+    run_driver(contract_driver, 'mutate-library', profile, tmp_path)
+    state = inspect(contract_driver, profile, tmp_path)
+    tags = {tag['id']: tag for tag in state['tags']['data']['tags']}
+    assert tags['favorites']['releases'] == [42]
+    assert tags['watched']['releases'] == [42]
+    assert tags['watching']['releases'] == []
+    assert all(tag['builtin'] for tag in tags.values())
+    assert state['positions']['data']['entries'] == {}
+
+    run_python_100(python_100_source, profile, tmp_path, '''
+from kitsune import tags_store
+from kitsune.storage import watch_positions
+assert tags_store.is_favorited(42)
+assert 42 in tags_store.get_release_ids_for_tag("watched")
+assert watch_positions.get_position(42, 1.0) == 0
+tags_store.toggle_favorite(42)
+watch_positions.mark_completed(42, 1.0, "e1")
+''')
+    final = inspect(contract_driver, profile, tmp_path)
+    final_tags = {tag['id']: tag for tag in final['tags']['data']['tags']}
+    assert final_tags['favorites']['releases'] == []
+    assert final['positions']['data']['entries']['42_1.0']['pos'] == -1
+    assert_sentinels(profile, sentinels)
+
+
 def test_storage_sources_have_no_ui_or_transport_dependencies():
     storage_dir = REPO_ROOT / 'src' / 'vala' / 'storage'
     sources = list(storage_dir.glob('*.vala'))
