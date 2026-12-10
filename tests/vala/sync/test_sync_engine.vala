@@ -1,0 +1,871 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// GMemorySettingsBackend is not bound in the glib-2.0 vapi; bind the public
+// GIO constructor directly. The harness must pass -X -DG_SETTINGS_ENABLE_BACKEND.
+[CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
+private extern GLib.SettingsBackend new_memory_settings_backend ();
+
+private delegate bool ConditionFunc ();
+
+private async void wait_until (owned ConditionFunc condition) {
+    while (!condition ()) {
+        GLib.Timeout.add (2, () => {
+            wait_until.callback ();
+            return GLib.Source.REMOVE;
+        });
+        yield;
+    }
+}
+
+private class SyncClock : Kitsune.PositionClock {
+    public double time;
+    public SyncClock (double time) { this.time = time; }
+    public override double now () { return time; }
+}
+
+// Counts atomic snapshot saves per target basename and can inject failures
+// per store, so one mark_success_many per HTTP response is observable.
+private class RecordingOps : Object, Kitsune.AtomicFileOperations {
+    private Kitsune.PosixAtomicFileOperations real = new Kitsune.PosixAtomicFileOperations ();
+    private GLib.HashTable<string, int> counts = new GLib.HashTable<string, int> (GLib.str_hash, GLib.str_equal);
+    public bool fail_queue = false;
+    public bool fail_tags = false;
+    public bool fail_positions = false;
+
+    public int writes_for (string basename) {
+        return counts.contains (basename) ? counts[basename] : 0;
+    }
+
+    public int create_temp (string directory, string basename, out string temp_path) throws GLib.Error {
+        if ((fail_queue && basename == "pending_ops.json") ||
+            (fail_tags && basename == "tags.json") ||
+            (fail_positions && basename == "watch_positions.json")) {
+            temp_path = "";
+            throw new GLib.IOError.FAILED ("injected %s write failure".printf (basename));
+        }
+        counts[basename] = writes_for (basename) + 1;
+        return real.create_temp (directory, basename, out temp_path);
+    }
+    public ssize_t write (int fd, uint8[] data) throws GLib.Error { return real.write (fd, data); }
+    public void fsync_file (int fd) throws GLib.Error { real.fsync_file (fd); }
+    public void close (int fd) throws GLib.Error { real.close (fd); }
+    public void rename (string source, string destination) throws GLib.Error { real.rename (source, destination); }
+    public void fsync_directory (string directory) throws GLib.Error { real.fsync_directory (directory); }
+    public void unlink (string path) { real.unlink (path); }
+}
+
+private class WireRequest : Object {
+    public string method;
+    public string path;
+    public string body;
+    public WireRequest (string method, string path, string body) {
+        this.method = method;
+        this.path = path;
+        this.body = body;
+    }
+}
+
+// Loopback fixture server recording ordered requests with bodies. Timecode
+// POSTs can be held in flight or answered from a FIFO of injected statuses.
+private class SyncTestServer : Object {
+    public Soup.Server server;
+    public string base_url;
+    public WireRequest[] requests = {};
+    public uint mutation_status = 204;
+    public uint[] timecode_statuses = {};
+    public bool hold_timecodes = false;
+    private Soup.ServerMessage? delayed_message;
+
+    public SyncTestServer () throws GLib.Error {
+        server = new Soup.Server ("server-header", "Kitsune-Sync-Test");
+        server.add_handler (null, handle_request);
+        server.listen_local (0, 0);
+        var uri = server.get_uris ().data;
+        base_url = "http://127.0.0.1:%u".printf (uri.get_port ());
+    }
+
+    ~SyncTestServer () {
+        release_delayed ();
+        server.disconnect ();
+    }
+
+    public void release_delayed () {
+        if (delayed_message != null) {
+            var message = delayed_message;
+            delayed_message = null;
+            message.set_status (204, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+            message.unpause ();
+        }
+    }
+
+    public int count_path (string method, string path) {
+        int count = 0;
+        foreach (var request in requests) {
+            if (request.method == method && request.path == path) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static void respond (Soup.ServerMessage message, uint status, string? json) {
+        message.set_status (status, null);
+        if (json != null) {
+            message.set_response ("application/json", Soup.MemoryUse.COPY, json.data);
+        } else {
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+        }
+    }
+
+    private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        var method = message.get_method ();
+        var body = (string) message.get_request_body ().flatten ().get_data ();
+        requests += new WireRequest (method, path, body);
+
+        if (path == "/accounts/users/auth/login") {
+            respond (message, 200, "{\"token\":\"fixture-token\"}");
+            return;
+        }
+        if (path == "/accounts/users/me/profile") {
+            respond (message, 200, "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}");
+            return;
+        }
+        if (path == "/accounts/users/auth/logout") {
+            respond (message, 204, null);
+            return;
+        }
+        if (path == "/accounts/users/me/views/timecodes" && method == "POST") {
+            if (hold_timecodes) {
+                delayed_message = message;
+                message.pause ();
+                return;
+            }
+            uint status = mutation_status;
+            if (timecode_statuses.length > 0) {
+                status = timecode_statuses[0];
+                timecode_statuses = timecode_statuses[1:timecode_statuses.length];
+            }
+            respond (message, status, null);
+            return;
+        }
+        if (path == "/accounts/users/me/favorites" ||
+            path == "/accounts/users/me/collections") {
+            respond (message, mutation_status, null);
+            return;
+        }
+        respond (message, 200, "{\"ok\":true}");
+    }
+}
+
+private class FakeTokens : Object, Kitsune.TokenStore {
+    public string? value = null;
+    public async string? load () throws Kitsune.TokenStoreError { return value; }
+    public async void save (string token) throws Kitsune.TokenStoreError { value = token; }
+    public async void clear () throws Kitsune.TokenStoreError { value = null; }
+}
+
+private class SyncFixture : Object {
+    public string directory;
+    public Kitsune.StoragePaths paths;
+    public RecordingOps ops;
+    public SyncClock clock;
+    public SyncTestServer server;
+    public Kitsune.ApiTransport transport;
+    public Kitsune.ApiClient client;
+    public Kitsune.Library library;
+    public Kitsune.PendingQueue queue;
+    public Kitsune.SyncEngine engine;
+    public GLib.Settings settings;
+    public Kitsune.SessionManager session;
+    public int started_count = 0;
+    public int complete_count = 0;
+    public bool last_complete_success = false;
+    public int error_count = 0;
+    public int queue_changed_count = 0;
+
+    public SyncFixture (bool watch_events = true) throws GLib.Error {
+        directory = GLib.DirUtils.make_tmp ("kitsune-sync-XXXXXX");
+        paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-test");
+        paths.data_dir.make_directory_with_parents ();
+        ops = new RecordingOps ();
+        var writer = new Kitsune.AtomicFileWriter (ops);
+        clock = new SyncClock (1000.0);
+        server = new SyncTestServer ();
+        transport = new Kitsune.ApiTransport (server.base_url, "test");
+        client = new Kitsune.ApiClient (transport);
+        settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+        settings.set_boolean ("auto-collections-watch-events", watch_events);
+        library = new Kitsune.Library (paths, null, settings, clock, writer);
+        queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"), clock, writer);
+        engine = new Kitsune.SyncEngine (client, library, queue, clock);
+        library.writer = engine;
+        session = new Kitsune.SessionManager (client, new FakeTokens (),
+            paths.data_dir.get_child ("device_id"), settings, engine);
+        engine.set_session (session);
+        engine.sync_started.connect (() => { started_count++; });
+        engine.sync_complete.connect ((success) => { complete_count++; last_complete_success = success; });
+        engine.sync_error.connect ((kind, release_id, error) => { error_count++; });
+        engine.queue_changed.connect ((size) => { queue_changed_count++; });
+    }
+
+    public async void login () throws GLib.Error {
+        yield session.login_with_credentials ("fox", "pw");
+    }
+
+    public void cleanup () {
+        engine.close ();
+        session.close ();
+        remove_tree (GLib.File.new_for_path (directory));
+    }
+
+    private static void remove_tree (GLib.File file) {
+        try {
+            if (!file.query_exists ()) {
+                return;
+            }
+            var enumerator = file.enumerate_children (
+                GLib.FileAttribute.STANDARD_NAME + "," + GLib.FileAttribute.STANDARD_TYPE,
+                GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
+            GLib.FileInfo info;
+            while ((info = enumerator.next_file ()) != null) {
+                var child = file.get_child (info.get_name ());
+                if (info.get_file_type () == GLib.FileType.DIRECTORY) {
+                    remove_tree (child);
+                } else {
+                    child.delete ();
+                }
+            }
+            file.delete ();
+        } catch (GLib.Error error) {
+            GLib.warning ("Test cleanup failed: %s", error.message);
+        }
+    }
+}
+
+private Json.Node empty_node () {
+    var node = new Json.Node (Json.NodeType.OBJECT);
+    node.set_object (new Json.Object ());
+    return node;
+}
+
+private Kitsune.PendingOperationInput tc_input (string episode_id, double time, bool watched) {
+    var object = new Json.Object ();
+    object.set_string_member ("episode_id", episode_id);
+    object.set_double_member ("time", time);
+    object.set_boolean_member ("is_watched", watched);
+    var node = empty_node ();
+    node.set_object (object);
+    return new Kitsune.PendingOperationInput ("save_timecode", 42, node);
+}
+
+private Kitsune.PendingOperationInput membership_input (string kind, int release_id, string? collection_type = null) {
+    var object = new Json.Object ();
+    if (collection_type != null) {
+        object.set_string_member ("collection_type", collection_type);
+    }
+    var node = empty_node ();
+    node.set_object (object);
+    return new Kitsune.PendingOperationInput (kind, release_id, node);
+}
+
+private Json.Node wire_root (WireRequest request) {
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data (request.body);
+        return parser.get_root ().copy ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("bad wire body: %s", error.message);
+        assert_not_reached ();
+    }
+}
+
+private abstract class EngineCase : Object {
+    public bool done = false;
+    public abstract async void run () throws GLib.Error;
+    public void execute () {
+        run.begin ((source, result) => {
+            try {
+                run.end (result);
+            } catch (GLib.Error error) {
+                GLib.Test.fail_printf ("Unexpected test error: %s", error.message);
+            }
+            done = true;
+        });
+        var context = GLib.MainContext.default ();
+        while (!done) {
+            context.iteration (true);
+        }
+    }
+}
+
+// Two memberships plus 120 timecodes drain as 2 single POSTs and exactly
+// 3 timecode POSTs of sizes 50/50/20, with one queue snapshot save per
+// successful HTTP response (5 total), not one per operation.
+private class DrainBatchesCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        Kitsune.PendingOperationInput[] inputs = {
+            membership_input ("add_favorite", 1),
+            membership_input ("add_collection", 2, "WATCHING")
+        };
+        for (int i = 0; i < 120; i++) {
+            inputs += tc_input ("ep%03d".printf (i), 10.125 + i, false);
+        }
+        f.queue.enqueue_many (inputs, 7);
+        int queue_before = f.ops.writes_for ("pending_ops.json");
+        int positions_before = f.ops.writes_for ("watch_positions.json");
+
+        assert (yield f.engine.drain_ready ());
+
+        // login + profile precede the five drain requests.
+        assert (f.server.requests.length == 7);
+        assert (f.server.requests[2].method == "POST" &&
+            f.server.requests[2].path == "/accounts/users/me/favorites");
+        assert (f.server.requests[2].body.contains ("\"release_id\":1"));
+        assert (f.server.requests[3].method == "POST" &&
+            f.server.requests[3].path == "/accounts/users/me/collections");
+        assert (f.server.requests[3].body.contains ("\"type_of_collection\":\"WATCHING\""));
+        int[] expected_sizes = {50, 50, 20};
+        for (int batch = 0; batch < 3; batch++) {
+            var request = f.server.requests[4 + batch];
+            assert (request.method == "POST" && request.path == "/accounts/users/me/views/timecodes");
+            var root = wire_root (request);
+            var array = root.get_array ();
+            assert (array.get_length () == expected_sizes[batch]);
+            for (uint i = 0; i < array.get_length (); i++) {
+                var item = array.get_object_element (i);
+                assert (item.has_member ("release_episode_id"));
+                assert (!item.has_member ("episode_id"));
+                int ordinal = batch * 50 + (int) i;
+                assert (item.get_string_member ("release_episode_id") == "ep%03d".printf (ordinal));
+                assert (item.get_double_member ("time") == 10.125 + ordinal);
+                assert (!item.get_boolean_member ("is_watched"));
+            }
+        }
+        // One mark_success per single op (2) + one mark_success_many per batch (3).
+        assert (f.ops.writes_for ("pending_ops.json") - queue_before == 5);
+        // No local entries were pushed, so the watermark must not be written.
+        assert (f.ops.writes_for ("watch_positions.json") - positions_before == 0);
+        assert (f.queue.size == 0);
+        assert (f.engine.queue_size == 0);
+        assert (!f.engine.queue_has_errors);
+        assert (f.engine.last_sync == 1000.0);
+        assert (f.started_count == 1 && f.complete_count == 1 && f.last_complete_success);
+        assert (f.error_count == 0);
+        f.cleanup ();
+    }
+}
+
+// Wire mapping: partial time equals the stored writer-callback value (no
+// local rounding), watched and unmark both send time 0.
+private class WireMappingCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        Kitsune.PendingOperationInput[] inputs = {
+            tc_input ("partial", 120.456, false),
+            tc_input ("watched", -1.0, true),
+            tc_input ("unmark", 0.0, false)
+        };
+        f.queue.enqueue_many (inputs, 7);
+        assert (yield f.engine.drain_ready ());
+        assert (f.server.requests.length == 3); // login + profile + one batch
+        var root = wire_root (f.server.requests[2]);
+        var array = root.get_array ();
+        assert (array.get_length () == 3);
+        assert (array.get_object_element (0).get_string_member ("release_episode_id") == "partial");
+        assert (array.get_object_element (0).get_double_member ("time") == 120.456);
+        assert (!array.get_object_element (0).get_boolean_member ("is_watched"));
+        assert (array.get_object_element (1).get_double_member ("time") == 0.0);
+        assert (array.get_object_element (1).get_boolean_member ("is_watched"));
+        assert (array.get_object_element (2).get_double_member ("time") == 0.0);
+        assert (!array.get_object_element (2).get_boolean_member ("is_watched"));
+        f.cleanup ();
+    }
+}
+
+// A failed batch gets one shared mark_failure_many save per response and one
+// shared backoff; retry-now preserves the attempt count.
+private class FailureBackoffCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.server.timecode_statuses = {500, 500};
+        Kitsune.PendingOperationInput[] inputs = {};
+        for (int i = 0; i < 60; i++) {
+            inputs += tc_input ("ep%02d".printf (i), 20.0 + i, false);
+        }
+        f.queue.enqueue_many (inputs, 7);
+        int queue_before = f.ops.writes_for ("pending_ops.json");
+
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 2);
+        // One mark_failure_many per failed response, not 60 saves.
+        assert (f.ops.writes_for ("pending_ops.json") - queue_before == 2);
+        var ready = f.queue.peek_ready (double.MAX);
+        assert (ready.length == 60);
+        foreach (var operation in ready) {
+            assert (operation.attempt_count == 1);
+            assert (operation.next_retry_at == 1010.0);
+            assert (operation.last_error == "HTTP 500");
+        }
+        assert (f.engine.queue_has_errors);
+        assert (f.engine.last_queue_error == "HTTP 500");
+        assert (f.error_count == 60);
+        assert (f.complete_count == 1 && !f.last_complete_success);
+        assert (f.engine.last_sync == 0.0);
+
+        // Backoff not elapsed: another drain attempt produces zero HTTP.
+        int requests_before = f.server.requests.length;
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.requests.length == requests_before);
+
+        // Single-op failure uses one mark_failure save.
+        f.server.mutation_status = 500;
+        f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
+        queue_before = f.ops.writes_for ("pending_ops.json");
+        assert (!yield f.engine.drain_ready ());
+        assert (f.ops.writes_for ("pending_ops.json") - queue_before == 1);
+
+        // Elapsed backoff retries the batch; attempt counts grow, never reset.
+        f.server.mutation_status = 204;
+        f.clock.time = 1010.0;
+        assert (yield f.engine.drain_ready ());
+        assert (f.queue.size == 0);
+        f.cleanup ();
+    }
+}
+
+// Non-authorization 4xx quarantines permanently; force_drain (Retry now)
+// resets the schedule but preserves attempt counts.
+private class QuarantineCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.server.mutation_status = 400;
+        f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
+        f.server.timecode_statuses = {400};
+        f.queue.enqueue_many ({tc_input ("a", 1.0, false), tc_input ("b", 2.0, false)}, 7);
+        int queue_before = f.ops.writes_for ("pending_ops.json");
+        assert (!yield f.engine.drain_ready ());
+        // One quarantine save for the single op + one permanent batch save.
+        assert (f.ops.writes_for ("pending_ops.json") - queue_before == 2);
+        assert (f.queue.peek_ready (double.MAX).length == 0);
+        var all = Kitsune.PendingQueueStore.load (
+            f.paths.data_dir.get_child ("pending_ops.json")).snapshot.get_operations ();
+        assert (all.length == 3);
+        foreach (var operation in all) {
+            assert (operation.next_retry_at == double.MAX);
+            assert (operation.attempt_count == 1);
+        }
+
+        // Retry now with the server still rejecting: attempt counts advance
+        // from 1 to 2, proving force_drain preserved them.
+        f.engine.force_drain ();
+        yield wait_until (() => f.engine.queue_has_errors &&
+            Kitsune.PendingQueueStore.load (f.paths.data_dir.get_child ("pending_ops.json"))
+                .snapshot.get_operations ()[0].attempt_count == 2);
+        all = Kitsune.PendingQueueStore.load (
+            f.paths.data_dir.get_child ("pending_ops.json")).snapshot.get_operations ();
+        foreach (var operation in all) {
+            assert (operation.attempt_count == 2);
+        }
+
+        f.server.mutation_status = 204;
+        f.engine.force_drain ();
+        yield wait_until (() => f.queue.size == 0);
+        f.cleanup ();
+    }
+}
+
+// 401 marks failure (not permanent) and the expired session pauses dispatch
+// until a same-user restore.
+private class AuthPauseCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.server.mutation_status = 401;
+        f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
+        f.queue.enqueue_many ({tc_input ("a", 1.0, false), tc_input ("b", 2.0, false)}, 7);
+        assert (!yield f.engine.drain_ready ());
+        yield wait_until (() => f.session.is_expired);
+        assert (!f.engine.can_dispatch);
+        // Only the first op was dispatched; the pause stopped the rest.
+        assert (f.server.requests.length == 3); // login + profile + one mutation
+        var stored = Kitsune.PendingQueueStore.load (
+            f.paths.data_dir.get_child ("pending_ops.json")).snapshot.get_operations ();
+        assert (stored.length == 3);
+        assert (stored[0].attempt_count == 1 && stored[0].next_retry_at == 1010.0);
+
+        f.clock.time = 2000.0;
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.requests.length == 3);
+
+        // Same-user restore resumes dispatch of the frozen ops.
+        f.server.mutation_status = 204;
+        yield f.login ();
+        assert (!f.session.is_expired);
+        assert (f.engine.can_dispatch);
+        assert (yield f.engine.drain_ready ());
+        assert (f.queue.size == 0);
+        f.cleanup ();
+    }
+}
+
+// The watermark uses updated_at captured before the HTTP await: a local edit
+// during flight must not advance it for a value that was never sent.
+private class WatermarkCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        assert (f.library.save_position (42, 1.0, 120.456, "e1"));
+        assert (f.queue.size == 1);
+        // Local storage keeps Python-compatible rounding; the wire does not.
+        assert (f.library.positions.get_position (42, 1.0) == 120.5);
+
+        f.server.hold_timecodes = true;
+        bool drain_done = false;
+        bool drain_result = false;
+        f.engine.drain_ready.begin ((source, result) => {
+            drain_result = f.engine.drain_ready.end (result);
+            drain_done = true;
+        });
+        yield wait_until (() => f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+
+        // Newer local edit while the first value is in flight.
+        f.clock.time = 2000.0;
+        assert (f.library.save_position (42, 1.0, 150.0, "e1"));
+        assert (f.queue.size == 2);
+
+        // Release only the first POST; the second stays held so the drain
+        // pauses after op1, letting us observe the watermark op1 advanced.
+        f.server.release_delayed ();
+        yield wait_until (() => f.queue.size == 1);
+        var snapshot = f.library.positions.snapshot ();
+        // op1 sent 120.456 captured at ts 1000; the newer local edit (ts 2000)
+        // must NOT advance the watermark for a value that was never sent.
+        assert (snapshot != null && snapshot.last_push_at == 1000.0);
+        var root = wire_root (f.server.requests[2]);
+        var array = root.get_array ();
+        assert (array.get_object_element (0).get_double_member ("time") == 120.456);
+
+        // The newer value is still queued; releasing it pushes 150 at ts 2000.
+        f.server.release_delayed ();
+        yield wait_until (() => drain_done);
+        assert (drain_result);
+        assert (f.queue.size == 0);
+        snapshot = f.library.positions.snapshot ();
+        assert (snapshot != null && snapshot.last_push_at == 2000.0);
+        root = wire_root (f.server.requests[3]);
+        array = root.get_array ();
+        assert (array.get_object_element (0).get_double_member ("time") == 150.0);
+        f.cleanup ();
+    }
+}
+
+// Unknown op kinds stay in the queue untouched and stop the drain.
+private class UnknownKindCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        StoreTest.write_file (f.paths.data_dir.get_child ("pending_ops.json"),
+            "{\"version\":1,\"ops\":[{\"id\":\"future\",\"op\":\"future_operation\",\"release_id\":9,\"user_id\":7,\"payload\":{},\"created_at\":1.0,\"attempt_count\":0,\"next_retry_at\":0.0,\"last_error\":null}]}");
+        var rebuilt = new Kitsune.PendingQueue (
+            f.paths.data_dir.get_child ("pending_ops.json"), f.clock, new Kitsune.AtomicFileWriter (f.ops));
+        var engine = new Kitsune.SyncEngine (f.client, f.library, rebuilt, f.clock);
+        engine.set_session (f.session);
+        rebuilt.enqueue ("add_favorite", 9, 7, empty_node ());
+        assert (yield engine.drain_ready ());
+        assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 1);
+        assert (rebuilt.size == 1);
+        assert (rebuilt.peek_ready (double.MAX)[0].operation == "future_operation");
+        assert (!rebuilt.has_dispatchable ({"add_favorite", "remove_favorite",
+            "add_collection", "remove_collection", "save_timecode"}));
+        engine.close ();
+        f.cleanup ();
+    }
+}
+
+// Logged out: writer calls and library mutations stay local, return true,
+// never enqueue and never touch HTTP.
+private class LoggedOutLocalCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        assert (!f.engine.can_dispatch);
+        assert (f.engine.favorite_added (42));
+        assert (f.engine.timecode_saved (42, "e1", 100.0, false));
+        assert (f.queue.size == 0);
+        assert (f.library.toggle_favorite (42));
+        assert (f.library.is_favorited (42));
+        assert (f.library.save_position (42, 1.0, 100.0, "e1"));
+        assert (f.library.positions.get_position (42, 1.0) == 100.0);
+        assert (f.queue.size == 0);
+        assert (f.server.requests.length == 0);
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.requests.length == 0);
+        f.cleanup ();
+    }
+}
+
+// Expired: durable enqueue with the current UID, local mutation succeeds,
+// can_dispatch stays false and no HTTP happens until same-user restore.
+private class ExpiredEnqueueCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.server.mutation_status = 401;
+        f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
+        assert (!yield f.engine.drain_ready ());
+        yield wait_until (() => f.session.is_expired);
+        int requests_before = f.server.requests.length;
+
+        assert (f.library.toggle_favorite (42));
+        assert (f.library.is_favorited (42));
+        assert (f.library.save_position (42, 1.0, 100.0, "e1"));
+        assert (f.queue.size == 3);
+        foreach (var operation in f.queue.peek_ready (double.MAX)) {
+            assert (operation.user_id == 7);
+        }
+        assert (!f.engine.can_dispatch);
+        assert (!yield f.engine.drain_ready ());
+        f.clock.time = 3000.0;
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.requests.length == requests_before);
+
+        f.server.mutation_status = 204;
+        yield f.login ();
+        assert (f.engine.can_dispatch);
+        assert (yield f.engine.drain_ready ());
+        assert (f.queue.size == 0);
+        assert (f.server.requests.length > requests_before);
+        f.cleanup ();
+    }
+}
+
+// Closing rejects authenticated writes; logging out rejects in-flight
+// writes, then purely logged-out local behavior remains true.
+private class ClosingRejectsCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.engine.close ();
+        assert (!f.engine.favorite_added (42));
+        assert (!f.engine.timecode_saved (42, "e1", 100.0, false));
+        assert (!f.library.toggle_favorite (42));
+        assert (!f.library.is_favorited (42));
+        assert (f.queue.size == 0);
+        f.cleanup ();
+
+        var g = new SyncFixture ();
+        yield g.login ();
+        bool mid_logout = true;
+        g.session.pre_logout.connect (() => {
+            mid_logout = g.engine.favorite_added (42);
+        });
+        yield g.session.logout ();
+        assert (!mid_logout);
+        assert (!g.session.is_logged_in);
+        assert (g.queue.size == 0);
+        // Logged out after teardown: local mutations stay true, no enqueue.
+        assert (g.engine.favorite_added (42));
+        assert (g.library.toggle_favorite (42));
+        assert (g.library.is_favorited (42));
+        assert (g.queue.size == 0);
+        g.cleanup ();
+    }
+}
+
+// Enqueue or queue storage-gate failure returns false and blocks the local
+// mutation entirely.
+private class EnqueueFailureCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.ops.fail_queue = true;
+        assert (!f.engine.favorite_added (42));
+        assert (!f.library.toggle_favorite (42));
+        assert (!f.library.is_favorited (42));
+        assert (!f.library.save_position (42, 1.0, 100.0, "e1"));
+        assert (f.library.positions.get_position (42, 1.0) == 0.0);
+        assert (f.queue.size == 0);
+        f.ops.fail_queue = false;
+        f.cleanup ();
+
+        // Blocked queue store (unknown version) is a storage gate failure.
+        var g = new SyncFixture ();
+        StoreTest.write_file (g.paths.data_dir.get_child ("pending_ops.json"),
+            "{\"version\":999,\"ops\":[]}\n");
+        var blocked = new Kitsune.PendingQueue (
+            g.paths.data_dir.get_child ("pending_ops.json"), g.clock, new Kitsune.AtomicFileWriter (g.ops));
+        assert (blocked.sync_blocked);
+        var engine = new Kitsune.SyncEngine (g.client, g.library, blocked, g.clock);
+        g.library.writer = engine;
+        engine.set_session (g.session);
+        yield g.login ();
+        assert (!engine.favorite_added (42));
+        assert (!g.library.toggle_favorite (42));
+        assert (!g.library.is_favorited (42));
+        engine.close ();
+        g.cleanup ();
+    }
+}
+
+// A logout while a batch is in flight clears the queue; the late completion
+// must not rewrite the cleared state.
+private class LateCompletionCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        assert (f.library.save_position (42, 1.0, 100.0, "e1"));
+        f.server.hold_timecodes = true;
+        bool drain_done = false;
+        f.engine.drain_ready.begin ((source, result) => {
+            f.engine.drain_ready.end (result);
+            drain_done = true;
+        });
+        yield wait_until (() => f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        yield f.session.logout ();
+        assert (f.queue.size == 0);
+        int queue_writes_at_logout = f.ops.writes_for ("pending_ops.json");
+        f.server.release_delayed ();
+        yield wait_until (() => drain_done);
+        // No late mark_success/mark_failure rewrote the cleared queue.
+        assert (f.ops.writes_for ("pending_ops.json") == queue_writes_at_logout);
+        assert (Kitsune.PendingQueueStore.load (
+            f.paths.data_dir.get_child ("pending_ops.json")).snapshot.size == 0);
+        f.cleanup ();
+    }
+}
+
+// AccountDataWiper: pause/resume gate dispatch; wipe clears synced state but
+// preserves custom tags; clear_account drops queue ownership; the reindex
+// flag is invalidated.
+private class WiperCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        assert (f.library.toggle_favorite (42));
+        assert (f.library.set_membership ("watching", 42, true));
+        var custom = f.library.create_tag ("Mine", "emoji", "x");
+        assert (custom != null);
+        assert (f.library.set_membership (custom.id, 42, true));
+        assert (f.library.save_position (42, 1.0, 100.0, "e1"));
+        var flag = f.paths.data_dir.get_child ("reindexed_user_id");
+        StoreTest.write_file (flag, "7");
+        assert (f.queue.size > 0);
+
+        f.engine.pause ();
+        assert (!f.engine.can_dispatch);
+        int requests_before = f.server.requests.length;
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.requests.length == requests_before);
+        f.engine.resume ();
+        assert (f.engine.can_dispatch);
+
+        assert (f.engine.clear_account (7));
+        assert (f.queue.size == 0);
+        var tags = f.library.tags_snapshot ();
+        assert (tags != null);
+        assert (!tags.is_favorited (42));
+        assert (tags.release_ids_for_tag ("watching").length == 0);
+        assert (tags.release_ids_for_tag (custom.id).length == 1);
+        assert (f.library.positions.snapshot ().size == 0);
+        assert (!flag.query_exists ());
+
+        StoreTest.write_file (flag, "7");
+        assert (f.engine.invalidate_reindex ());
+        assert (!flag.query_exists ());
+        assert (f.engine.invalidate_reindex ());
+
+        assert (f.library.set_membership ("watching", 50, true));
+        assert (f.engine.wipe_local_synced ());
+        assert (f.library.tags_snapshot ().release_ids_for_tag ("watching").length == 0);
+        f.cleanup ();
+    }
+}
+
+// Bulk writer methods map to exactly one enqueue_many snapshot save each and
+// preserve array order; logged out they stay local, failures return false.
+private class BulkWriterCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        int queue_before = f.ops.writes_for ("pending_ops.json");
+        Kitsune.TimecodeMutation[] timecodes = {
+            new Kitsune.TimecodeMutation (42, "e1", 10.5, false),
+            new Kitsune.TimecodeMutation (42, "e2", -1.0, true)
+        };
+        assert (f.engine.timecodes_saved (timecodes));
+        assert (f.queue.size == 2);
+        assert (f.ops.writes_for ("pending_ops.json") - queue_before == 1);
+
+        queue_before = f.ops.writes_for ("pending_ops.json");
+        Kitsune.MembershipMutation[] memberships = {
+            new Kitsune.MembershipMutation ("remove_collection", 5, "WATCHING"),
+            new Kitsune.MembershipMutation ("add_favorite", 5)
+        };
+        assert (f.engine.memberships_changed (memberships));
+        assert (f.ops.writes_for ("pending_ops.json") - queue_before == 1);
+        var ready = f.queue.peek_ready (1000.0);
+        assert (ready.length == 4);
+        assert (ready[2].operation == "remove_collection");
+        assert (ready[3].operation == "add_favorite");
+
+        f.ops.fail_queue = true;
+        assert (!f.engine.timecodes_saved (timecodes));
+        assert (!f.engine.memberships_changed (memberships));
+        f.ops.fail_queue = false;
+        f.cleanup ();
+
+        var g = new SyncFixture ();
+        assert (g.engine.timecodes_saved (timecodes));
+        assert (g.engine.memberships_changed (memberships));
+        assert (g.queue.size == 0);
+        g.cleanup ();
+    }
+}
+
+// The 10-second retry timer re-dispatches a backed-off op without any
+// explicit drain call, exactly once (idempotent timer).
+private class RetryTimerCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.server.mutation_status = 500;
+        f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
+        assert (!yield f.engine.drain_ready ());
+        assert (f.queue.peek_ready (double.MAX)[0].next_retry_at == 1010.0);
+        f.server.mutation_status = 204;
+        f.clock.time = 1010.0;
+        // Real-time wait for the 10s tick; no force_drain/drain_ready here.
+        int64 deadline = GLib.get_monotonic_time () + 15 * GLib.TimeSpan.SECOND;
+        while (f.queue.size > 0 && GLib.get_monotonic_time () < deadline) {
+            GLib.MainContext.default ().iteration (true);
+        }
+        assert (f.queue.size == 0);
+        assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 2);
+        f.cleanup ();
+    }
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    Test.add_func ("/sync-engine/drain-batches", () => { new DrainBatchesCase ().execute (); });
+    Test.add_func ("/sync-engine/wire-mapping", () => { new WireMappingCase ().execute (); });
+    Test.add_func ("/sync-engine/failure-backoff", () => { new FailureBackoffCase ().execute (); });
+    Test.add_func ("/sync-engine/quarantine", () => { new QuarantineCase ().execute (); });
+    Test.add_func ("/sync-engine/auth-pause", () => { new AuthPauseCase ().execute (); });
+    Test.add_func ("/sync-engine/watermark", () => { new WatermarkCase ().execute (); });
+    Test.add_func ("/sync-engine/unknown-kind", () => { new UnknownKindCase ().execute (); });
+    Test.add_func ("/sync-engine/logged-out-local", () => { new LoggedOutLocalCase ().execute (); });
+    Test.add_func ("/sync-engine/expired-enqueue", () => { new ExpiredEnqueueCase ().execute (); });
+    Test.add_func ("/sync-engine/closing-rejects", () => { new ClosingRejectsCase ().execute (); });
+    Test.add_func ("/sync-engine/enqueue-failure", () => { new EnqueueFailureCase ().execute (); });
+    Test.add_func ("/sync-engine/late-completion", () => { new LateCompletionCase ().execute (); });
+    Test.add_func ("/sync-engine/wiper", () => { new WiperCase ().execute (); });
+    Test.add_func ("/sync-engine/bulk-writer", () => { new BulkWriterCase ().execute (); });
+    Test.add_func ("/sync-engine/retry-timer", () => { new RetryTimerCase ().execute (); });
+    return Test.run ();
+}

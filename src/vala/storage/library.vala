@@ -1,26 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
-    // Phase-4 mutation seam: Phase 4 implements this with queue-first
-    // enqueue (add_favorite/remove_favorite/add_collection/remove_collection
-    // with collection_type, save_timecode). Phase 3 ships the local-only
-    // no-op implementation; every local write has already been persisted.
+    public class TimecodeMutation : Object {
+        public int release_id { get; construct; }
+        public string episode_id { get; construct; }
+        public double position { get; construct; }
+        public bool is_watched { get; construct; }
+
+        public TimecodeMutation (int release_id, string episode_id, double position, bool is_watched) {
+            Object (release_id: release_id, episode_id: episode_id,
+                    position: position, is_watched: is_watched);
+        }
+    }
+
+    public class MembershipMutation : Object {
+        // add_favorite/remove_favorite/add_collection/remove_collection
+        public string operation { get; construct; }
+        public int release_id { get; construct; }
+        public string? collection_type { get; construct; }
+
+        public MembershipMutation (string operation, int release_id, string? collection_type = null) {
+            Object (operation: operation, release_id: release_id, collection_type: collection_type);
+        }
+    }
+
+    // Queue-first mutation seam: every method persists durable intent before
+    // the caller writes local state and returns false to block the local
+    // mutation. Bulk methods carry a whole mixed move in one atomic batch.
     public interface LibraryWriter : Object {
-        public abstract void favorite_added (int release_id);
-        public abstract void favorite_removed (int release_id);
-        public abstract void collection_added (int release_id, string api_type);
-        public abstract void collection_removed (int release_id, string api_type);
-        public abstract void collection_moved (int release_id, string from_api_type, string to_api_type);
-        public abstract void timecode_saved (int release_id, string episode_id, double position, bool is_watched);
+        public abstract bool favorite_added (int release_id);
+        public abstract bool favorite_removed (int release_id);
+        public abstract bool collection_added (int release_id, string api_type);
+        public abstract bool collection_removed (int release_id, string api_type);
+        public abstract bool collection_moved (int release_id, string from_api_type, string to_api_type);
+        public abstract bool timecode_saved (int release_id, string episode_id, double position, bool is_watched);
+        public abstract bool timecodes_saved (TimecodeMutation[] items);
+        public abstract bool memberships_changed (MembershipMutation[] items);
     }
 
     public class LocalLibraryWriter : Object, LibraryWriter {
-        public void favorite_added (int release_id) {}
-        public void favorite_removed (int release_id) {}
-        public void collection_added (int release_id, string api_type) {}
-        public void collection_removed (int release_id, string api_type) {}
-        public void collection_moved (int release_id, string from_api_type, string to_api_type) {}
-        public void timecode_saved (int release_id, string episode_id, double position, bool is_watched) {}
+        public bool favorite_added (int release_id) { return true; }
+        public bool favorite_removed (int release_id) { return true; }
+        public bool collection_added (int release_id, string api_type) { return true; }
+        public bool collection_removed (int release_id, string api_type) { return true; }
+        public bool collection_moved (int release_id, string from_api_type, string to_api_type) { return true; }
+        public bool timecode_saved (int release_id, string episode_id, double position, bool is_watched) { return true; }
+        public bool timecodes_saved (TimecodeMutation[] items) { return true; }
+        public bool memberships_changed (MembershipMutation[] items) { return true; }
     }
 
     public class Library : Object {
@@ -37,7 +63,9 @@ namespace Kitsune {
         public AutoScanStore scan_store { get; construct; }
         public bool writes_blocked { get; private set; }
 
-        private LibraryWriter writer;
+        // Settable so the sync engine can be attached after construction
+        // (the engine itself needs the finished Library).
+        public LibraryWriter writer { get; set; }
         private GLib.Settings? settings;
 
         public Library (StoragePaths paths, LibraryWriter? writer = null,
@@ -106,16 +134,18 @@ namespace Kitsune {
             if (next == null) {
                 return false;
             }
+            // Queue-first: durable intent before the local write.
+            bool accepted = new_state
+                ? writer.favorite_added (release_id)
+                : writer.favorite_removed (release_id);
+            if (!accepted) {
+                return false;
+            }
             try {
                 tags_store.save (next);
             } catch (GLib.Error error) {
                 storage_warning (error.message);
                 return false;
-            }
-            if (new_state) {
-                writer.favorite_added (release_id);
-            } else {
-                writer.favorite_removed (release_id);
             }
             tags_changed (release_id);
             // Returns the new favorite state (false also covers blocked/failed
@@ -162,33 +192,56 @@ namespace Kitsune {
             if (!changed) {
                 return false;
             }
+            MembershipMutation[] mutations = {};
+            foreach (var api_type in evicted_types) {
+                mutations += new MembershipMutation ("remove_collection", release_id, api_type);
+            }
+            if (tag_id == "favorites") {
+                mutations += new MembershipMutation (
+                    member ? "add_favorite" : "remove_favorite", release_id);
+            } else {
+                unowned var definition = CollectionRegistry.find_by_tag (tag_id);
+                if (definition != null) {
+                    mutations += new MembershipMutation (
+                        member ? "add_collection" : "remove_collection", release_id, definition.api_type);
+                }
+            }
+            if (!apply_membership_mutations (mutations)) {
+                return false;
+            }
             try {
                 tags_store.save (snapshot);
             } catch (GLib.Error error) {
                 storage_warning (error.message);
                 return false;
             }
-            foreach (var api_type in evicted_types) {
-                writer.collection_removed (release_id, api_type);
-            }
-            if (tag_id == "favorites") {
-                if (member) {
-                    writer.favorite_added (release_id);
-                } else {
-                    writer.favorite_removed (release_id);
-                }
-            } else {
-                unowned var definition = CollectionRegistry.find_by_tag (tag_id);
-                if (definition != null) {
-                    if (member) {
-                        writer.collection_added (release_id, definition.api_type);
-                    } else {
-                        writer.collection_removed (release_id, definition.api_type);
-                    }
-                }
-            }
             tags_changed (release_id);
             return true;
+        }
+
+        // One writer call per membership change: a single synced operation
+        // uses the matching single method, a mixed batch goes through
+        // memberships_changed so the whole intent lands in one enqueue_many.
+        private bool apply_membership_mutations (MembershipMutation[] mutations) {
+            if (mutations.length == 0) {
+                return true;
+            }
+            if (mutations.length > 1) {
+                return writer.memberships_changed (mutations);
+            }
+            unowned var mutation = mutations[0];
+            switch (mutation.operation) {
+                case "add_favorite":
+                    return writer.favorite_added (mutation.release_id);
+                case "remove_favorite":
+                    return writer.favorite_removed (mutation.release_id);
+                case "add_collection":
+                    return writer.collection_added (mutation.release_id, mutation.collection_type ?? "");
+                case "remove_collection":
+                    return writer.collection_removed (mutation.release_id, mutation.collection_type ?? "");
+                default:
+                    return true;
+            }
         }
 
         public bool move_collection (int release_id, string from_tag, string to_tag) {
@@ -203,16 +256,34 @@ namespace Kitsune {
             if (removed == null && added == null) {
                 return false;
             }
+            unowned var from_definition = CollectionRegistry.find_by_tag (from_tag);
+            unowned var to_definition = CollectionRegistry.find_by_tag (to_tag);
+            bool accepted;
+            if (from_definition != null && to_definition != null) {
+                // Collection-to-collection enqueues only the destination ADD.
+                accepted = writer.collection_moved (release_id, from_definition.api_type, to_definition.api_type);
+            } else {
+                MembershipMutation[] mutations = {};
+                if (from_definition != null) {
+                    mutations += new MembershipMutation ("remove_collection", release_id, from_definition.api_type);
+                } else if (from_tag == "favorites") {
+                    mutations += new MembershipMutation ("remove_favorite", release_id);
+                }
+                if (to_definition != null) {
+                    mutations += new MembershipMutation ("add_collection", release_id, to_definition.api_type);
+                } else if (to_tag == "favorites") {
+                    mutations += new MembershipMutation ("add_favorite", release_id);
+                }
+                accepted = apply_membership_mutations (mutations);
+            }
+            if (!accepted) {
+                return false;
+            }
             try {
                 tags_store.save (added ?? working);
             } catch (GLib.Error error) {
                 storage_warning (error.message);
                 return false;
-            }
-            unowned var from_definition = CollectionRegistry.find_by_tag (from_tag);
-            unowned var to_definition = CollectionRegistry.find_by_tag (to_tag);
-            if (from_definition != null && to_definition != null) {
-                writer.collection_moved (release_id, from_definition.api_type, to_definition.api_type);
             }
             tags_changed (release_id);
             return true;
@@ -264,6 +335,18 @@ namespace Kitsune {
 
         public bool save_position (int release_id, double ordinal, double position,
                                    string? episode_id = null, Release? meta = null) {
+            // Resolve the episode ID before writing so the durable intent
+            // carries it even when the caller omitted it.
+            string? resolved = episode_id ?? positions.get_episode_id (release_id, ordinal);
+            bool existed = positions.get_position (release_id, ordinal) != 0.0;
+            if (position <= 5.0 && !existed) {
+                return false;
+            }
+            if (resolved != null && resolved.length > 0) {
+                if (!writer.timecode_saved (release_id, resolved, position, false)) {
+                    return false;
+                }
+            }
             try {
                 if (!positions.save_position (release_id, ordinal, position, episode_id)) {
                     return false;
@@ -272,31 +355,29 @@ namespace Kitsune {
                 storage_warning (error.message);
                 return false;
             }
-            after_position_write (release_id,
-                episode_id ?? positions.get_episode_id (release_id, ordinal),
-                position, false, meta);
+            after_position_write (release_id, position, meta);
             return true;
         }
 
         public bool mark_completed (int release_id, double ordinal,
                                     string? episode_id = null, Release? meta = null) {
+            string? resolved = episode_id ?? positions.get_episode_id (release_id, ordinal);
+            if (resolved != null && resolved.length > 0) {
+                if (!writer.timecode_saved (release_id, resolved, -1.0, true)) {
+                    return false;
+                }
+            }
             try {
                 positions.mark_completed (release_id, ordinal, episode_id);
             } catch (GLib.Error error) {
                 storage_warning (error.message);
                 return false;
             }
-            after_position_write (release_id,
-                episode_id ?? positions.get_episode_id (release_id, ordinal),
-                -1.0, true, meta);
+            after_position_write (release_id, -1.0, meta);
             return true;
         }
 
-        private void after_position_write (int release_id, string? episode_id,
-                                           double position, bool is_watched, Release? meta) {
-            if (episode_id != null && episode_id.length > 0) {
-                writer.timecode_saved (release_id, episode_id, position, is_watched);
-            }
+        private void after_position_write (int release_id, double position, Release? meta) {
             positions_changed (release_id);
             if (!gate ("auto-collections-watch-events")) {
                 return;
@@ -326,20 +407,23 @@ namespace Kitsune {
 
         public bool mark_all_watched (Release release) {
             var marks = new EpisodeMark[0];
+            TimecodeMutation[] mutations = {};
             foreach (var episode in release.episodes) {
                 marks += new EpisodeMark (episode.ordinal,
                     episode.id.length > 0 ? episode.id : null);
+                if (episode.id.length > 0) {
+                    mutations += new TimecodeMutation (release.id, episode.id, -1.0, true);
+                }
+            }
+            // One bulk writer call before the positions write.
+            if (!writer.timecodes_saved (mutations)) {
+                return false;
             }
             try {
                 positions.mark_completed_many (release.id, marks);
             } catch (GLib.Error error) {
                 storage_warning (error.message);
                 return false;
-            }
-            foreach (var episode in release.episodes) {
-                if (episode.id.length > 0) {
-                    writer.timecode_saved (release.id, episode.id, -1.0, true);
-                }
             }
             positions_changed (release.id);
             if (gate ("auto-collections-watch-events")) {
@@ -355,8 +439,16 @@ namespace Kitsune {
 
         public bool unmark_all (Release release) {
             var ordinals = new double[0];
+            TimecodeMutation[] mutations = {};
             foreach (var episode in release.episodes) {
                 ordinals += episode.ordinal;
+                if (episode.id.length > 0) {
+                    mutations += new TimecodeMutation (release.id, episode.id, 0.0, false);
+                }
+            }
+            // One bulk writer call before the positions write.
+            if (!writer.timecodes_saved (mutations)) {
+                return false;
             }
             try {
                 if (!positions.remove_positions (release.id, ordinals)) {
@@ -365,11 +457,6 @@ namespace Kitsune {
             } catch (GLib.Error error) {
                 storage_warning (error.message);
                 return false;
-            }
-            foreach (var episode in release.episodes) {
-                if (episode.id.length > 0) {
-                    writer.timecode_saved (release.id, episode.id, 0.0, false);
-                }
             }
             positions_changed (release.id);
             return true;
