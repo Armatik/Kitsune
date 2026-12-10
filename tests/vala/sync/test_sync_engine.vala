@@ -464,9 +464,23 @@ private class QuarantineCase : EngineCase {
         // Retry now with the server still rejecting: attempt counts advance
         // from 1 to 2, proving force_drain preserved them.
         f.engine.force_drain ();
-        yield wait_until (() => f.engine.queue_has_errors &&
-            Kitsune.PendingQueueStore.load (f.paths.data_dir.get_child ("pending_ops.json"))
-                .snapshot.get_operations ()[0].attempt_count == 2);
+        // force_drain dispatches the single membership before the timecode
+        // batch, so operations[0] can reach attempt 2 before the batch failure
+        // snapshot lands. Wait until EVERY stored operation reached 2 (i.e. the
+        // batch completion is persisted) before asserting, to avoid the race.
+        yield wait_until (() => {
+            var stored = Kitsune.PendingQueueStore.load (
+                f.paths.data_dir.get_child ("pending_ops.json")).snapshot.get_operations ();
+            if (stored.length != 3) {
+                return false;
+            }
+            foreach (var operation in stored) {
+                if (operation.attempt_count != 2) {
+                    return false;
+                }
+            }
+            return true;
+        });
         all = Kitsune.PendingQueueStore.load (
             f.paths.data_dir.get_child ("pending_ops.json")).snapshot.get_operations ();
         foreach (var operation in all) {

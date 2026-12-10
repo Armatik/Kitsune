@@ -588,8 +588,10 @@ private void test_library_mixed_moves () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
-// An injected enqueue_many failure for a mixed move leaves no partial intent
-// and no local mutation; pre-existing operations stay untouched.
+// An injected enqueue_many failure for EVERY mixed move that needs multiple
+// synced operations leaves no partial intent and no local mutation;
+// pre-existing operations stay untouched. Covers collection->favorites,
+// favorites->collection (reverse-order bulk) and set_membership eviction.
 private void test_library_mixed_move_atomic_failure () {
     var directory = StoreTest.make_directory ();
     var writer = new RecordingWriter ();
@@ -598,34 +600,78 @@ private void test_library_mixed_move_atomic_failure () {
     writer.queue = make_queue (library, counting);
     var queue = writer.queue;
 
-    assert (library.set_membership ("watching", 44, true));
     try {
         queue.enqueue ("add_favorite", 99, 7, empty_object ());
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
     }
-    string[] moves = {"favorites", "watched"};
-    foreach (var destination in moves) {
-        // The failed move left the source membership intact.
-        int size_before = queue.size;
-        counting.fail_queue = true;
-        assert (!library.move_collection (44, "watching", destination));
-        counting.fail_queue = false;
-        assert (queue.size == size_before);
-        var tags = library.tags_snapshot ();
-        assert (tags.release_ids_for_tag ("watching").length == 1);
-        if (destination == "favorites") {
-            assert (!tags.is_favorited (44));
-        } else {
-            assert (tags.release_ids_for_tag ("watched").length == 0);
-        }
+
+    // collection -> favorites: remove_collection + add_favorite.
+    assert (library.set_membership ("watching", 44, true));
+    int size_before = queue.size;
+    int bulk_before = writer.bulk_membership_calls;
+    counting.fail_queue = true;
+    assert (!library.move_collection (44, "watching", "favorites"));
+    counting.fail_queue = false;
+    assert (writer.bulk_membership_calls == bulk_before + 1);
+    assert (writer.calls[writer.calls.length - 1] ==
+        "members:remove_collection:WATCHING,add_favorite");
+    assert (queue.size == size_before);
+    var tags = library.tags_snapshot ();
+    assert (tags.release_ids_for_tag ("watching").length == 1);
+    assert (!tags.is_favorited (44));
+
+    // favorites -> collection: remove_favorite + add_collection (reverse order).
+    assert (library.set_membership ("favorites", 46, true));
+    size_before = queue.size;
+    bulk_before = writer.bulk_membership_calls;
+    counting.fail_queue = true;
+    assert (!library.move_collection (46, "favorites", "watching"));
+    counting.fail_queue = false;
+    assert (writer.bulk_membership_calls == bulk_before + 1);
+    assert (writer.calls[writer.calls.length - 1] ==
+        "members:remove_favorite,add_collection:WATCHING");
+    assert (queue.size == size_before);
+    tags = library.tags_snapshot ();
+    assert (tags.is_favorited (46));
+    assert (tags.release_ids_for_tag ("watching").length == 1); // only 44, not 46
+    foreach (var release_id in tags.release_ids_for_tag ("watching")) {
+        assert (release_id != 46);
     }
-    // The pre-existing operation survived every failed batch unchanged.
+
+    // set_membership eviction bulk: planned member evicted + watching added.
+    assert (library.set_membership ("planned", 47, true));
+    size_before = queue.size;
+    bulk_before = writer.bulk_membership_calls;
+    counting.fail_queue = true;
+    assert (!library.set_membership ("watching", 47, true));
+    counting.fail_queue = false;
+    assert (writer.bulk_membership_calls == bulk_before + 1);
+    assert (writer.calls[writer.calls.length - 1] ==
+        "members:remove_collection:PLANNED,add_collection:WATCHING");
+    assert (queue.size == size_before);
+    tags = library.tags_snapshot ();
+    assert (tags.release_ids_for_tag ("planned").length == 1);
+    foreach (var release_id in tags.release_ids_for_tag ("watching")) {
+        assert (release_id != 47);
+    }
+
+    // The pre-existing operation survived every failed batch unchanged, and
+    // no partial REMOVE/ADD from any failed move leaked into the queue.
     var ops = queue.peek_ready (0.0);
     bool found = false;
     foreach (var operation in ops) {
         if (operation.operation == "add_favorite" && operation.release_id == 99) {
             found = true;
+        }
+        // Every move failed, so no REMOVE part leaked anywhere.
+        assert (operation.operation != "remove_favorite");
+        assert (operation.operation != "remove_collection");
+        // The only WATCHING ADD is release 44's seed; the failed favorites->
+        // watching (46) and eviction (47) must not have leaked a destination ADD.
+        if (operation.operation == "add_collection" &&
+            operation.payload.get_object ().get_string_member ("collection_type") == "WATCHING") {
+            assert (operation.release_id == 44);
         }
     }
     assert (found);
