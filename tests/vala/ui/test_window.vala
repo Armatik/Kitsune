@@ -1225,9 +1225,13 @@ private void test_narrow_sheet_auth_row_navigates_to_profile () {
     assert (row != null && row.title == "Fox");
     var list = row.get_parent () as Gtk.ListBox;
     assert (list != null && list.selection_mode == Gtk.SelectionMode.NONE);
+    var gesture = row_click_gesture (row);
+    assert (gesture != null);
+    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
     GLib.Signal.emit_by_name (list, "row-activated", row);
     assert (spin_until (() => content_stack (window).visible_child_name == "profile"));
     assert (find_descendant (window, typeof (Kitsune.ProfileView)) != null);
+    assert (count_auth_dialogs () == 0);
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -1257,6 +1261,93 @@ private void test_backoff_sync_does_not_loop_drain () {
     // The backoff op is not dispatched early nor reset by idle drains.
     assert (f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 1);
     assert (f.engine.queue_size == 1);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private int count_auth_dialogs () {
+    int count = 0;
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        if (find_descendant (toplevel, typeof (Kitsune.AuthDialog)) != null) {
+            count++;
+        }
+    }
+    return count;
+}
+
+private Gtk.GestureClick? row_click_gesture (Gtk.Widget row) {
+    var controllers = row.observe_controllers ();
+    for (uint i = 0; i < controllers.get_n_items (); i++) {
+        var gesture = controllers.get_item (i) as Gtk.GestureClick;
+        if (gesture != null) {
+            return gesture;
+        }
+    }
+    return null;
+}
+
+// A real pointer click on the sheet row fires BOTH the row-level
+// GestureClick released and the ListBox row-activated in one event cycle.
+// Exactly one AuthDialog must result; after close a fresh one may open.
+private void test_narrow_sheet_single_dialog_per_click () {
+    critical_count = 0;
+    string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
+    GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
+    var f = new WindowSessionFixture ();
+    var window = f.show_window ();
+    if (previous_width == null) {
+        GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
+    } else {
+        GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", previous_width, true);
+    }
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    var row = narrow_sheet_row (window);
+    assert (row != null);
+    var list = row.get_parent () as Gtk.ListBox;
+    assert (list != null);
+    var gesture = row_click_gesture (row);
+    assert (gesture != null);
+
+    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
+    GLib.Signal.emit_by_name (list, "row-activated", row);
+    assert (count_auth_dialogs () == 1);
+    var first = find_auth_dialog ();
+    assert (first != null);
+    first.close ();
+    assert (spin_until (() => count_auth_dialogs () == 0));
+
+    // Fresh dialog per open after close, still exactly one per click.
+    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
+    GLib.Signal.emit_by_name (list, "row-activated", row);
+    assert (count_auth_dialogs () == 1);
+    var second = find_auth_dialog ();
+    assert (second != null && second != first);
+    second.close ();
+    assert (spin_until (() => count_auth_dialogs () == 0));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+// The wide sidebar and the expired banner share show_auth_dialog; an open
+// request while a dialog is live must not stack a second one.
+private void test_auth_dialog_does_not_stack () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    var window = f.show_window ();
+    auth_sidebar (window).select_row (auth_row (window));
+    assert (count_auth_dialogs () == 1);
+    var banner = expired_banner (window);
+    GLib.Signal.emit_by_name (banner, "button-clicked");
+    auth_sidebar (window).select_row (auth_row (window));
+    assert (count_auth_dialogs () == 1);
+    var dialog = find_auth_dialog ();
+    dialog.close ();
+    assert (spin_until (() => count_auth_dialogs () == 0));
+    auth_sidebar (window).select_row (auth_row (window));
+    assert (count_auth_dialogs () == 1);
+    find_auth_dialog ().close ();
+    assert (spin_until (() => count_auth_dialogs () == 0));
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -1291,6 +1382,8 @@ public int main (string[] args) {
     Test.add_func ("/window/tag-sync-badge", test_tag_sync_badge_builtin_only_and_follows_session);
     Test.add_func ("/window/narrow-sheet-auth-row", test_narrow_sheet_auth_row_opens_dialog);
     Test.add_func ("/window/narrow-sheet-profile-nav", test_narrow_sheet_auth_row_navigates_to_profile);
+    Test.add_func ("/window/narrow-sheet-single-dialog", test_narrow_sheet_single_dialog_per_click);
+    Test.add_func ("/window/auth-dialog-no-stacking", test_auth_dialog_does_not_stack);
     Test.add_func ("/window/backoff-sync-no-drain-loop", test_backoff_sync_does_not_loop_drain);
     return Test.run ();
 }

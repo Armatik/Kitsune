@@ -57,6 +57,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private ulong[] sync_handlers = {};
     private ulong close_handler = 0;
     private ulong narrow_auth_handler = 0;
+    private AuthDialog? active_auth_dialog = null;
     private bool restored_started = false;
     // One-shot guard for the post-MERGE drain kick (see on_logged_in).
     private bool merge_drain_pending = false;
@@ -268,9 +269,22 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (session == null) {
             return;
         }
+        // One live dialog per window: a real sheet-row click fires both the
+        // row GestureClick and the ListBox row-activated in the same event
+        // cycle, and banner/sidebar requests can overlap an open dialog.
+        // The second request in a cycle must not stack a duplicate.
+        if (active_auth_dialog != null) {
+            return;
+        }
         // Fresh dialog per open: AuthDialog's cancellable is single-use and
         // stays cancelled after close.
         var dialog = new AuthDialog (session);
+        active_auth_dialog = dialog;
+        dialog.closed.connect (() => {
+            if (active_auth_dialog == dialog) {
+                active_auth_dialog = null;
+            }
+        });
         dialog.present (this);
     }
 
@@ -808,6 +822,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (narrow_auth_handler != 0 && narrow_auth_list != null) {
             GLib.SignalHandler.disconnect (narrow_auth_list, narrow_auth_handler);
             narrow_auth_handler = 0;
+        }
+        if (active_auth_dialog != null) {
+            var dialog = active_auth_dialog;
+            active_auth_dialog = null;
+            dialog.close ();
         }
         base.dispose ();
     }
