@@ -8,6 +8,14 @@ internal class ApiTestServer : Object {
     internal string authorization = "";
     internal string user_agent = "";
     internal string request_body = "";
+    internal string[] requests = {};
+    internal string token_response = "{\"token\":\"fixture-token\"}";
+    internal string otp_response = "{\"code\":\"058 701\",\"remaining_time\":60}";
+    internal string profile_response = "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}";
+    internal string favorites_response = "[1,2]";
+    internal string collections_response = "[{\"release_id\":1,\"type_of_collection\":\"WATCHING\"},[2,\"WATCHED\"]]";
+    internal string timecodes_response = "[]";
+    internal uint mutation_status = 204;
 
     internal bool delayed_request_arrived = false;
     internal bool late_io_finished = false;
@@ -84,6 +92,40 @@ internal class ApiTestServer : Object {
         authorization = message.get_request_headers ().get_one ("Authorization") ?? "";
         user_agent = message.get_request_headers ().get_one ("User-Agent") ?? "";
         request_body = (string) message.get_request_body ().flatten ().get_data ();
+        requests += "%s %s".printf (method, path);
+
+        if (path == "/accounts/users/auth/login" || path == "/accounts/otp/login") {
+            respond (message, 200, "application/json", token_response.data);
+            return;
+        }
+        if (path == "/accounts/users/me/profile") {
+            respond (message, 200, "application/json", profile_response.data);
+            return;
+        }
+        if (path == "/accounts/users/me/favorites/ids") {
+            respond (message, 200, "application/json", favorites_response.data);
+            return;
+        }
+        if (path == "/accounts/users/me/collections/ids") {
+            respond (message, 200, "application/json", collections_response.data);
+            return;
+        }
+        if (path == "/accounts/users/me/views/timecodes" && method == "GET") {
+            respond (message, 200, "application/json", timecodes_response.data);
+            return;
+        }
+        if (path == "/accounts/otp/get") {
+            respond (message, 200, "application/json", otp_response.data);
+            return;
+        }
+        if (path == "/accounts/users/auth/logout" ||
+            path == "/accounts/users/me/favorites" ||
+            path == "/accounts/users/me/collections" ||
+            path == "/accounts/users/me/views/timecodes") {
+            message.set_status (mutation_status, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+            return;
+        }
 
         if (path == "/slow" || path.has_prefix ("/accounts/slow/")) {
             delayed_request_arrived = true;

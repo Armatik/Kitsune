@@ -16,12 +16,20 @@ namespace Kitsune {
 
         public string base_url { get; construct; }
         public string version { get; construct; }
-        public string? token { get; set; }
+        private string? _token;
+        public string? token {
+            get { return _token; }
+            set {
+                _token = value;
+                token_generation++;
+            }
+        }
+        public uint64 token_generation { get; private set; }
         public bool offline { get; private set; }
         public uint request_timeout_ms { get; construct; }
         public uint offline_timeout_ms { get; construct; }
 
-        public signal void token_rejected ();
+        public signal void token_rejected (string rejected_token, uint64 rejected_generation);
         public signal void network_error ();
         public signal void network_ok ();
 
@@ -66,9 +74,11 @@ namespace Kitsune {
         private async void perform_request (string method, string path, Json.Node? body, RequestState state) {
             try {
                 var message = new Soup.Message (method, base_url + path);
-                bool authenticated = token != null && token.length > 0;
+                string? captured_token = token;
+                uint64 captured_generation = token_generation;
+                bool authenticated = captured_token != null && captured_token.length > 0;
                 if (authenticated) {
-                    message.get_request_headers ().append ("Authorization", "Bearer %s".printf (token));
+                    message.get_request_headers ().append ("Authorization", "Bearer %s".printf (captured_token));
                 }
                 if (body != null) {
                     var generator = new Json.Generator ();
@@ -87,7 +97,7 @@ namespace Kitsune {
                     if (status == 401 || status == 403) {
                         if (state.fail (new ApiError.AUTHORIZATION ("HTTP %u".printf (status)))
                             && authenticated && path.has_prefix ("/accounts/")) {
-                            token_rejected ();
+                            token_rejected (captured_token, captured_generation);
                         }
                     } else if (status >= 500) {
                         state.fail (new ApiError.HTTP_SERVER ("HTTP %u".printf (status)));

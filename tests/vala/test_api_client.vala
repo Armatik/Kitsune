@@ -201,6 +201,157 @@ private class ClientOutcome : Object {
     internal int completions = 0;
 }
 
+private class AuthOutcome : Object {
+    internal string? token;
+    internal Kitsune.User? user;
+    internal Json.Node? raw;
+    internal int[] ids = {};
+    internal Kitsune.CollectionEntry[] collections = {};
+    internal Kitsune.ApiError? error;
+    internal int completions = 0;
+}
+
+private AuthOutcome wait_auth (AuthOutcome outcome) {
+    var context = GLib.MainContext.default ();
+    while (outcome.completions == 0) {
+        context.iteration (true);
+    }
+    return outcome;
+}
+
+private AuthOutcome start_login (Kitsune.ApiClient client, bool otp = false) {
+    var outcome = new AuthOutcome ();
+    if (otp) {
+        client.login_otp.begin ("058 701", "device-1", null, (source, result) => {
+            try {
+                outcome.token = client.login_otp.end (result);
+            } catch (Kitsune.ApiError error) {
+                outcome.error = error;
+            }
+            outcome.completions++;
+        });
+    } else {
+        client.login.begin ("fox", "p a s s", null, (source, result) => {
+            try {
+                outcome.token = client.login.end (result);
+            } catch (Kitsune.ApiError error) {
+                outcome.error = error;
+            }
+            outcome.completions++;
+        });
+    }
+    return outcome;
+}
+
+private AuthOutcome start_get_otp (Kitsune.ApiClient client) {
+    var outcome = new AuthOutcome ();
+    client.get_otp.begin ("device-1", null, (source, result) => {
+        try {
+            outcome.raw = client.get_otp.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private AuthOutcome start_profile (Kitsune.ApiClient client) {
+    var outcome = new AuthOutcome ();
+    client.get_profile.begin (null, (source, result) => {
+        try {
+            outcome.user = client.get_profile.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private AuthOutcome start_ids (Kitsune.ApiClient client, bool collections = false) {
+    var outcome = new AuthOutcome ();
+    if (collections) {
+        client.get_collection_ids.begin (null, (source, result) => {
+            try {
+                outcome.collections = client.get_collection_ids.end (result);
+            } catch (Kitsune.ApiError error) {
+                outcome.error = error;
+            }
+            outcome.completions++;
+        });
+    } else {
+        client.get_favorite_ids.begin (null, (source, result) => {
+            try {
+                outcome.ids = client.get_favorite_ids.end (result);
+            } catch (Kitsune.ApiError error) {
+                outcome.error = error;
+            }
+            outcome.completions++;
+        });
+    }
+    return outcome;
+}
+
+private AuthOutcome start_timecodes (Kitsune.ApiClient client) {
+    var outcome = new AuthOutcome ();
+    client.get_timecodes.begin (null, (source, result) => {
+        try {
+            outcome.raw = client.get_timecodes.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private AuthOutcome start_mutation (Kitsune.ApiClient client, string operation) {
+    var outcome = new AuthOutcome ();
+    switch (operation) {
+    case "logout":
+        client.logout.begin (null, (source, result) => {
+            try { client.logout.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    case "add-favorites":
+        client.add_favorites.begin ({1, 2}, null, (source, result) => {
+            try { client.add_favorites.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    case "remove-favorites":
+        client.remove_favorites.begin ({1, 2}, null, (source, result) => {
+            try { client.remove_favorites.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    case "add-collection":
+        client.add_to_collection.begin (1, "WATCHING", null, (source, result) => {
+            try { client.add_to_collection.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    case "remove-collection":
+        client.remove_from_collection.begin ({2}, null, (source, result) => {
+            try { client.remove_from_collection.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    default:
+        var timecodes = new Kitsune.Timecode[] { new Kitsune.Timecode () {
+            episode_id = "ep-1", time = 12.25, is_watched = false
+        }};
+        client.save_timecodes.begin (timecodes, null, (source, result) => {
+            try { client.save_timecodes.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    }
+    return outcome;
+}
+
 private ClientOutcome start_catalog (Kitsune.ApiClient client, int page, int limit, GLib.Cancellable? cancellable = null) {
     var outcome = new ClientOutcome ();
     client.get_catalog.begin (page, limit, cancellable, (source, result) => {
@@ -509,8 +660,131 @@ private void test_cancellation () {
     }
 }
 
+private void test_auth_and_sync_wire_surface () {
+    try {
+        var server = new ApiTestServer ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url));
+
+        var login = wait_auth (start_login (client));
+        assert (login.error == null);
+        assert (login.token == "fixture-token");
+        assert (server.requests[0] == "POST /accounts/users/auth/login");
+        assert (server.request_body.contains ("\"login\":\"fox\""));
+        assert (server.request_body.contains ("\"password\":\"p a s s\""));
+
+        var logout = wait_auth (start_mutation (client, "logout"));
+        assert (logout.error == null);
+        assert (server.requests[1] == "POST /accounts/users/auth/logout");
+        assert (server.request_body == "");
+
+        var otp = wait_auth (start_get_otp (client));
+        assert (otp.error == null);
+        assert (server.requests[2] == "POST /accounts/otp/get");
+        assert (server.request_body == "{\"device_id\":\"device-1\"}");
+        assert (otp.raw.get_object ().get_string_member ("code") == "058 701");
+
+        var otp_login = wait_auth (start_login (client, true));
+        assert (otp_login.error == null);
+        assert (otp_login.token == "fixture-token");
+        assert (server.requests[3] == "POST /accounts/otp/login");
+        assert (server.request_body.contains ("\"code\":\"058 701\""));
+        assert (server.request_body.contains ("\"device_id\":\"device-1\""));
+
+        client.transport.token = "fixture-token";
+        var profile = wait_auth (start_profile (client));
+        assert (profile.error == null);
+        assert (profile.user.id == 7 && profile.user.nickname == "Fox");
+        assert (server.requests[4] == "GET /accounts/users/me/profile");
+        assert (server.authorization == "Bearer fixture-token");
+
+        var favorites = wait_auth (start_ids (client));
+        assert (favorites.error == null);
+        assert (favorites.ids.length == 2 && favorites.ids[0] == 1 && favorites.ids[1] == 2);
+        assert (server.requests[5] == "GET /accounts/users/me/favorites/ids");
+
+        var collections = wait_auth (start_ids (client, true));
+        assert (collections.error == null);
+        assert (collections.collections.length == 2);
+        assert (collections.collections[0].release_id == 1);
+        assert (collections.collections[0].type_of_collection == "WATCHING");
+        assert (collections.collections[1].release_id == 2);
+        assert (collections.collections[1].type_of_collection == "WATCHED");
+        assert (server.requests[6] == "GET /accounts/users/me/collections/ids");
+
+        assert (wait_auth (start_mutation (client, "add-favorites")).error == null);
+        assert (server.requests[7] == "POST /accounts/users/me/favorites");
+        assert (server.request_body == "[{\"release_id\":1},{\"release_id\":2}]");
+        assert (wait_auth (start_mutation (client, "remove-favorites")).error == null);
+        assert (server.requests[8] == "DELETE /accounts/users/me/favorites");
+        assert (server.request_body == "[{\"release_id\":1},{\"release_id\":2}]");
+        assert (wait_auth (start_mutation (client, "add-collection")).error == null);
+        assert (server.requests[9] == "POST /accounts/users/me/collections");
+        assert (server.request_body == "[{\"release_id\":1,\"type_of_collection\":\"WATCHING\"}]");
+        assert (wait_auth (start_mutation (client, "remove-collection")).error == null);
+        assert (server.requests[10] == "DELETE /accounts/users/me/collections");
+        assert (server.request_body == "[{\"release_id\":2}]");
+
+        var timecodes = wait_auth (start_timecodes (client));
+        assert (timecodes.error == null);
+        assert (timecodes.raw.get_node_type () == Json.NodeType.ARRAY);
+        assert (timecodes.raw.get_array ().get_length () == 0);
+        assert (server.requests[11] == "GET /accounts/users/me/views/timecodes");
+        assert (wait_auth (start_mutation (client, "save-timecodes")).error == null);
+        assert (server.requests[12] == "POST /accounts/users/me/views/timecodes");
+        assert (server.request_body.contains ("\"release_episode_id\":\"ep-1\""));
+        assert (server.request_body.contains ("\"time\":12.25"));
+        assert (server.request_body.contains ("\"is_watched\":false"));
+        assert (!server.request_body.contains ("\"episode_id\""));
+
+        server.mutation_status = 201;
+        assert (wait_auth (start_mutation (client, "add-favorites")).error == null);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void assert_auth_decode (AuthOutcome outcome) {
+    assert (outcome.error != null);
+    assert (outcome.error.code == Kitsune.ApiError.DECODE);
+    assert (outcome.completions == 1);
+}
+
+private void test_auth_and_sync_defensive_decoding () {
+    try {
+        var server = new ApiTestServer ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url));
+        string[] invalid_tokens = { "not-json", "{}", "{\"token\":\"\"}", "{\"token\":7}" };
+        foreach (var response in invalid_tokens) {
+            server.token_response = response;
+            assert_auth_decode (wait_auth (start_login (client)));
+            assert_auth_decode (wait_auth (start_login (client, true)));
+        }
+
+        server.otp_response = "[]";
+        assert_auth_decode (wait_auth (start_get_otp (client)));
+        server.profile_response = "[]";
+        assert_auth_decode (wait_auth (start_profile (client)));
+        server.favorites_response = "[1,\"2\"]";
+        assert_auth_decode (wait_auth (start_ids (client)));
+        server.collections_response = "[{\"type_of_collection\":\"WATCHING\"}]";
+        assert_auth_decode (wait_auth (start_ids (client, true)));
+        server.collections_response = "[[1]]";
+        assert_auth_decode (wait_auth (start_ids (client, true)));
+        server.collections_response = "[[1,2]]";
+        assert_auth_decode (wait_auth (start_ids (client, true)));
+        server.timecodes_response = "{}";
+        assert_auth_decode (wait_auth (start_timecodes (client)));
+        server.timecodes_response = "";
+        assert_auth_decode (wait_auth (start_timecodes (client)));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
+    Test.add_func ("/api-client/auth-sync-wire", test_auth_and_sync_wire_surface);
+    Test.add_func ("/api-client/auth-sync-defensive-decoding", test_auth_and_sync_defensive_decoding);
     Test.add_func ("/api-client/base-url", test_base_url_constant);
     Test.add_func ("/api-client/catalog-query-decode", test_catalog_query_and_decode);
     Test.add_func ("/api-client/catalog-errors", test_catalog_errors);

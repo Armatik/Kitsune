@@ -158,7 +158,7 @@ private void test_token_rejected_scope () {
         var fixture = new ApiTestServer ();
         var transport = new Kitsune.ApiTransport (fixture.base_url);
         var rejected = 0;
-        transport.token_rejected.connect (() => rejected++);
+        transport.token_rejected.connect ((rejected_token, rejected_generation) => rejected++);
 
         run_request (transport, "GET", "/status/401");
         assert (rejected == 0);
@@ -187,18 +187,29 @@ private void test_token_cleared_after_send_keeps_rejection () {
             token = "secret-token"
         };
         var rejected = 0;
-        transport.token_rejected.connect (() => rejected++);
+        string rejected_token = "";
+        uint64 rejected_generation = 0;
+        transport.token_rejected.connect ((token, generation) => {
+            rejected++;
+            rejected_token = token;
+            rejected_generation = generation;
+        });
 
         var outcome = start_request (transport, "GET", "/accounts/slow/401");
         wait_for_delayed_request (fixture);
         assert (fixture.authorization == "Bearer secret-token");
+        transport.token = "replacement-token";
         transport.token = null;
+        assert (transport.token_generation == 3);
         finish_late_io (fixture);
         while (outcome.completions == 0) {
             GLib.MainContext.default ().iteration (true);
         }
         assert_error (outcome, new Kitsune.ApiError.AUTHORIZATION ("expected"));
         assert (rejected == 1);
+        assert (rejected_token == "secret-token");
+        assert (rejected_generation == 1);
+        assert (transport.token_generation == 3);
     } catch (GLib.Error error) {
         GLib.error ("Unexpected test error: %s", error.message);
     }
@@ -209,7 +220,7 @@ private void test_token_set_after_send_does_not_reject () {
         var fixture = new ApiTestServer ();
         var transport = new Kitsune.ApiTransport (fixture.base_url);
         var rejected = 0;
-        transport.token_rejected.connect (() => rejected++);
+        transport.token_rejected.connect ((rejected_token, rejected_generation) => rejected++);
 
         var outcome = start_request (transport, "GET", "/accounts/slow/401");
         wait_for_delayed_request (fixture);
@@ -233,7 +244,7 @@ private void test_late_rejection_after_timeout_does_not_emit () {
             token = "secret-token"
         };
         var rejected = 0;
-        transport.token_rejected.connect (() => rejected++);
+        transport.token_rejected.connect ((rejected_token, rejected_generation) => rejected++);
 
         var outcome = start_request (transport, "GET", "/accounts/slow/401");
         wait_for_delayed_request (fixture);
@@ -256,7 +267,7 @@ private void test_late_rejection_after_caller_cancellation_does_not_emit () {
             token = "secret-token"
         };
         var rejected = 0;
-        transport.token_rejected.connect (() => rejected++);
+        transport.token_rejected.connect ((rejected_token, rejected_generation) => rejected++);
         var cancellable = new GLib.Cancellable ();
 
         var outcome = start_request (transport, "GET", "/accounts/slow/403", null, cancellable);
@@ -372,8 +383,21 @@ private void test_cancellation_and_late_completion () {
     }
 }
 
+private void test_token_generation_increments_on_every_assignment () {
+    var transport = new Kitsune.ApiTransport ("http://127.0.0.1:1");
+    assert (transport.token_generation == 0);
+    transport.token = null;
+    assert (transport.token_generation == 1);
+    transport.token = null;
+    assert (transport.token_generation == 2);
+    transport.token = "same";
+    transport.token = "same";
+    assert (transport.token_generation == 4);
+}
+
 public int main (string[] args) {
     Test.init (ref args);
+    Test.add_func ("/api/token-generation", test_token_generation_increments_on_every_assignment);
     Test.add_func ("/api/methods-headers-body", test_methods_headers_and_body);
     Test.add_func ("/api/all-success-statuses", test_all_success_statuses);
     Test.add_func ("/api/decode-and-size-limit", test_decode_and_exact_size_limit);
