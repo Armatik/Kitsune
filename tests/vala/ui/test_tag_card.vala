@@ -13,6 +13,49 @@ private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
     return null;
 }
 
+private Gtk.Image? find_symbolic_image (Gtk.Widget root, string icon_name, int pixel_size) {
+    var image = root as Gtk.Image;
+    if (image != null && image.icon_name == icon_name && image.pixel_size == pixel_size) {
+        return image;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_symbolic_image (child, icon_name, pixel_size);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Widget? find_css_descendant (Gtk.Widget root, string css_class) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.has_css_class (css_class)) {
+            return child;
+        }
+        var found = find_css_descendant (child, css_class);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private int count_emoji_labels (Gtk.Widget root, string emoji, out bool has_backdrop) {
+    int count = 0;
+    has_backdrop = false;
+    var label = root as Gtk.Label;
+    if (label != null && label.get_label () == emoji) {
+        count++;
+        has_backdrop = label.has_css_class ("tag-card-emoji-bg");
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        bool child_backdrop;
+        count += count_emoji_labels (child, emoji, out child_backdrop);
+        has_backdrop = has_backdrop || child_backdrop;
+    }
+    return count;
+}
+
 private bool has_label (Gtk.Widget root, string text) {
     var label = root as Gtk.Label;
     if (label != null && label.get_label () == text) {
@@ -38,8 +81,9 @@ private void test_builtin_card_hides_delete_and_shows_count () {
     assert (has_label (card, "2"));
     var delete_button = find_descendant (card, typeof (Gtk.Button)) as Gtk.Button;
     assert (delete_button != null && !delete_button.visible);
-    // Emoji icon and blurred backdrop label both carry the emoji.
-    assert (has_label (card, "⭐"));
+    bool has_backdrop;
+    assert (count_emoji_labels (card, "⭐", out has_backdrop) >= 2);
+    assert (has_backdrop);
 }
 
 private void test_custom_card_emits_delete_requested () {
@@ -58,11 +102,11 @@ private void test_symbolic_and_color_icons_render () {
     var symbolic = make_tag ("watching", "Watching", "symbolic",
         "net.armatik.Kitsune.starred-symbolic", true, new int[0]);
     var card = new Kitsune.TagCard (symbolic);
-    assert (find_descendant (card, typeof (Gtk.Image)) != null);
+    assert (find_symbolic_image (card, "net.armatik.Kitsune.starred-symbolic", 36) != null);
 
     var color = make_tag ("abcd1234", "Blue tag", "color", "blue", false, new int[0]);
     var color_card = new Kitsune.TagCard (color);
-    assert (find_descendant (color_card, typeof (Gtk.Box)) != null);
+    assert (find_css_descendant (color_card, "tag-card-color-circle") != null);
     assert (Kitsune.TagStyle.color_hex ("blue") == "#3584e4");
     assert (Kitsune.TagStyle.color_hex ("unknown") == "#6e7781");
     assert (Kitsune.TagStyle.display_name (symbolic) == "Watching");
