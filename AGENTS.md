@@ -62,16 +62,18 @@ src/kitsune/
         └── *.blp           # Blueprint widget definitions (5 files)
 ```
 
-The optional `src/vala/` tree is a separate native executable (`kitsune-vala`), not code loaded into the Python process. The core/api/storage/platform foundation, a real read-only catalog→release slice, the local library core, and the local-only Favorites and Tags UI are implemented: catalog pagination, poster image loading and caching, catalog↔release navigation, offline handling, watch-position mutations, tags, episode index, raw release cache, auto-collections and a local Library facade with Python 1.0.0 rollback coverage. Sync, player, auth, and Android remain later phases. The default build stays Python (`-Dvala=disabled`); the opt-in preview is enabled with `-Dvala=enabled`, uses `net.armatik.Kitsune.Devel`, and does not access the stable Python profile.
+The optional `src/vala/` tree is a separate native executable (`kitsune-vala`), not code loaded into the Python process. The core/api/storage/platform foundation, a real read-only catalog→release slice, the local library core, and the local-only Favorites and Tags UI are implemented: catalog pagination, poster image loading and caching, catalog↔release navigation, offline handling, watch-position mutations, tags, episode index, raw release cache, auto-collections and a local Library facade with Python 1.0.0 rollback coverage. Phase 4 adds account authentication and synchronization: credentials/OTP login, persistent generation-safe sessions, queue-backed favorites/collections/timecode sync, merge/pull/reindex, account cleanup, and functional auth/profile UI with Python 1.0.0 rollback and fixture-only acceptance coverage. The video player and Android remain later phases. The default build stays Python (`-Dvala=disabled`); the opt-in preview is enabled with `-Dvala=enabled`, uses `net.armatik.Kitsune.Devel`, and does not access the stable Python profile.
 
 ```
 src/vala/
 ├── core/       # Models, media URL resolution, JSON helpers
 ├── api/        # ApiTransport/ApiClient (Soup3), request state, API errors
-├── storage/    # Atomic writes, storage paths/status, read-only watch-position and pending-queue stores
-├── platform/   # Token store interfaces
-├── ui/         # Catalog/release/tags views, tag popover/create dialog, image loader, widgets/ (content grid, release card, tag card)
-├── window.vala # Navigation window
+├── auth/       # SessionManager, OTP challenge, account data wiper interface
+├── storage/    # Atomic writes, storage paths/status, watch-position/pending-queue stores, Library facade
+├── sync/       # PendingQueue and SyncEngine (drain, merge/pull/reindex, wipe)
+├── platform/   # Token store interfaces and libsecret backend
+├── ui/         # Catalog/release/tags/auth/profile views, dialogs, image loader, widgets/
+├── window.vala # Navigation window, auth/profile rows, expired banner
 └── application.vala, main.vala
 ```
 
@@ -131,7 +133,7 @@ For the full architecture + stage-by-stage history see
 - **Widget** (10): episode_logic, content_grid, tags_view, catalog_view,
   genres_view, release_card, tag_card, release_view, player_view,
   profile_view — need xvfb-run, `is_parallel: false`
-- **Native Vala** (36, only with `-Dvala=enabled`): core/api/storage/platform and local-library unit tests, UI widget/view tests, `vala_rollback`, `vala_rollback_library`, `vala-version` (exact stdout `1.0.0`), `vala_preview_smoke` (isolated temp HOME/XDG dirs, unreachable loopback API; alive ≥2s under X11, no CRITICAL), `vala_slice_smoke` (real catalog→release flow against a local fixture server, wide+narrow), tag widget/view tests (`vala_tag_card`, `vala_tag_popover`, `vala_tags_view`), and `vala_library_smoke` (offline cache browsing, favorite roundtrip and narrow bottom-bar flow against a local fixture server; zero non-GET requests). Run the X11 tests through `tests/run-xwayland.sh`. The enabled suite runs in the `vala-dev` container plus host Xwayland; its Python environment lacks `idna`, so the enabled Python tests are not all runnable there — the host default suite (30/30) remains the Python regression gate.
+- **Native Vala** (43, only with `-Dvala=enabled`): core/api/storage/auth/sync/platform and local-library unit tests, UI widget/view tests, `vala_session`, `vala_pending_queue`, `vala_sync_engine`, `vala_auth_dialog`, `vala_profile_view`, `vala_rollback`, `vala_rollback_library`, `vala_rollback_sync`, `vala-version` (exact stdout `1.0.0`), `vala_preview_smoke`, `vala_slice_smoke`, `vala_library_smoke`, and `vala_auth_sync_smoke` (wide/narrow real credentials/OTP login, expired relogin, sync/retry/logout against loopback API and a private D-Bus/mock Secret Service; Devel-only token audit). Run the X11 tests through `tests/run-xwayland.sh`, which guarantees the requested virtual geometry or fails fast. The enabled suite runs in the `vala-dev` container plus host Xwayland; its Python environment lacks `idna`, so rollback/Python gates run on the host — the host default suite (30/30) remains the Python regression gate. Full enabled suite: 73 tests (30 Python + 43 native).
 - Source of truth for test lists: `tests/meson.build` and `tests/vala/meson.build`
 - Fixtures in `conftest.py`: `mock_client` (StubClient), `mock_tags`, `mock_cache`, `sample_release`, `sample_genre`, `sample_tag`
 
