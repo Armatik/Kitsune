@@ -259,11 +259,12 @@ private Kitsune.Library make_window_library (string directory) {
     }
 }
 
-private Kitsune.Window show_window_with_library (WindowEndpoints endpoints, Kitsune.Library library) {
+private Kitsune.Window show_window_with_library (WindowEndpoints endpoints, Kitsune.Library library,
+                                                   GLib.Settings? settings = null) {
     var transport = new Kitsune.ApiTransport (endpoints.base_url);
     var client = new Kitsune.ApiClient (transport);
     var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-XXXXXX"));
-    var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache), library);
+    var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache), library, settings);
     window.present ();
     return window;
 }
@@ -387,13 +388,74 @@ private Gtk.Button[] collect_nav_buttons (Gtk.Widget root) {
     return buttons;
 }
 
+private string nav_button_label (Gtk.Button button) {
+    var box = button.child as Gtk.Box;
+    for (var child = box.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var label = child as Gtk.Label;
+        if (label != null) {
+            return label.label;
+        }
+    }
+    return "";
+}
+
+private void test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-mobile-settings-XXXXXX");
+    var library = make_window_library (directory);
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    settings.set_boolean ("navbar-sync", false);
+    settings.set_string ("navbar-desktop", "[\"tags\",\"catalog\"]");
+    settings.set_string ("navbar-mobile", "[\"catalog\",\"tags\"]");
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    window.set_default_size (1000, 700);
+    assert (spin_until (() => multi.layout_name == "wide"));
+
+    var stack = content_stack (window);
+    var sidebar = sidebar_list (window);
+    sidebar.select_row (sidebar.get_row_at_index (1));
+    assert (spin_until (() => stack.visible_child_name == "catalog"));
+    sidebar.select_row (sidebar.get_row_at_index (0));
+    assert (spin_until (() => stack.visible_child_name == "tags"));
+
+    window.set_default_size (480, 700);
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    var nav_buttons = collect_nav_buttons (window);
+    assert (nav_buttons.length == 2);
+    assert (nav_button_label (nav_buttons[0]) == "Catalog");
+    assert (nav_button_label (nav_buttons[1]) == "Favorites");
+    assert (stack.visible_child_name == "tags");
+    assert (nav_buttons[1].has_css_class ("nav-tab-active"));
+    var narrow_tabs = nav_buttons[0].get_parent () as Gtk.Box;
+
+    window.set_default_size (1000, 700);
+    assert (spin_until (() => multi.layout_name == "wide"));
+    nav_buttons = collect_nav_buttons (narrow_tabs);
+    assert (nav_button_label (nav_buttons[0]) == "Favorites");
+    assert (nav_buttons[0].has_css_class ("nav-tab-active"));
+    assert (stack.visible_child_name == "tags");
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_tag_pill_pushes_tag_releases_page () {
     critical_count = 0;
+    string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
+    GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-pill-XXXXXX");
     var library = make_window_library (directory);
     assert (library.set_membership ("favorites", 1, true));
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library);
+    if (previous_width == null) {
+        GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
+    } else {
+        GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", previous_width, true);
+    }
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
     var nav = navigation_view (window);
     var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
     assert (spin_until (() => catalog_flowbox (catalog).get_first_child () != null));
@@ -405,6 +467,13 @@ private void test_tag_pill_pushes_tag_releases_page () {
     assert (pill != null);
     pill.clicked ();
     assert (spin_until (() => find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null));
+    var releases = nav.visible_page.child as Kitsune.TagReleasesView;
+    var releases_grid = find_descendant (releases, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (releases_grid.get_max_children_per_line () == 1);
+    window.set_default_size (1000, 700);
+    assert (spin_until (() => multi.layout_name == "wide" && releases_grid.get_max_children_per_line () == 6));
+    window.set_default_size (480, 700);
+    assert (spin_until (() => multi.layout_name == "narrow" && releases_grid.get_max_children_per_line () == 1));
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -535,6 +604,7 @@ public int main (string[] args) {
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);
     Test.add_func ("/window/tags-navigation", test_tags_tab_navigation_and_header_matrix);
     Test.add_func ("/window/narrow-bottom-bar", test_narrow_bottom_bar_switches_tabs);
+    Test.add_func ("/window/narrow-mobile-settings", test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab);
     Test.add_func ("/window/tag-pill-page", test_tag_pill_pushes_tag_releases_page);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);

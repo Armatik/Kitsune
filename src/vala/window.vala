@@ -177,7 +177,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         }
         narrow_tab_ids = {};
         narrow_tab_buttons = {};
-        foreach (var tab_id in visible_tab_ids (true)) {
+        foreach (var tab_id in visible_tab_ids (narrow)) {
             if (narrow_tab_ids.length >= 3) {
                 break;
             }
@@ -484,18 +484,30 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     [GtkCallback]
     private void on_narrow_apply () {
         narrow = true;
+        build_bottom_bar ();
+        update_nav_tabs (content_stack.visible_child_name);
         catalog_view.set_narrow (true);
         if (tags_view != null) {
             tags_view.set_narrow (true);
+        }
+        var pushed_tag_page = nav_view.visible_page.child as TagReleasesView;
+        if (pushed_tag_page != null) {
+            pushed_tag_page.set_narrow (true);
         }
     }
 
     [GtkCallback]
     private void on_narrow_unapply () {
         narrow = false;
+        build_bottom_bar ();
+        update_nav_tabs (content_stack.visible_child_name);
         catalog_view.set_narrow (false);
         if (tags_view != null) {
             tags_view.set_narrow (false);
+        }
+        var pushed_tag_page = nav_view.visible_page.child as TagReleasesView;
+        if (pushed_tag_page != null) {
+            pushed_tag_page.set_narrow (false);
         }
     }
 
