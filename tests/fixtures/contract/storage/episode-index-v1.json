@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "index": {
+    "episode-42-1": {"release_id": 42, "ordinal": 1.0},
+    "episode-42-2": {"release_id": 42, "ordinal": 2.5}
+  }
+}
