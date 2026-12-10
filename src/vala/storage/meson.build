@@ -10,4 +10,7 @@ kitsune_storage_sources = files(
   'watch-positions.vala',
   'tags-store.vala',
   'episode-index-store.vala',
+  'release-cache.vala',
+  'auto-collections.vala',
+  'library.vala',
 )

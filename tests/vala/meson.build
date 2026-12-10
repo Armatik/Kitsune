@@ -22,6 +22,13 @@ test('vala_rollback', py_installation,
   timeout: 60,
 )
 
+test('vala_rollback_library', py_installation,
+  args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_library.py', '-v'],
+  env: vala_rollback_env,
+  is_parallel: false,
+  timeout: 120,
+)
+
 vala_native_library_smoke = executable('vala-native-library-smoke',
   'test_native_library_smoke.vala',
   dependencies: kitsune_vala_dep,

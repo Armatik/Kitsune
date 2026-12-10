@@ -85,3 +85,51 @@ vala_episode_index_store_tests = executable('vala-episode-index-store-tests',
 test('vala_episode_index_store', vala_episode_index_store_tests,
   env: vala_test_env,
 )
+
+vala_release_cache_tests = executable('vala-release-cache-tests',
+  'test_release_cache.vala',
+  'store-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_release_cache', vala_release_cache_tests,
+  env: vala_test_env,
+)
+
+vala_auto_collections_tests = executable('vala-auto-collections-tests',
+  'test_auto_collections.vala',
+  'store-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_auto_collections', vala_auto_collections_tests,
+  env: vala_test_env,
+)
+
+fs = import('fs')
+
+vala_test_schemas = custom_target('vala-test-schemas',
+  input: meson.project_source_root() / 'data' / 'net.armatik.Kitsune.gschema.xml',
+  output: 'gschemas.compiled',
+  command: [find_program('sh'), '-c',
+    'cp "$1" "$2/" && glib-compile-schemas "$2"', 'sh', '@INPUT@', '@OUTDIR@'],
+)
+
+vala_library_tests = executable('vala-library-tests',
+  'test_library.vala',
+  'store-test-utils.vala',
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+vala_library_env = environment()
+vala_library_env.set('KITSUNE_CONTRACT_FIXTURES',
+  meson.project_source_root() / 'tests' / 'fixtures' / 'contract')
+vala_library_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
+vala_library_env.set('GSETTINGS_BACKEND', 'memory')
+
+test('vala_library', vala_library_tests,
+  env: vala_library_env,
+  depends: vala_test_schemas,
+)
