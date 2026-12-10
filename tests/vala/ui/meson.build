@@ -23,8 +23,15 @@ else
   )
 endif
 
+store_test_utils_mirror = configure_file(
+  input: '../storage/store-test-utils.vala',
+  output: 'store-test-utils.vala',
+  copy: true,
+)
+
 vala_release_view_tests = executable('vala-release-view-tests',
   'test_release_view.vala',
+  store_test_utils_mirror,
   dependencies: kitsune_vala_dep,
 )
 
@@ -85,3 +92,46 @@ else
 endif
 
 subdir('widgets')
+
+vala_tag_card_tests = executable('vala-tag-card-tests',
+  'test_tag_card.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+if xvfb_run.found()
+  test('vala_tag_card', xvfb_run,
+    args: ['-a', vala_tag_card_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_tag_card', vala_tag_card_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
+
+vala_posix_dep = meson.get_compiler('vala').find_library('posix')
+
+vala_tag_popover_tests = executable('vala-tag-popover-tests',
+  'test_tag_popover.vala',
+  store_test_utils_mirror,
+  dependencies: [kitsune_vala_dep, vala_posix_dep],
+)
+
+if xvfb_run.found()
+  test('vala_tag_popover', xvfb_run,
+    args: ['-a', vala_tag_popover_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_tag_popover', vala_tag_popover_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
