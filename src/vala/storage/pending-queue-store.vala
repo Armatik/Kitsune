@@ -128,37 +128,6 @@ namespace Kitsune {
             return new PendingQueueStore (target).load_store ();
         }
 
-        private static bool number_member (Json.Object object, string name, out double value) {
-            value = 0.0;
-            if (!object.has_member (name)) {
-                return false;
-            }
-            var node = object.get_member (name);
-            if (node.get_node_type () != Json.NodeType.VALUE) {
-                return false;
-            }
-            if (node.get_value_type () == typeof (double)) {
-                value = object.get_double_member (name);
-                return true;
-            }
-            if (node.get_value_type () == typeof (int64)) {
-                value = (double) object.get_int_member (name);
-                return true;
-            }
-            return false;
-        }
-
-        private static bool integer_member (Json.Object object, string name, out int value) {
-            double number;
-            value = 0;
-            if (!number_member (object, name, out number) || !number.is_finite () ||
-                number < int.MIN || number > int.MAX) {
-                return false;
-            }
-            value = (int) number;
-            return number == (double) value;
-        }
-
         private PendingQueueLoadResult recover_corrupt (string detail) {
             try {
                 var preserved = CorruptionQuarantine.preserve (target);
@@ -251,12 +220,12 @@ namespace Kitsune {
                 double next_retry_at = 0.0;
                 if (!object.has_member ("id") || object.get_member ("id").get_value_type () != typeof (string) ||
                     !object.has_member ("op") || object.get_member ("op").get_value_type () != typeof (string) ||
-                    !integer_member (object, "release_id", out release_id) ||
-                    !integer_member (object, "user_id", out user_id) ||
+                    !StorageJson.integer_member (object, "release_id", out release_id) ||
+                    !StorageJson.integer_member (object, "user_id", out user_id) ||
                     !object.has_member ("payload") || object.get_member ("payload").get_node_type () != Json.NodeType.OBJECT ||
-                    !number_member (object, "created_at", out created_at) ||
-                    !integer_member (object, "attempt_count", out attempt_count) ||
-                    !number_member (object, "next_retry_at", out next_retry_at) ||
+                    !StorageJson.number_member (object, "created_at", out created_at) ||
+                    !StorageJson.integer_member (object, "attempt_count", out attempt_count) ||
+                    !StorageJson.number_member (object, "next_retry_at", out next_retry_at) ||
                     !object.has_member ("last_error")) {
                     return recover_corrupt ("Pending operation is missing a required field");
                 }

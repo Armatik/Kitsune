@@ -24,5 +24,36 @@ namespace Kitsune {
             }
             return parser.get_root ().copy ();
         }
+
+        internal static bool number_member (Json.Object object, string name, out double value) {
+            value = 0.0;
+            if (!object.has_member (name)) {
+                return false;
+            }
+            var node = object.get_member (name);
+            if (node.get_node_type () != Json.NodeType.VALUE) {
+                return false;
+            }
+            if (node.get_value_type () == typeof (double)) {
+                value = object.get_double_member (name);
+                return true;
+            }
+            if (node.get_value_type () == typeof (int64)) {
+                value = (double) object.get_int_member (name);
+                return true;
+            }
+            return false;
+        }
+
+        internal static bool integer_member (Json.Object object, string name, out int value) {
+            double number;
+            value = 0;
+            if (!number_member (object, name, out number) || !number.is_finite () ||
+                number < int.MIN || number > int.MAX) {
+                return false;
+            }
+            value = (int) number;
+            return number == (double) value;
+        }
     }
 }

@@ -106,26 +106,6 @@ namespace Kitsune {
             return new WatchPositionsStore (target).load_store ();
         }
 
-        private static bool number_member (Json.Object object, string name, out double value) {
-            value = 0.0;
-            if (!object.has_member (name)) {
-                return false;
-            }
-            var node = object.get_member (name);
-            if (node.get_node_type () != Json.NodeType.VALUE) {
-                return false;
-            }
-            if (node.get_value_type () == typeof (double)) {
-                value = object.get_double_member (name);
-                return true;
-            }
-            if (node.get_value_type () == typeof (int64)) {
-                value = (double) object.get_int_member (name);
-                return true;
-            }
-            return false;
-        }
-
         private WatchPositionsLoadResult recover_corrupt (string detail) {
             try {
                 var preserved = CorruptionQuarantine.preserve (target);
@@ -236,7 +216,7 @@ namespace Kitsune {
             }
             double watermark = 0.0;
             if (object.has_member ("last_push_at")) {
-                if (!number_member (object, "last_push_at", out watermark)) {
+                if (!StorageJson.number_member (object, "last_push_at", out watermark)) {
                     return recover_corrupt ("Invalid last_push_at");
                 }
             }
@@ -259,8 +239,8 @@ namespace Kitsune {
                 var entry = node.get_object ();
                 double position = 0.0;
                 double updated_at = 0.0;
-                if (!number_member (entry, "pos", out position) ||
-                    !number_member (entry, "updated_at", out updated_at)) {
+                if (!StorageJson.number_member (entry, "pos", out position) ||
+                    !StorageJson.number_member (entry, "updated_at", out updated_at)) {
                     valid = false;
                     return;
                 }

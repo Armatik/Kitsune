@@ -9,6 +9,7 @@
     {"id": "storage.pending_ops.unknown_version", "path": "storage/pending-ops-unknown-version.json"},
     {"id": "storage.watch_positions.malformed", "path": "storage/watch-positions-malformed.json"},
     {"id": "storage.pending_ops.malformed", "path": "storage/pending-ops-malformed.json"},
+    {"id": "storage.position_keys", "path": "storage/position-keys.json"},
     {"id": "models.release.defensive", "path": "models/release-defensive.json"},
     {"id": "models.catalog.pagination", "path": "models/catalog-pagination.json"},
     {"id": "models.franchise.defensive", "path": "models/franchise-defensive.json"},

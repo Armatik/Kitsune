@@ -187,3 +187,11 @@ def test_legacy_malformed_stores_load_empty_but_native_must_quarantine(
     assert PendingQueue.load(queue_path).size() == 0
     assert mock_positions.read_bytes() == positions_source.read_bytes()
     assert queue_path.read_bytes() == queue_source.read_bytes()
+
+
+def test_position_key_fixture_matches_python_repr_and_rounding():
+    data = load_case('storage.position_keys')
+    for case in data['keys']:
+        assert f"{case['release_id']}_{case['ordinal']}" == case['key']
+    for case in data['rounding']:
+        assert round(case['input'], 1) == case['expected']
