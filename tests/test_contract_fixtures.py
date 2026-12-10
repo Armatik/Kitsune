@@ -224,3 +224,17 @@ def test_tags_fixtures_match_python_migration(mock_tags):
     assert [t['id'] for t in tags_store.get_all_tags()] == [
         'favorites', 'watching', 'watched', 'planned', 'postponed', 'abandoned']
     assert tags_store.get_release_ids_for_tag('favorites') == [42]
+
+
+def test_episode_index_fixture_keeps_float_ordinals(mock_episode_index):
+    from kitsune.storage import episode_index
+
+    data = load_case('storage.episode_index.v1')
+    mock_episode_index.write_text(json.dumps(data))
+    episode_index._cache = None
+    mapping = episode_index.lookup('episode-42-1')
+    assert mapping == (42, 1.0)
+    assert isinstance(mapping[1], float)
+    assert f'{mapping[0]}_{mapping[1]}' == '42_1.0'
+    assert episode_index.lookup('episode-42-2') == (42, 2.5)
+    assert episode_index.lookup('missing') is None

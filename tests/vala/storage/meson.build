@@ -45,3 +45,43 @@ vala_storage_recovery_tests = executable('vala-storage-recovery-tests',
 test('vala_storage_recovery', vala_storage_recovery_tests,
   env: vala_test_env,
 )
+
+vala_position_key_tests = executable('vala-position-key-tests',
+  'test_position_key.vala',
+  'store-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_position_key', vala_position_key_tests,
+  env: vala_test_env,
+)
+
+vala_watch_positions_mutations_tests = executable('vala-watch-positions-mutations-tests',
+  'test_watch_positions_mutations.vala',
+  'store-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_watch_positions_mutations', vala_watch_positions_mutations_tests,
+  env: vala_test_env,
+)
+
+vala_tags_store_tests = executable('vala-tags-store-tests',
+  'test_tags_store.vala',
+  'store-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_tags_store', vala_tags_store_tests,
+  env: vala_test_env,
+)
+
+vala_episode_index_store_tests = executable('vala-episode-index-store-tests',
+  'test_episode_index_store.vala',
+  'store-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_episode_index_store', vala_episode_index_store_tests,
+  env: vala_test_env,
+)
