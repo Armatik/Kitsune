@@ -208,6 +208,72 @@ private void test_pending_queue_quarantine_enumeration_failure_is_read_only () {
     restore_and_remove_inaccessible_directory (directory);
 }
 
+private void make_symlink_loop (string directory, string name) {
+    var first = StoreTest.data_file (directory, name);
+    var second = StoreTest.data_file (directory, name + ".loop");
+    try {
+        first.make_symbolic_link (name + ".loop");
+        second.make_symbolic_link (name);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void assert_stat_error_blocks_recovery (string directory, string name) {
+    var target = StoreTest.data_file (directory, name);
+    make_symlink_loop (directory, name);
+    StoreTest.write_file (StoreTest.data_file (directory, name + ".corrupt-20260101T000000Z"), "{}");
+    bool threw = false;
+    try {
+        if (name == "tags.json") {
+            new Kitsune.TagsStore (target).recover_empty ();
+        } else if (name == "watch_positions.json") {
+            new Kitsune.WatchPositionsStore (target).recover_empty ();
+        } else {
+            new Kitsune.EpisodeIndexStore (target).recover_empty ();
+        }
+    } catch (GLib.Error error) {
+        threw = true;
+    }
+    assert (threw);
+    // The loop must survive untouched: recovery never wrote through it.
+    try {
+        var info = target.query_info (GLib.FileAttribute.STANDARD_TYPE,
+            GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
+        assert (info.get_file_type () == GLib.FileType.SYMBOLIC_LINK);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_recovery_stat_errors_do_not_write () {
+    var directory = StoreTest.make_directory ();
+    assert_stat_error_blocks_recovery (directory, "tags.json");
+    assert_stat_error_blocks_recovery (directory, "watch_positions.json");
+    assert_stat_error_blocks_recovery (directory, "episode_index.json");
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_dangling_symlink_is_not_found_and_recovers () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "tags.json");
+    try {
+        target.make_symbolic_link ("missing-target.json");
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.write_file (StoreTest.data_file (directory, "tags.json.corrupt-20260101T000000Z"), "{}");
+    try {
+        new Kitsune.TagsStore (target).recover_empty ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    var result = Kitsune.TagsStore.load (target);
+    assert (result.status == Kitsune.StorageStatus.READY);
+    assert (result.snapshot.size == 6);
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/storage-recovery/unknown-version", test_unknown_versions_are_read_only_and_do_not_touch_unrelated_files);
@@ -218,5 +284,7 @@ public int main (string[] args) {
     Test.add_func ("/storage-recovery/queue-query-failure", test_pending_queue_query_failure_is_read_only);
     Test.add_func ("/storage-recovery/watch-quarantine-enumeration-failure", test_watch_positions_quarantine_enumeration_failure_is_read_only);
     Test.add_func ("/storage-recovery/queue-quarantine-enumeration-failure", test_pending_queue_quarantine_enumeration_failure_is_read_only);
+    Test.add_func ("/storage-recovery/recovery-stat-error", test_recovery_stat_errors_do_not_write);
+    Test.add_func ("/storage-recovery/dangling-symlink-recovery", test_dangling_symlink_is_not_found_and_recovers);
     return Test.run ();
 }
