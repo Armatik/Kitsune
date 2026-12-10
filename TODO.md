@@ -66,3 +66,21 @@ Revisit during the Vala UI parity phase:
 
 Harness note: `vala_slice_smoke` intentionally pre-creates healthy storage dirs
 (like `vala_library_smoke`) so it tests the catalog slice deterministically.
+
+## Vala Phase 4 non-blocking follow-ups
+
+Reviewed and accepted with Phase 4; schedule before/with later phases:
+
+- Clarify plan text or add library storage gates to `SyncEngine.can_dispatch`
+  (local writes are already gated in `Library`; server-apply gates pulls).
+- Production queue-recovery UI path: after `PendingQueueStore.recover_empty()`
+  the composition root must recreate `PendingQueue`/sync wiring (the rollback
+  driver already proves this).
+- Test hygiene: bounded `wait_until` deadlines, shared native test-utils mirror,
+  remove vacuous `queue_size >= 0` wait, trailing newlines.
+- Maintainability: split `sync-engine.vala` drain vs merge and `window.vala`
+  auth wiring when Phase 5/6 touches them; replace `TagCard.synced` static flag
+  with a `TagsView.set_synced()` seam; document single-writer invariant.
+- Parity/polish: numeric-string timestamps, object-form malformed timecode
+  consistency, `update_profile(null)` stale sync label, 381–450sp auth
+  breakpoint parity, `owned_operations`/caller-cancellable cleanup on completion.
