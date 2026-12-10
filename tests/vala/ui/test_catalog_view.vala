@@ -346,6 +346,10 @@ private void test_narrow_delegates_to_grid () {
 
 public int main (string[] args) {
     Test.init (ref args);
+    // The GL renderer's DRI3 swap buffers can block the main loop for ~1s per
+    // frame under Xwayland, stretching the millisecond settle windows below
+    // past the 10s request timeout. Force the software renderer for determinism.
+    GLib.Environment.set_variable ("GSK_RENDERER", "cairo", true);
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
