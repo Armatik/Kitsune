@@ -7,3 +7,23 @@ test('vala_pending_queue', vala_pending_queue_tests,
   env: vala_test_env,
   depends: vala_test_schemas,
 )
+
+sync_store_test_utils_mirror = configure_file(
+  input: '../storage/store-test-utils.vala',
+  output: 'store-test-utils.vala',
+  copy: true,
+)
+
+vala_sync_engine_tests = executable('vala-sync-engine-tests',
+  'test_sync_engine.vala',
+  sync_store_test_utils_mirror,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_sync_engine', vala_sync_engine_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 60,
+)

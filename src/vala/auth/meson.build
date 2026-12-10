@@ -1,1 +1,3 @@
-kitsune_auth_sources = files()
+kitsune_auth_sources = files(
+  'session-manager.vala',
+)
