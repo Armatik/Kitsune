@@ -752,6 +752,45 @@ private void test_library_position_writer_first () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+// A server-applied raw partial (time=0, is_watched=false) stores a real
+// entry at position 0.0. Existence is key presence, not position value
+// (Python: key in entries), so a later local save <=5 must remove it.
+private void test_library_zero_position_server_partial () {
+    var directory = StoreTest.make_directory ();
+    var writer = new RecordingWriter ();
+    var counting = new CountingOperations ();
+    var library = make_library (directory, writer, counting);
+    try {
+        var index = new Kitsune.EpisodeIndexSnapshot.empty ()
+            .with_entry ("e1", new Kitsune.EpisodeIndexEntry (42, 1.0));
+        library.episode_index.save (index);
+        var summary = library.apply_server_timecodes (new Kitsune.ServerTimecodeEntry[] {
+            new Kitsune.ServerTimecodeEntry ("e1", 0.0, false, 1700000100.0)
+        });
+        assert (summary.applied == 1);
+        assert (library.positions.get_position (42, 1.0) == 0.0);
+        assert (library.positions.get_updated_at (42, 1.0) != null);
+
+        // Local save <=5 removes the stored zero entry; the durable intent
+        // still goes through the writer first with the resolved episode ID.
+        int calls_before = writer.calls.length;
+        assert (library.save_position (42, 1.0, 3.0));
+        assert (library.positions.get_updated_at (42, 1.0) == null);
+        assert (library.positions.get_position (42, 1.0) == 0.0);
+        assert (writer.calls[calls_before] == "tc:42:e1");
+        assert (writer.timecode_values[writer.timecode_values.length - 1] == "3:false");
+
+        // A truly absent entry still refuses a <=5 save without any write.
+        int writes_before = counting.writes;
+        assert (!library.save_position (42, 2.0, 3.0, "e2"));
+        assert (counting.writes == writes_before);
+        assert (library.positions.get_updated_at (42, 2.0) == null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/library/favorite-membership", test_library_favorite_and_membership);
@@ -768,5 +807,6 @@ public int main (string[] args) {
     Test.add_func ("/library/storage-failure-keeps-intent", test_library_storage_failure_keeps_intent);
     Test.add_func ("/library/custom-never-syncs", test_library_custom_never_syncs);
     Test.add_func ("/library/position-writer-first", test_library_position_writer_first);
+    Test.add_func ("/library/zero-position-server-partial", test_library_zero_position_server_partial);
     return Test.run ();
 }

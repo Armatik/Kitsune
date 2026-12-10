@@ -257,7 +257,13 @@ namespace Kitsune {
             // Persist before exposing any authenticated state; a backend failure
             // must leave the session logged out, never authenticated in memory.
             yield tokens.save (token);
-            check_generation (generation);
+            if (_closed || _logging_out || generation != _generation) {
+                // The save landed after a logout or newer login took over.
+                // Reconcile the store with the live session so the late write
+                // cannot restore a logged-out token or clobber a newer one.
+                yield reconcile_token_store (token);
+                check_generation (generation);
+            }
             _token = token;
             client.transport.token = token;
             User profile;
@@ -312,12 +318,17 @@ namespace Kitsune {
             } catch (TokenStoreError error) {
                 warning ("Could not clear token after failed login: %s", error.message);
             }
-            // A real async backend can suspend the clear across a newer login
-            // or a logout. Reconcile the store with the live session state so
-            // the late rollback neither wipes a newer token nor leaves a
-            // stale one behind. After close the state is frozen, so the loop
-            // always terminates.
-            var last_write = "";
+            yield reconcile_token_store ("");
+        }
+
+        // A real async backend can suspend a store write across a newer login
+        // or a logout. Reconcile the store with the live session state so the
+        // late write neither wipes a newer token nor leaves a stale one behind;
+        // last_written is the value the caller just persisted ("" after a
+        // completed clear). After close the state is frozen, so the loop
+        // always terminates.
+        private async void reconcile_token_store (string last_written) {
+            var last_write = last_written;
             while (true) {
                 var target = _token;
                 if (target == null) {
@@ -328,7 +339,7 @@ namespace Kitsune {
                         yield tokens.clear ();
                         last_write = "";
                     } catch (TokenStoreError error) {
-                        warning ("Could not clear stale token after failed login: %s", error.message);
+                        warning ("Could not clear stale token: %s", error.message);
                         return;
                     }
                     continue;
@@ -340,7 +351,7 @@ namespace Kitsune {
                     yield tokens.save (target);
                     last_write = target;
                 } catch (TokenStoreError error) {
-                    warning ("Could not restore token after failed login: %s", error.message);
+                    warning ("Could not restore token: %s", error.message);
                     return;
                 }
             }

@@ -343,7 +343,11 @@ namespace Kitsune {
             // Resolve the episode ID before writing so the durable intent
             // carries it even when the caller omitted it.
             string? resolved = episode_id ?? positions.get_episode_id (release_id, ordinal);
-            bool existed = positions.get_position (release_id, ordinal) != 0.0;
+            // Existence is key presence, not position value: a server-applied
+            // raw partial can store 0.0, and a <=5 save must still remove it.
+            var snapshot = positions.snapshot ();
+            bool existed = snapshot != null &&
+                snapshot.get_entry (PositionKey.make (release_id, ordinal)) != null;
             if (position <= 5.0 && !existed) {
                 return false;
             }

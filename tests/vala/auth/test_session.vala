@@ -105,6 +105,41 @@ private class GatedClearTokenStore : Object, Kitsune.TokenStore {
     }
 }
 
+// A store whose first save suspends like a real async backend (libsecret),
+// so a logout or a second login can complete while that save is held. Later
+// saves (a newer login, reconciliation writes) complete without the gate.
+private class GatedSaveTokenStore : Object, Kitsune.TokenStore {
+    public string? value = null;
+    public int save_count = 0;
+    public int clear_count = 0;
+    public bool save_started = false;
+    public bool release_save = false;
+
+    public async string? load () throws Kitsune.TokenStoreError {
+        return value;
+    }
+
+    public async void save (string token) throws Kitsune.TokenStoreError {
+        if (!save_started) {
+            save_started = true;
+            while (!release_save) {
+                GLib.Timeout.add (2, () => {
+                    save.callback ();
+                    return GLib.Source.REMOVE;
+                });
+                yield;
+            }
+        }
+        save_count++;
+        value = token;
+    }
+
+    public async void clear () throws Kitsune.TokenStoreError {
+        clear_count++;
+        value = null;
+    }
+}
+
 private class SessionJournal : Object {
     public string[] entries = {};
 
@@ -1127,6 +1162,97 @@ private class RollbackClearSupersededCase : SessionCase {
     }
 }
 
+private class LateSaveAfterLogoutCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var gated = new GatedSaveTokenStore ();
+        var f = new SessionFixture (gated);
+        yield f.session.initialize ();
+        // Login A's save suspends in the store; logout completes meanwhile
+        // and clears the store before the late save lands.
+        bool login_done = false;
+        GLib.Error? login_error = null;
+        f.session.login_with_credentials.begin ("first", "pw", null, (source, result) => {
+            try {
+                f.session.login_with_credentials.end (result);
+            } catch (GLib.Error error) {
+                login_error = error;
+            }
+            login_done = true;
+        });
+        yield wait_until (() => gated.save_started);
+        yield f.session.logout ();
+        assert (gated.value == null);
+        assert (gated.clear_count == 1);
+        // Release the late save: it must not resurrect the logged-out token.
+        gated.release_save = true;
+        yield wait_until (() => login_done);
+        assert (login_error != null);
+        assert (!f.session.is_logged_in);
+        assert (f.session.user == null);
+        assert (f.transport.token == null);
+        assert (gated.value == null);
+        assert (gated.save_count == 1);
+        assert (gated.clear_count == 2);
+        assert (f.logged_in_count == 0);
+        assert (f.restored_count == 0);
+        assert (f.settings.get_int ("last-user-id") == 0);
+        // A fresh manager over the same store must stay logged out.
+        var restarted = new Kitsune.SessionManager (f.client, gated, f.device_path,
+            f.settings, f.wiper);
+        yield restarted.initialize ();
+        assert (!restarted.is_logged_in);
+        assert (restarted.user == null);
+        assert (f.transport.token == null);
+        restarted.close ();
+    }
+}
+
+private class LateSaveSupersededLoginCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var gated = new GatedSaveTokenStore ();
+        var f = new SessionFixture (gated);
+        yield f.session.initialize ();
+        // Login A's save suspends; login B completes fully meanwhile.
+        bool first_done = false;
+        GLib.Error? first_error = null;
+        f.session.login_with_credentials.begin ("first", "pw", null, (source, result) => {
+            try {
+                f.session.login_with_credentials.end (result);
+            } catch (GLib.Error error) {
+                first_error = error;
+            }
+            first_done = true;
+        });
+        yield wait_until (() => gated.save_started);
+        f.server.token_response = "{\"token\":\"second-token\"}";
+        var user = yield f.login ("second", "pw2");
+        assert (user.id == 7);
+        assert (f.session.is_logged_in);
+        assert (f.transport.token == "second-token");
+        assert (gated.value == "second-token");
+        // Release the late save: it lands after B's save and must not leave
+        // the older token on disk.
+        gated.release_save = true;
+        yield wait_until (() => first_done);
+        assert (first_error != null);
+        assert (f.session.is_logged_in);
+        assert (f.session.user != null && f.session.user.id == 7);
+        assert (f.transport.token == "second-token");
+        assert (gated.value == "second-token");
+        assert (gated.save_count == 3);
+        assert (f.logged_in_count == 1);
+        assert (f.restored_count == 0);
+        assert (f.settings.get_int ("last-user-id") == 7);
+        // A fresh manager over the same store must find B's token, not A's.
+        var restarted = new Kitsune.SessionManager (f.client, gated, f.device_path,
+            f.settings, f.wiper);
+        yield restarted.initialize ();
+        assert (restarted.is_logged_in);
+        assert (f.transport.token == "second-token");
+        restarted.close ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     // Injected backend/cleanup failures are logged as warnings by design.
@@ -1152,5 +1278,7 @@ public int main (string[] args) {
     Test.add_func ("/session/otp-flow", () => { new OtpFlowCase ().execute (); });
     Test.add_func ("/session/new-login-supersedes", () => { new NewLoginSupersedesCase ().execute (); });
     Test.add_func ("/session/rollback-clear-superseded", () => { new RollbackClearSupersededCase ().execute (); });
+    Test.add_func ("/session/late-save-after-logout", () => { new LateSaveAfterLogoutCase ().execute (); });
+    Test.add_func ("/session/late-save-superseded-login", () => { new LateSaveSupersededLoginCase ().execute (); });
     return Test.run ();
 }
