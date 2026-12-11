@@ -159,6 +159,79 @@ namespace Kitsune {
             }
         }
 
+        public async void download_to_file (string path, GLib.File destination,
+                                             GLib.Cancellable? cancellable = null) throws GLib.Error {
+            const int64 limit = 10 * 1024 * 1024;
+            GLib.InputStream? input = null;
+            GLib.OutputStream? output = null;
+            GLib.File? temp = null;
+            bool renamed = false;
+            try {
+                var message = new Soup.Message ("GET", base_url + path);
+                input = yield session.send_async (message, GLib.Priority.DEFAULT, cancellable);
+                uint status = message.get_status ();
+                if (status < 200 || status >= 300) {
+                    throw new GLib.IOError.FAILED ("HTTP %u", status);
+                }
+                if (message.get_response_headers ().get_content_length () > limit) {
+                    throw new GLib.IOError.NO_SPACE ("Torrent response exceeds 10 MiB");
+                }
+                var parent = destination.get_parent ();
+                if (parent == null) {
+                    throw new GLib.IOError.FAILED ("Destination has no parent");
+                }
+                temp = parent.get_child (".%s.%s.tmp".printf (
+                    destination.get_basename (), GLib.Uuid.string_random ()));
+                output = yield temp.replace_async (null, false, GLib.FileCreateFlags.NONE,
+                    GLib.Priority.DEFAULT, cancellable);
+                int64 total = 0;
+                while (true) {
+                    var buffer = new uint8[64 * 1024];
+                    ssize_t count = yield input.read_async (buffer, GLib.Priority.DEFAULT, cancellable);
+                    if (count == 0) {
+                        break;
+                    }
+                    total += count;
+                    if (total > limit) {
+                        throw new GLib.IOError.NO_SPACE ("Torrent response exceeds 10 MiB");
+                    }
+                    size_t written = 0;
+                    yield output.write_all_async (buffer[0:(int) count], GLib.Priority.DEFAULT,
+                        cancellable, out written);
+                    if (written != count) {
+                        throw new GLib.IOError.FAILED ("Short torrent write");
+                    }
+                }
+                yield output.close_async (GLib.Priority.DEFAULT, cancellable);
+                output = null;
+                yield input.close_async (GLib.Priority.DEFAULT, cancellable);
+                input = null;
+                if (!temp.move (destination, GLib.FileCopyFlags.OVERWRITE, cancellable, null)) {
+                    throw new GLib.IOError.FAILED ("Could not rename completed torrent");
+                }
+                renamed = true;
+            } finally {
+                if (output != null) {
+                    try {
+                        output.close (null);
+                    } catch (GLib.Error error) {
+                    }
+                }
+                if (input != null) {
+                    try {
+                        input.close (null);
+                    } catch (GLib.Error error) {
+                    }
+                }
+                if (!renamed && temp != null) {
+                    try {
+                        temp.delete (null);
+                    } catch (GLib.Error error) {
+                    }
+                }
+            }
+        }
+
         private void mark_network_error () {
             if (!offline) {
                 offline = true;

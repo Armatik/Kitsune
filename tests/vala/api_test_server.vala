@@ -231,6 +231,18 @@ internal class ApiTestServer : Object {
             return;
         }
 
+        if (path == "/missing-length-oversize") {
+            message.set_status (200, null);
+            message.get_response_headers ().set_content_type ("application/octet-stream", null);
+            message.get_response_headers ().remove ("content-length");
+            var chunk = repeated_bytes (64 * 1024);
+            for (var index = 0; index <= 160; index++) {
+                message.get_response_body ().append_bytes (new GLib.Bytes (chunk));
+            }
+            message.get_response_body ().complete ();
+            return;
+        }
+
         var status_path = path.has_prefix ("/accounts/status/") ? path.substring (9) : path;
         if (status_path.has_prefix ("/status/")) {
             message.set_status ((uint) int.parse (status_path.substring (8)), null);
