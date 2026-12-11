@@ -119,6 +119,17 @@ test('vala_api_transport', vala_api_transport_tests,
   timeout: 60,
 )
 
+vala_discovery_api_tests = executable('vala-discovery-api-tests',
+  'test_discovery_api.vala',
+  'api_test_server.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_discovery_api', vala_discovery_api_tests,
+  env: vala_test_env,
+  timeout: 60,
+)
+
 test('vala-version', py_installation,
   args: [meson.current_source_dir() / 'test_version.py', kitsune_vala],
   env: vala_test_env,
