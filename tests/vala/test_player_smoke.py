@@ -6,6 +6,7 @@ No live network; Devel profile only."""
 import ctypes
 import json
 import os
+import selectors
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,7 @@ NARROW_EPISODE_ROW = (240, 414)
 WIDE_LOGIN_ROW = (110, 600 - 37)
 WIDE_CATALOG_ROW = (110, 81)
 PLAY_TIME = 6
+WM_PID_TIMEOUT = 10
 
 
 class PlayerX11(X11):
@@ -322,6 +324,8 @@ def openbox_command(action):
 
 
 def container_openbox_alive(wm):
+    if wm.container_pid is None:
+        return False
     result = subprocess.run(
         ["podman", "exec", "-u", "1000:1000", "vala-dev", "sh", "-c",
          'test "$(cat /proc/$1/comm 2>/dev/null)" = openbox', "sh",
@@ -338,7 +342,19 @@ def start_wm():
     wm = subprocess.Popen(command, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True)
     if container:
-        wm.container_pid = int(wm.stdout.readline().strip())
+        wm.container_pid = None
+        selector = selectors.DefaultSelector()
+        selector.register(wm.stdout, selectors.EVENT_READ)
+        ready = bool(selector.select(WM_PID_TIMEOUT))
+        selector.close()
+        if not ready:
+            stop_wm(wm)
+            raise AssertionError("openbox did not print its container PID")
+        try:
+            wm.container_pid = int(wm.stdout.readline().strip())
+        except ValueError as error:
+            stop_wm(wm)
+            raise AssertionError("openbox printed an invalid container PID") from error
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if wm.poll() is not None:
@@ -355,6 +371,16 @@ def start_wm():
 
 def stop_wm(wm):
     if wm.args[0] != "podman":
+        if wm.poll() is None:
+            wm.terminate()
+        try:
+            wm.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            wm.kill()
+            wm.communicate()
+        return
+
+    if wm.container_pid is None:
         if wm.poll() is None:
             wm.terminate()
         try:
