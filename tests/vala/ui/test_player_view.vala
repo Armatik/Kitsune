@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+private class FakeBackend : Object, Kitsune.PlayerBackend {
+    public string[] calls = {};
+    public double position = 0.0;
+    public double duration = 0.0;
+    public double volume = 1.0;
+    public double rate = 1.0;
+    public bool playing = false;
+    public Gdk.Paintable? paintable { get { return null; } }
+    public bool is_playing { get { return playing; } }
+    public void play_uri (string uri) { calls += "play_uri:" + uri; playing = true; }
+    public void play () { calls += "play"; playing = true; }
+    public void pause () { calls += "pause"; playing = false; }
+    public void stop () { calls += "stop"; playing = false; }
+    public void toggle_play_pause () { calls += "toggle"; playing = !playing; }
+    public void seek (double pos) { calls += "seek:%.1f".printf (pos); position = pos; }
+    public double get_position () { return position; }
+    public double get_duration () { return duration; }
+    public double get_buffered_end () { return -1.0; }
+    public double get_volume () { return volume; }
+    public void set_volume (double v) { volume = v; calls += "volume:%.2f".printf (v); }
+    public void set_rate (double r) { rate = r; calls += "rate:%.2f".printf (r); }
+    public void reset_pipeline () { calls += "reset"; }
+    public void cleanup () { calls += "cleanup"; }
+    public void emit_state (string s) { playing = (s == "playing"); state_changed (s); }
+    public void emit_position (int p, int d) { position_updated (p, d); }
+    public void emit_eos () { eos (); }
+    public void emit_error (string m) { error (m); }
+    public void emit_buffering (int p) { buffering (p); }
+}
+
+private const string RELEASE_JSON = """
+{"id": 42, "alias": "player-fixture", "name": {"main": "Fixture title"},
+ "episodes_total": 2, "is_ongoing": false,
+ "episodes": [
+   {"id": "e1", "name": "One", "ordinal": 1, "sort_order": 1, "duration": 1440,
+    "hls_480": "https://cdn.example/480.m3u8", "hls_720": "https://cdn.example/720.m3u8",
+    "opening": {"start": 10, "stop": 20}, "ending": {"start": 1400, "stop": 1430}},
+   {"id": "e2", "ordinal": 2, "sort_order": 2, "duration": 1500,
+    "hls_720": "https://cdn.example/720b.m3u8"}
+ ]}
+""";
+
+private static Kitsune.Release make_release () throws Kitsune.CoreError {
+    var parser = new Json.Parser ();
+    parser.load_from_data (RELEASE_JSON);
+    return new Kitsune.Release.from_json (parser.get_root ());
+}
+
+private static T? find_child<T> (Gtk.Widget root) {
+    if (root is T) { return (T) root; }
+    for (var c = root.get_first_child (); c != null; c = c.get_next_sibling ()) {
+        var found = find_child<T> (c);
+        if (found != null) { return found; }
+    }
+    return null;
+}
+
+private static Gtk.Button? find_button_by_icon (Gtk.Widget root, string icon) {
+    if (root is Gtk.Button && ((Gtk.Button) root).icon_name == icon) {
+        return (Gtk.Button) root;
+    }
+    for (var c = root.get_first_child (); c != null; c = c.get_next_sibling ()) {
+        var found = find_button_by_icon (c, icon);
+        if (found != null) { return found; }
+    }
+    return null;
+}
+
+private static Gtk.Overlay? find_overlay_nth (Gtk.Widget root, int n) {
+    int seen = 0;
+    for (var c = root; c != null; c = c.get_next_sibling ()) {
+        var stack = new GLib.Queue<Gtk.Widget> ();
+        stack.push_head (c);
+        while (!stack.is_empty ()) {
+            var w = stack.pop_head ();
+            if (w is Gtk.Overlay) {
+                if (seen == n) { return (Gtk.Overlay) w; }
+                seen++;
+            }
+            for (var child = w.get_last_child (); child != null; child = child.get_prev_sibling ()) {
+                stack.push_head (child);
+            }
+        }
+    }
+    return null;
+}
+
+private static Gtk.DropDown? find_dropdown_nth (Gtk.Widget root, int n) {
+    int seen = 0;
+    var stack = new GLib.Queue<Gtk.Widget> ();
+    stack.push_head (root);
+    while (!stack.is_empty ()) {
+        var w = stack.pop_head ();
+        if (w is Gtk.DropDown) {
+            if (seen == n) { return (Gtk.DropDown) w; }
+            seen++;
+        }
+        for (var c = w.get_last_child (); c != null; c = c.get_prev_sibling ()) {
+            stack.push_head (c);
+        }
+    }
+    return null;
+}
+
+int main (string[] args) {
+    Test.init (ref args);
+    Gtk.init ();
+    Kitsune.ValaApplication.register_resources ();
+
+    Test.add_func ("/player-view/core", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            assert (view.title == "Fixture title");
+            assert (backend.calls.length == 0);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (backend.calls.length > 0);
+            assert (backend.calls[0] == "play_uri:https://cdn.example/720.m3u8");
+            backend.position = 240.25;
+            backend.emit_position (240, 1440);
+            backend.emit_state ("paused");
+            assert (library.positions.get_position (42, 1.0) == 240.2);
+            view.save_position_now ();
+            var back_btn = find_button_by_icon (view, "net.armatik.Kitsune.go-previous-symbolic");
+            back_btn.clicked ();
+            bool cleaned_up = false;
+            foreach (var call in backend.calls) {
+                if (call == "cleanup") {
+                    cleaned_up = true;
+                }
+            }
+            assert (cleaned_up);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/no-stream", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var parser = new Json.Parser ();
+            parser.load_from_data ("""{"id": 7, "name": {"main": "Blocked"},
+                "episodes": [{"id": "x", "ordinal": 1, "sort_order": 1}]}""");
+            var release = new Kitsune.Release.from_json (parser.get_root ());
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            string? toast_title = null;
+            view.toast_requested.connect ((t) => { toast_title = t.title; });
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (toast_title == "Playback error: No playable stream for this episode");
+            assert (backend.calls.length == 0);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/auto-hide-and-close-setting", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_boolean ("player-show-close-button", true);
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            assert (find_button_by_icon (view, "net.armatik.Kitsune.window-close-symbolic").visible);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            var controls = find_overlay_nth (view, 1);
+            backend.emit_state ("playing");
+            GLib.Timeout.add (2300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (!controls.can_target);
+            backend.emit_state ("paused");
+            GLib.Timeout.add (2300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (controls.can_target);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("auto-hide fixture error: %s", e.message);
+        }
+    });
+
+    return Test.run ();
+}
