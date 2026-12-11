@@ -238,3 +238,31 @@ else
     is_parallel: false,
   )
 endif
+
+vala_genres_view_tests = executable('vala-genres-view-tests',
+  'test_genres_view.vala',
+  vala_catalog_test_server,
+  kitsune_vala_resources,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_genres_view', vala_genres_view_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)
+
+vala_franchises_view_tests = executable('vala-franchises-view-tests',
+  'test_franchises_view.vala',
+  vala_catalog_test_server,
+  kitsune_vala_resources,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_franchises_view', vala_franchises_view_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)
