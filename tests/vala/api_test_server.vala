@@ -8,13 +8,24 @@ internal class ApiTestServer : Object {
     internal string authorization = "";
     internal string user_agent = "";
     internal string request_body = "";
+    internal string last_query = "";
     internal string[] requests = {};
+    internal string[] queries = {};
     internal string token_response = "{\"token\":\"fixture-token\"}";
     internal string otp_response = "{\"code\":\"058 701\",\"remaining_time\":60}";
     internal string profile_response = "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}";
     internal string favorites_response = "[1,2]";
     internal string collections_response = "[{\"release_id\":1,\"type_of_collection\":\"WATCHING\"},[2,\"WATCHED\"]]";
     internal string timecodes_response = "[]";
+    internal string catalog_response = "{\"data\":[{\"id\":1,\"name\":{\"main\":\"Fixture\"},\"year\":2020}],\"meta\":{\"current_page\":1,\"total_pages\":1,\"total\":1}}";
+    internal string catalog_asc_response = "{\"data\":[{\"id\":2,\"name\":{\"main\":\"Oldest\"},\"year\":1998}]}";
+    internal string catalog_desc_response = "{\"data\":[{\"id\":3,\"name\":{\"main\":\"Newest\"},\"year\":2024}]}";
+    internal uint catalog_asc_status = 200;
+    internal string search_response = "[{\"id\":1,\"name\":{\"main\":\"Fixture\"},\"year\":2020}]";
+    internal string genres_response = "[{\"id\":7,\"name\":\"Seinen\",\"total_releases\":3}]";
+    internal string franchises_response = "[{\"id\":\"franchise\",\"name\":\"Fixture Franchise\"}]";
+    internal string franchise_response = "{\"id\":\"franchise\",\"name\":\"Fixture Franchise\",\"first_year\":1998}";
+    internal bool delay_discovery = false;
     internal uint mutation_status = 204;
 
     internal bool delayed_request_arrived = false;
@@ -92,7 +103,50 @@ internal class ApiTestServer : Object {
         authorization = message.get_request_headers ().get_one ("Authorization") ?? "";
         user_agent = message.get_request_headers ().get_one ("User-Agent") ?? "";
         request_body = (string) message.get_request_body ().flatten ().get_data ();
+        last_query = message.get_uri ().get_query () ?? "";
         requests += "%s %s".printf (method, path);
+        queries += last_query;
+
+        if (path == "/anime/catalog/releases") {
+            var response = catalog_response;
+            var status = 200U;
+            if (last_query.has_prefix ("page=1&limit=1") && last_query.contains ("YEAR_ASC")) {
+                response = catalog_asc_response;
+                status = catalog_asc_status;
+            } else if (last_query.has_prefix ("page=1&limit=1") && last_query.contains ("YEAR_DESC")) {
+                response = catalog_desc_response;
+            }
+            respond (message, status, "application/json", response.data);
+            if (delay_discovery) {
+                delayed_request_arrived = true;
+                delayed_message = message;
+                watch_delayed (message);
+                message.pause ();
+            }
+            return;
+        }
+        if (path == "/app/search/releases") {
+            respond (message, 200, "application/json", search_response.data);
+            if (delay_discovery) {
+                delayed_request_arrived = true;
+                delayed_message = message;
+                watch_delayed (message);
+                message.pause ();
+            }
+            return;
+        }
+        if (path == "/anime/genres") {
+            respond (message, 200, "application/json", genres_response.data);
+            return;
+        }
+        if (path == "/anime/franchises") {
+            respond (message, 200, "application/json", franchises_response.data);
+            return;
+        }
+        if (path.has_prefix ("/anime/franchises/")) {
+            respond (message, 200, "application/json", franchise_response.data);
+            return;
+        }
 
         if (path == "/accounts/users/auth/login" || path == "/accounts/otp/login") {
             respond (message, 200, "application/json", token_response.data);

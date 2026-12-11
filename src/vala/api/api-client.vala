@@ -25,6 +25,97 @@ namespace Kitsune {
             }
         }
 
+        public async CatalogResponse get_catalog_filtered (int page, int limit,
+                                                            CatalogFilters? filters,
+                                                            GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/catalog/releases?page=%d&limit=%d%s".printf (
+                page, limit, filters == null ? "" : filters.query_suffix ());
+            return yield decode_catalog (path, cancellable);
+        }
+
+        public async Release[] search_releases (string query,
+                                                GLib.Object? cancellable = null) throws ApiError {
+            var path = "/app/search/releases?query=%s".printf (GLib.Uri.escape_string (query, null, false));
+            var response = yield transport.request_json ("GET", path, null, cancellable);
+            var body = require_body (response.body);
+            if (body.get_node_type () != Json.NodeType.ARRAY) {
+                throw new ApiError.DECODE ("Expected release array");
+            }
+            Release[] releases = {};
+            try {
+                foreach (var element in body.get_array ().get_elements ()) {
+                    releases += new Release.from_json (element);
+                }
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
+            return releases;
+        }
+
+        public async Genre[] get_genres (GLib.Object? cancellable = null) throws ApiError {
+            var response = yield transport.request_json ("GET", "/anime/genres", null, cancellable);
+            var body = require_body (response.body);
+            if (body.get_node_type () != Json.NodeType.ARRAY) {
+                throw new ApiError.DECODE ("Expected genre array");
+            }
+            Genre[] genres = {};
+            try {
+                foreach (var element in body.get_array ().get_elements ()) {
+                    genres += new Genre.from_json (element);
+                }
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
+            return genres;
+        }
+
+        public async Franchise[] get_franchises (GLib.Object? cancellable = null) throws ApiError {
+            var response = yield transport.request_json ("GET", "/anime/franchises", null, cancellable);
+            var body = require_body (response.body);
+            if (body.get_node_type () != Json.NodeType.ARRAY) {
+                throw new ApiError.DECODE ("Expected franchise array");
+            }
+            Franchise[] franchises = {};
+            try {
+                foreach (var element in body.get_array ().get_elements ()) {
+                    franchises += new Franchise.from_json (element);
+                }
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
+            return franchises;
+        }
+
+        public async Franchise get_franchise (string franchise_id,
+                                              GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/franchises/%s".printf (GLib.Uri.escape_string (franchise_id, null, false));
+            var response = yield transport.request_json ("GET", path, null, cancellable);
+            try {
+                return new Franchise.from_json (require_body (response.body));
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
+        }
+
+        public async YearRange get_year_range (GLib.Object? cancellable = null) throws ApiError {
+            var ascending = new CatalogFilters ();
+            ascending.sorting = "YEAR_ASC";
+            var oldest = yield get_catalog_filtered (1, 1, ascending, cancellable);
+            int minimum = 2000;
+            if (oldest.releases.length > 0 && oldest.releases[0].year > 0) {
+                minimum = oldest.releases[0].year;
+            }
+
+            var descending = new CatalogFilters ();
+            descending.sorting = "YEAR_DESC";
+            var newest = yield get_catalog_filtered (1, 1, descending, cancellable);
+            int maximum = new DateTime.now_local ().get_year ();
+            if (newest.releases.length > 0 && newest.releases[0].year > 0) {
+                maximum = newest.releases[0].year;
+            }
+            return new YearRange (minimum, maximum);
+        }
+
         public async Release get_release (string id_or_alias,
                                           GLib.Object? cancellable = null) throws ApiError {
             var path = "/anime/releases/%s".printf (GLib.Uri.escape_string (id_or_alias, "/", false));
@@ -242,6 +333,16 @@ namespace Kitsune {
             var body = new Json.Node (Json.NodeType.ARRAY);
             body.set_array (array);
             return body;
+        }
+
+        private async CatalogResponse decode_catalog (string path,
+                                                       GLib.Object? cancellable) throws ApiError {
+            var response = yield transport.request_json ("GET", path, null, cancellable);
+            try {
+                return new CatalogResponse.from_json (require_body (response.body));
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
         }
 
         private static Json.Node require_body (Json.Node? body) throws ApiError {
