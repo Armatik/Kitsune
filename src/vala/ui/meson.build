@@ -6,6 +6,7 @@ kitsune_ui_sources = files(
   'create-tag-dialog.vala',
   'filter-dialog.vala',
   'image-loader.vala',
+  'items-grid-view.vala',
   'navbar-registry.vala',
   'player-view.vala',
   'profile-view.vala',
