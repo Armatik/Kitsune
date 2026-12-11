@@ -147,6 +147,20 @@ test('vala_discovery_api', vala_discovery_api_tests,
   timeout: 60,
 )
 
+vala_navbar_tests = executable('vala-navbar-tests',
+  'test_navbar.vala',
+  kitsune_vala_resources,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_navbar', vala_navbar_tests,
+  env: vala_test_env,
+  timeout: 120,
+  is_parallel: false,
+)
+
 test('vala-version', py_installation,
   args: [meson.current_source_dir() / 'test_version.py', kitsune_vala],
   env: vala_test_env,
