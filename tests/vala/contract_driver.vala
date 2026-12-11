@@ -291,9 +291,10 @@ private void mutate_library (GLib.File directory) throws GLib.Error {
 }
 
 private class DriverTokenStore : Object, Kitsune.TokenStore {
-    public async string? load () throws Kitsune.TokenStoreError { return null; }
-    public async void save (string token) throws Kitsune.TokenStoreError { }
-    public async void clear () throws Kitsune.TokenStoreError { }
+    public string? value = null;
+    public async string? load () throws Kitsune.TokenStoreError { return value; }
+    public async void save (string token) throws Kitsune.TokenStoreError { value = token; }
+    public async void clear () throws Kitsune.TokenStoreError { value = null; }
 }
 
 private Json.Node empty_payload () {
@@ -442,9 +443,84 @@ private void clear_synced (GLib.File directory) throws GLib.Error {
     }
 }
 
+private void player_session (GLib.File directory) throws GLib.Error {
+    var loop = new GLib.MainLoop ();
+    GLib.Error? failure = null;
+    var server = new ApiTestServer ();
+    var transport = new Kitsune.ApiTransport (server.base_url, "1.0.0");
+    var client = new Kitsune.ApiClient (transport);
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    settings.set_boolean ("auto-collections-watch-events", false);
+    var paths = Kitsune.StoragePaths.for_profile (
+        directory.get_parent ().get_path (),
+        GLib.Environment.get_user_cache_dir (),
+        directory.get_basename ());
+    var library = new Kitsune.Library (paths, null, settings);
+    var queue = new Kitsune.PendingQueue (directory.get_child ("pending_ops.json"));
+    var sync = new Kitsune.SyncEngine (client, library, queue);
+    library.writer = sync;
+    var tokens = new DriverTokenStore ();
+    var session = new Kitsune.SessionManager (client, tokens,
+        directory.get_child ("device_id"), settings, sync);
+    sync.set_session (session);
+    session.login_with_credentials.begin ("fox", "pw", null, (obj, res) => {
+        try {
+            session.login_with_credentials.end (res);
+            library.save_position (42, 1.0, 240.25, "episode-42-1", null);
+            library.mark_completed (42, 2.0, "episode-42-2", null);
+            assert (library.save_position (42, 3.0, 10.0, "episode-42-3", null));
+            assert (library.save_position (42, 3.0, 3.0, "episode-42-3", null));
+            sync.flush_timecodes (42);
+            var queued_ids = new Json.Array ();
+            foreach (var op in queue.peek_ready (double.MAX)) {
+                queued_ids.add_int_element (op.user_id);
+            }
+            sync.drain_quiescent.begin ((drain_obj, drain_res) => {
+                try {
+                    bool flushed = sync.drain_quiescent.end (drain_res);
+                    if (!flushed) {
+                        throw new GLib.IOError.FAILED ("timecode drain failed");
+                    }
+                    int posts = 0;
+                    foreach (var request in server.requests) {
+                        if (request == "POST /accounts/users/me/views/timecodes") { posts++; }
+                    }
+                    var parser = new Json.Parser ();
+                    parser.load_from_data (server.request_body);
+                    var summary = new Json.Object ();
+                    summary.set_boolean_member ("authenticated",
+                        session.is_logged_in && session.user != null && session.user.id == 7);
+                    summary.set_string_member ("authorization", server.authorization);
+                    summary.set_int_member ("timecode_posts", posts);
+                    summary.set_array_member ("queued_user_ids", queued_ids);
+                    summary.set_member ("timecode_batch", parser.get_root ().copy ());
+                    summary.set_double_member ("last_push_at",
+                        library.positions.snapshot ().last_push_at);
+                    summary.set_int_member ("queue_size", sync.queue_size);
+                    var root = new Json.Node (Json.NodeType.OBJECT);
+                    root.set_object (summary);
+                    var generator = new Json.Generator ();
+                    generator.set_root (root);
+                    stdout.printf ("%s\n", generator.to_data (null));
+                } catch (GLib.Error error) {
+                    failure = error;
+                }
+                loop.quit ();
+            });
+        } catch (GLib.Error error) {
+            failure = error;
+            loop.quit ();
+        }
+    });
+    loop.run ();
+    sync.close ();
+    session.close ();
+    if (failure != null) { throw failure; }
+}
+
 public int main (string[] args) {
     if (args.length != 3 && args.length != 4) {
-        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|mutate-library|roundtrip-scan|recover-tags|recover-positions|recover-index|mutate-queue|recover-queue|device-id|clear-synced PROFILE_DIR | apply-server-timecodes PROFILE_DIR FIXTURE\n", args[0]);
+        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|mutate-library|roundtrip-scan|recover-tags|recover-positions|recover-index|mutate-queue|recover-queue|device-id|clear-synced|player-session PROFILE_DIR | apply-server-timecodes PROFILE_DIR FIXTURE\n", args[0]);
         return 2;
     }
     var directory = GLib.File.new_for_path (args[2]);
@@ -485,6 +561,8 @@ public int main (string[] args) {
             apply_server_timecodes (directory, args[3]);
         } else if (args[1] == "clear-synced") {
             clear_synced (directory);
+        } else if (args[1] == "player-session") {
+            player_session (directory);
         } else {
             stderr.printf ("Unknown command: %s\n", args[1]);
             return 2;
