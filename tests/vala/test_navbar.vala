@@ -16,7 +16,7 @@ private class NavigationEndpoints : Object {
     private Soup.ServerMessage? delayed_message = null;
     internal bool pause_genres = false;
     internal bool genres_arrived = false;
-    internal Soup.ServerMessage? delayed_genres_message = null;
+    private Soup.ServerMessage[] delayed_genres_messages = {};
     internal bool pause_year = false;
     internal bool year_arrived = false;
     internal Soup.ServerMessage? delayed_year_message = null;
@@ -46,11 +46,14 @@ private class NavigationEndpoints : Object {
         }
     }
 
-    internal void release_delayed_genres () {
-        if (delayed_genres_message != null) {
-            var message = delayed_genres_message;
-            delayed_genres_message = null;
-            string body = "[{\"id\":42,\"name\":\"Late Genres\"}]";
+    internal int delayed_genres_count () {
+        return delayed_genres_messages.length;
+    }
+
+    internal void release_delayed_genres (string body = "[{\"id\":42,\"name\":\"Late Genres\"}]") {
+        if (delayed_genres_messages.length > 0) {
+            var message = delayed_genres_messages[0];
+            delayed_genres_messages = delayed_genres_messages[1:delayed_genres_messages.length];
             message.set_status (200, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             message.unpause ();
@@ -95,9 +98,8 @@ private class NavigationEndpoints : Object {
         }
         if (path == "/anime/genres") {
             if (pause_genres) {
-                pause_genres = false;
                 genres_arrived = true;
-                delayed_genres_message = message;
+                delayed_genres_messages += message;
                 message.pause ();
             } else {
                 respond (message, "[%s]".printf (string.joinv (",", genres)));
@@ -188,6 +190,21 @@ private Gtk.Button? button_by_tooltip (Gtk.Widget root, string tooltip) {
             return button;
         }
         var found = button_by_tooltip (child, tooltip);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button? window_refresh_button (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.tooltip_text == "Refresh" &&
+            button.icon_name == "net.armatik.Kitsune.update-symbolic") {
+            return button;
+        }
+        var found = window_refresh_button (child);
         if (found != null) {
             return found;
         }
@@ -762,9 +779,22 @@ private void test_window_filter_metadata_late_response_generation () {
     assert (spin_until (() => !filter_split_show_sidebar (window), 10000));
     filter_btn.clicked ();
     assert (spin_until (() => filter_split_show_sidebar (window), 10000));
-    assert (spin_until (() => endpoints.genres_arrived, 10000));
+    assert (spin_until (() => endpoints.delayed_genres_count () == 1, 10000));
+
+    filter_btn.clicked ();
+    assert (spin_until (() => !filter_split_show_sidebar (window), 10000));
+    filter_btn.clicked ();
+    assert (spin_until (() => filter_split_show_sidebar (window), 10000));
+    assert (spin_until (() => endpoints.delayed_genres_count () == 2, 10000));
+
     endpoints.release_delayed_genres ();
-    assert (spin_until (() => chip_by_label (window, "Late Genres") != null, 10000));
+    assert (!spin_until (() => chip_by_label (window, "Late Genres") != null, 300));
+    assert (chip_by_label (window, "Seinen") != null);
+    assert (dialog.get_filters ().genre_ids.length == 0);
+
+    endpoints.release_delayed_genres ("[{\"id\":8,\"name\":\"Current Genres\"}]");
+    assert (spin_until (() => chip_by_label (window, "Current Genres") != null, 10000));
+    assert (chip_by_label (window, "Late Genres") == null);
     assert (chip_by_label (window, "Seinen") == null);
     assert (dialog.get_filters ().genre_ids.length == 0);
     assert (critical_count == 0);
@@ -821,10 +851,12 @@ private void test_window_refresh_unknown_and_profile_no_catalog_fallthrough () {
     nav.push (unknown_page);
     assert (spin_until (() => nav.visible_page == unknown_page));
     drain_main_context ();
+    var refresh_btn = window_refresh_button (window);
+    assert (refresh_btn != null);
     int before_unknown = catalog_query_count (endpoints);
-    button_by_tooltip (window, "Refresh").clicked ();
-    drain_main_context ();
-    assert (catalog_query_count (endpoints) == before_unknown + 1);
+    refresh_btn.clicked ();
+    assert (!spin_until (() => catalog_query_count (endpoints) > before_unknown, 300));
+    assert (catalog_query_count (endpoints) == before_unknown);
     assert (stack.visible_child_name == "catalog");
     nav.pop ();
     assert (spin_until (() => nav.visible_page != unknown_page));
@@ -833,7 +865,7 @@ private void test_window_refresh_unknown_and_profile_no_catalog_fallthrough () {
     assert (stack.visible_child_name == "catalog");
     drain_main_context ();
     int after_pop = catalog_query_count (endpoints);
-    button_by_tooltip (window, "Refresh").clicked ();
+    refresh_btn.clicked ();
     assert (spin_until (() => catalog_query_count (endpoints) >= after_pop + 1, 10000));
     int after_refresh = catalog_query_count (endpoints);
     assert (stack.visible_child_name == "catalog");
@@ -844,7 +876,11 @@ private void test_window_refresh_unknown_and_profile_no_catalog_fallthrough () {
     auth_sidebar.select_row (auth_row);
     assert (spin_until (() => stack.visible_child_name == "profile"));
     drain_main_context ();
-    assert (catalog_query_count (endpoints) == after_refresh);
+    int before_profile = catalog_query_count (endpoints);
+    assert (before_profile == after_refresh);
+    refresh_btn.clicked ();
+    assert (!spin_until (() => catalog_query_count (endpoints) > before_profile, 300));
+    assert (catalog_query_count (endpoints) == before_profile);
     assert (stack.visible_child_name == "profile");
     assert (critical_count == 0);
     window.destroy ();

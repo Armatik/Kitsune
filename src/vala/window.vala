@@ -980,6 +980,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             pushed_child.refresh ();
             return;
         }
+        if (nav_view.visible_page.tag != "main") {
+            return;
+        }
         var visible = content_stack.visible_child;
         if (visible == catalog_view || visible == tags_view) {
             var root = visible as RefreshableView;
