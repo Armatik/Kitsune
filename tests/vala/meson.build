@@ -1,6 +1,8 @@
 vala_test_env = environment()
 vala_test_env.set('KITSUNE_CONTRACT_FIXTURES',
   meson.project_source_root() / 'tests' / 'fixtures' / 'contract')
+vala_test_env.set('KITSUNE_TEST_MEDIA_DIR',
+  meson.project_source_root() / 'tests' / 'fixtures' / 'media')
 
 fs = import('fs')
 
@@ -20,6 +22,7 @@ subdir('sync')
 subdir('platform')
 subdir('api')
 subdir('ui')
+subdir('player')
 
 vala_contract_driver = executable('vala-contract-driver',
   'contract_driver.vala',

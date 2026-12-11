@@ -1,5 +1,6 @@
 kitsune_platform_sources = files(
   'token-store.vala',
+  'display-rotate.vala',
 )
 
 if host_machine.system() == 'linux'

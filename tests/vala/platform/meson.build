@@ -1,3 +1,23 @@
+vala_display_rotate_tests = executable('vala-display-rotate-tests',
+  'test_display_rotate.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+if xvfb_run.found()
+  test('vala_display_rotate', xvfb_run,
+    args: ['-a', vala_display_rotate_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_display_rotate', vala_display_rotate_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
+
 if host_machine.system() == 'linux'
   vala_secret_schema_tests = executable('vala-secret-schema-tests',
     'test_secret_schema.vala',
