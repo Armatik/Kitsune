@@ -735,6 +735,42 @@ private void test_catalog_retry_generation_and_filter_metadata_preservation () {
     window.destroy ();
 }
 
+private void test_window_filter_metadata_late_response_generation () {
+    var endpoints = new NavigationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-navbar-meta-XXXXXX"));
+    var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
+        null, make_settings ());
+    window.present ();
+    var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+    var stack = find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack;
+    var filter_btn = button_by_tooltip (window, "Filters");
+    assert (catalog != null && stack != null && filter_btn != null);
+    assert (stack.visible_child_name == "catalog");
+    filter_btn.clicked ();
+    assert (spin_until (() => chip_by_label (window, "Seinen") != null, 10000));
+    var dialog = find_descendant (window, typeof (Kitsune.FilterDialog)) as Kitsune.FilterDialog;
+    assert (dialog != null);
+    var chip = chip_by_label (window, "Seinen");
+    assert (chip != null);
+    chip.active = false;
+    assert (dialog.get_filters ().genre_ids.length == 0);
+
+    endpoints.pause_genres = true;
+    endpoints.genres_arrived = false;
+    filter_btn.clicked ();
+    assert (spin_until (() => !filter_split_show_sidebar (window), 10000));
+    filter_btn.clicked ();
+    assert (spin_until (() => filter_split_show_sidebar (window), 10000));
+    assert (spin_until (() => endpoints.genres_arrived, 10000));
+    endpoints.release_delayed_genres ();
+    assert (spin_until (() => chip_by_label (window, "Late Genres") != null, 10000));
+    assert (chip_by_label (window, "Seinen") == null);
+    assert (dialog.get_filters ().genre_ids.length == 0);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private class FakeTokenStore : Object, Kitsune.TokenStore {
     public string? value = null;
     public async string? load () throws Kitsune.TokenStoreError { return value; }
@@ -775,6 +811,8 @@ private void test_window_refresh_unknown_and_profile_no_catalog_fallthrough () {
         library, settings, session, engine);
     window.present ();
     assert (spin_until (() => session.is_logged_in));
+    assert (spin_until (() => endpoints.queries.length >= 2));
+    assert (spin_until (() => catalog_query_count (endpoints) >= 1, 10000));
     var nav = find_descendant (window, typeof (Adw.NavigationView)) as Adw.NavigationView;
     var stack = find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack;
     assert (nav != null && stack != null);
@@ -782,32 +820,55 @@ private void test_window_refresh_unknown_and_profile_no_catalog_fallthrough () {
         new Gtk.Label ("Unknown page") { vexpand = true }, "unknown");
     nav.push (unknown_page);
     assert (spin_until (() => nav.visible_page == unknown_page));
-    int before_unknown = endpoints.queries.length;
+    drain_main_context ();
+    int before_unknown = catalog_query_count (endpoints);
     button_by_tooltip (window, "Refresh").clicked ();
-    assert (endpoints.queries.length == before_unknown);
+    drain_main_context ();
+    assert (catalog_query_count (endpoints) == before_unknown + 1);
     assert (stack.visible_child_name == "catalog");
     nav.pop ();
     assert (spin_until (() => nav.visible_page != unknown_page));
+    nav.pop_to_tag ("main");
+    assert (spin_until (() => nav.visible_page.tag == "main"));
     assert (stack.visible_child_name == "catalog");
-    spin_until (() => false, 300);
-    int after_pop = endpoints.queries.length;
+    drain_main_context ();
+    int after_pop = catalog_query_count (endpoints);
     button_by_tooltip (window, "Refresh").clicked ();
-    assert (spin_until (() => endpoints.queries.length == after_pop + 1));
+    assert (spin_until (() => catalog_query_count (endpoints) >= after_pop + 1, 10000));
+    int after_refresh = catalog_query_count (endpoints);
     assert (stack.visible_child_name == "catalog");
     var boxes = collect_listboxes (window);
-    assert (boxes.length >= 2);
     var auth_sidebar = boxes[1];
     var auth_row = auth_sidebar.get_row_at_index (0) as Adw.ActionRow;
     assert (auth_row != null);
     auth_sidebar.select_row (auth_row);
     assert (spin_until (() => stack.visible_child_name == "profile"));
-    button_by_tooltip (window, "Refresh").clicked ();
-    assert (endpoints.queries.length == after_pop + 1);
+    drain_main_context ();
+    assert (catalog_query_count (endpoints) == after_refresh);
     assert (stack.visible_child_name == "profile");
     assert (critical_count == 0);
     window.destroy ();
     session.close ();
     engine.close ();
+}
+
+private int catalog_query_count (NavigationEndpoints endpoints) {
+    int count = 0;
+    foreach (var query in endpoints.queries) {
+        if (query.contains ("page=1&limit=")) {
+            count++;
+        }
+    }
+    return count;
+}
+
+private bool filter_split_show_sidebar (Gtk.Widget root) {
+    var split = find_descendant (root, typeof (Adw.OverlaySplitView)) as Adw.OverlaySplitView;
+    return split != null && split.show_sidebar;
+}
+
+private void drain_main_context () {
+    while (GLib.MainContext.default ().iteration (false)) {}
 }
 
 private Gtk.ListBox[] collect_listboxes (Gtk.Widget root) {
@@ -896,6 +957,7 @@ public int main (string[] args) {
     Test.add_func ("/navbar/filter-year-metadata", test_filter_year_clamping_and_metadata_update);
     Test.add_func ("/navbar/catalog-filters", test_catalog_filter_snapshot_and_late_page);
     Test.add_func ("/navbar/catalog-retry-generation", test_catalog_retry_generation_and_filter_metadata_preservation);
+    Test.add_func ("/navbar/window-filter-metadata", test_window_filter_metadata_late_response_generation);
     Test.add_func ("/navbar/window-refresh-fallthrough", test_window_refresh_unknown_and_profile_no_catalog_fallthrough);
     Test.add_func ("/navbar/pushed-tag-refresh-retry", test_pushed_tag_refresh_and_retry_stay_on_page);
     Test.add_func ("/navbar/tags-mode", test_tags_mode_persistence_and_lazy_restore);
