@@ -81,10 +81,13 @@ namespace Kitsune {
         }
 
         protected void items_loaded (Object[] items) {
+            // Single reload boundary: a successful result cancels pending
+            // batching and replaces the old grid content instead of appending.
             cancel_batch ();
             pending_items = {};
+            grid.clear ();
             if (items.length == 0) {
-                grid.set_spinner_visible (false);
+                grid.show_end ("No items");
                 return;
             }
             pending_items = sort_items (items);
@@ -195,7 +198,9 @@ namespace Kitsune {
         }
 
         private void on_child_activated (Gtk.FlowBoxChild child) {
-            var item = item_from_card (child.get_child ());
+            // GenreCard/ReleaseCard are themselves FlowBoxChildren, so the
+            // activated child is the typed card.
+            var item = item_from_card (child);
             if (item != null) {
                 show_item_releases (item);
             }

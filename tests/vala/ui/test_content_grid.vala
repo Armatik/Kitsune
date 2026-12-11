@@ -324,6 +324,215 @@ private void test_clear_preserves_scroll () {
     window.destroy ();
 }
 
+// ---------------------------------------------------------------------------
+// ItemsGridView shared-base regression fixture (audit findings 2 and 8).
+// ---------------------------------------------------------------------------
+
+private int flowbox_child_count (Gtk.FlowBox flowbox) {
+    int count = 0;
+    for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        count++;
+    }
+    return count;
+}
+
+private Gtk.Label end_label_in_content_box (Kitsune.ContentGrid grid) {
+    for (var child = content_box_of (grid).get_first_child (); child != null;
+            child = child.get_next_sibling ()) {
+        if (child.get_type () == typeof (Gtk.Label)) {
+            return child as Gtk.Label;
+        }
+    }
+    return null;
+}
+
+private class FakeItem : Object {
+    public string name { get; set; default = ""; }
+
+    public FakeItem (string name) {
+        this.name = name;
+    }
+}
+
+private class FakeReleasesView : Kitsune.NestedReleasesView {
+    public int retry_count = 0;
+    public int narrow_count = 0;
+
+    public override void refresh () {
+    }
+
+    public override void retry () {
+        retry_count++;
+    }
+
+    public override void set_narrow (bool narrow) {
+        narrow_count++;
+    }
+}
+
+private class FakeItemsGridView : Kitsune.ItemsGridView {
+    public Object[] next_items = {};
+    public bool fail_next = false;
+    public int load_count = 0;
+    public FakeReleasesView nested;
+
+    public Kitsune.ContentGrid the_grid {
+        get { return grid; }
+    }
+
+    public override void refresh () {
+        load ();
+    }
+
+    protected override void load_items () {
+        load_count++;
+        if (fail_next) {
+            fail_next = false;
+            items_failed ();
+            return;
+        }
+        items_loaded (next_items);
+    }
+
+    protected override Gtk.Widget create_card (Object item) {
+        string name = "";
+        if (item is FakeItem) {
+            name = ((FakeItem) item).name;
+        }
+        return new Gtk.Label (name);
+    }
+
+    protected override Object? item_from_card (Gtk.Widget card) {
+        // Production contract: the base passes the FlowBoxChild itself;
+        // the card widget is its child.
+        Gtk.Widget widget = card;
+        if (card is Gtk.FlowBoxChild) {
+            widget = ((Gtk.FlowBoxChild) card).get_child ();
+        }
+        foreach (var item in next_items) {
+            if (((Gtk.Label) widget).get_text () == ((FakeItem) item).name) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    protected override string item_name_of (Object item) {
+        if (item is FakeItem) {
+            return ((FakeItem) item).name;
+        }
+        return "";
+    }
+
+    protected override void show_item_releases (Object item) {
+        // Production navigation path: the base swaps in the nested view.
+        show_releases (item, nested);
+    }
+}
+
+private Gtk.Window show_view (Gtk.Widget view) {
+    var window = new Gtk.Window ();
+    window.set_default_size (480, 320);
+    window.set_child (view);
+    window.present ();
+    return window;
+}
+
+private void test_items_grid_reload_replaces_content () {
+    var view = new FakeItemsGridView ();
+    view.next_items = { new FakeItem ("a"), new FakeItem ("b"), new FakeItem ("c"), new FakeItem ("d"), new FakeItem ("e"), new FakeItem ("f") };
+    var window = show_view (view);
+    view.refresh ();
+    // Retry while the first snapshot is only partially rendered: the reload
+    // boundary must cancel pending batching, not just drain it.
+    assert (spin_until (() => {
+        int count = flowbox_child_count (flowbox_of (view.the_grid));
+        return count > 0 && count < 6;
+    }));
+    view.retry ();
+    assert (view.load_count == 2);
+    assert (spin_until (() => flowbox_child_count (flowbox_of (view.the_grid)) == 6));
+    spin_for (100);
+    // No stale cards from the cancelled partial batch remain.
+    assert (flowbox_child_count (flowbox_of (view.the_grid)) == 6);
+    window.destroy ();
+}
+
+private void test_items_grid_reload_empty_terminal_state () {
+    var view = new FakeItemsGridView ();
+    view.next_items = { new FakeItem ("a"), new FakeItem ("b"), new FakeItem ("c") };
+    var window = show_view (view);
+    view.refresh ();
+    assert (spin_until (() => flowbox_child_count (flowbox_of (view.the_grid)) == 3));
+    // Nonempty → empty reload: cards removed and explicit end state shown.
+    view.next_items = {};
+    view.retry ();
+    assert (spin_until (() => flowbox_child_count (flowbox_of (view.the_grid)) == 0));
+    var end_label = end_label_in_content_box (view.the_grid);
+    assert (end_label != null);
+    assert (end_label.get_visible ());
+    assert (end_label.get_label () == "No items");
+    window.destroy ();
+}
+
+private void test_items_grid_initial_empty_shows_end_state () {
+    var view = new FakeItemsGridView ();
+    view.next_items = {};
+    var window = show_view (view);
+    view.refresh ();
+    assert (flowbox_child_count (flowbox_of (view.the_grid)) == 0);
+    var end_label = end_label_in_content_box (view.the_grid);
+    assert (end_label != null);
+    assert (end_label.get_visible ());
+    assert (end_label.get_label () == "No items");
+    window.destroy ();
+}
+
+private void test_items_grid_failure_then_retry_success () {
+    var view = new FakeItemsGridView ();
+    view.next_items = { new FakeItem ("a"), new FakeItem ("b"), new FakeItem ("c") };
+    view.fail_next = true;
+    var window = show_view (view);
+    view.refresh ();
+    assert (flowbox_child_count (flowbox_of (view.the_grid)) == 0);
+    var error = direct_child_of_type (overlay_of (view.the_grid), typeof (Gtk.Box)) as Gtk.Box;
+    assert (error != null);
+    // Failure → retry-success: error cleared, new snapshot rendered once.
+    view.retry ();
+    assert (view.load_count == 2);
+    assert (spin_until (() => flowbox_child_count (flowbox_of (view.the_grid)) == 3));
+    assert (direct_child_of_type (overlay_of (view.the_grid), typeof (Gtk.Box)) == null);
+    window.destroy ();
+}
+
+private void test_items_grid_nested_forwarding_contract () {
+    var view = new FakeItemsGridView ();
+    view.next_items = { new FakeItem ("a") };
+    var window = show_view (view);
+    view.refresh ();
+    assert (spin_until (() => flowbox_child_count (flowbox_of (view.the_grid)) == 1));
+    var releases = new FakeReleasesView ();
+    view.nested = releases;
+    // Navigate through the real production path: card activation.
+    var flowbox = flowbox_of (view.the_grid);
+    GLib.Signal.emit_by_name (flowbox, "child-activated", flowbox.get_first_child ());
+    assert (view.in_releases);
+    // Retry while nested forwards to the releases view and does not reload.
+    view.retry ();
+    assert (releases.retry_count == 1);
+    assert (view.load_count == 1);
+    // Narrow forwarding reaches the nested view (swap already applied narrow).
+    view.set_narrow (true);
+    assert (releases.narrow_count == 2);
+    // Nested release activation is forwarded as the base signal.
+    Kitsune.Release? received = null;
+    view.release_activated.connect ((release) => { received = release; });
+    var release = new Kitsune.Release ();
+    releases.release_activated (release);
+    assert (received == release);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -348,5 +557,15 @@ public int main (string[] args) {
     Test.add_func ("/content-grid/scroll-up-button", test_scroll_up_button);
     Test.add_func ("/content-grid/clear-resets-scroll", test_clear_resets_scroll);
     Test.add_func ("/content-grid/clear-preserves-scroll", test_clear_preserves_scroll);
+    Test.add_func ("/content-grid/items-grid/reload-replaces-content",
+        test_items_grid_reload_replaces_content);
+    Test.add_func ("/content-grid/items-grid/reload-empty-terminal-state",
+        test_items_grid_reload_empty_terminal_state);
+    Test.add_func ("/content-grid/items-grid/initial-empty-end-state",
+        test_items_grid_initial_empty_shows_end_state);
+    Test.add_func ("/content-grid/items-grid/failure-then-retry-success",
+        test_items_grid_failure_then_retry_success);
+    Test.add_func ("/content-grid/items-grid/nested-forwarding-contract",
+        test_items_grid_nested_forwarding_contract);
     return Test.run ();
 }
