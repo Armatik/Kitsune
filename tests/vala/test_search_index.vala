@@ -123,14 +123,43 @@ private void test_search_index_python_shape_flat_image () {
         var persisted = StoreTest.parse_file (target).get_object ();
         var genre_items = persisted.get_object_member ("genres").get_array_member ("items");
         assert (genre_items.get_element (0).get_object ().get_string_member ("image") == "https://anilibria.top/action.jpg");
-        assert (genre_items.get_element (1).get_object ().get_string_member ("image") == null);
+        assert (genre_items.get_element (1).get_object ().has_member ("image"));
+        assert (genre_items.get_element (1).get_object ().get_member ("image").get_node_type () == Json.NodeType.NULL);
         var franchise_items = persisted.get_object_member ("franchises").get_array_member ("items");
-        assert (franchise_items.get_element (0).get_object ().get_string_member ("image") == null);
+        assert (franchise_items.get_element (0).get_object ().has_member ("image"));
+        assert (franchise_items.get_element (0).get_object ().get_member ("image").get_node_type () == Json.NodeType.NULL);
 
         var reloaded = new Kitsune.SearchIndex (target, writer, () => now + 1);
         assert (reloaded.get_genres ()[0].image == "https://anilibria.top/action.jpg");
         assert (reloaded.get_genres ()[1].image == null);
         assert (reloaded.get_franchises ()[0].image == null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private const string LEGACY_SHAPE_INDEX = """
+{"version":1,"releases":{},
+ "genres":{"fetched_at":1000000,"items":[{"id":1,"name":"Драма","image":{"preview":"https://anilibria.top/legacy.jpg"},"total_releases":3},
+                                          {"id":2,"name":"Комедия","image":{"preview":null},"total_releases":0}]},
+ "franchises":{"fetched_at":1000000,"items":[{"id":"f","name":"Судьба","name_english":"Fate","image":{"preview":"https://anilibria.top/legacy-f.jpg"},"first_year":2006,"last_year":null,"total_releases":4}]}}
+""";
+
+private void test_search_index_legacy_object_image () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "index.json");
+    int64 now = 1000000;
+    var writer = new Kitsune.AtomicFileWriter ();
+    StoreTest.write_file (target, LEGACY_SHAPE_INDEX);
+    var index = new Kitsune.SearchIndex (target, writer, () => now);
+    try {
+        var genres = index.get_genres ();
+        assert (genres != null && genres.length == 2);
+        assert (genres[0].image == "https://anilibria.top/legacy.jpg");
+        var franchises = index.get_franchises ();
+        assert (franchises != null && franchises.length == 1);
+        assert (franchises[0].image == "https://anilibria.top/legacy-f.jpg");
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
     }
@@ -338,6 +367,7 @@ public int main (string[] args) {
     Test.add_func ("/search-index/reload-invalid", test_search_index_reload_and_invalid_files);
     Test.add_func ("/search-index/ttl-casefold", test_search_index_ttl_and_casefold);
     Test.add_func ("/search-index/python-shape-flat-image", test_search_index_python_shape_flat_image);
+    Test.add_func ("/search-index/legacy-object-image", test_search_index_legacy_object_image);
     Test.add_func ("/search-index/release-search-colors", test_search_index_release_metadata_search_and_colors);
     Test.add_func ("/search-index/clear-scopes", test_search_index_remove_count_size_and_clear_scopes);
     Test.add_func ("/search-index/library-integration", test_library_raw_save_both_indexes_and_clear);

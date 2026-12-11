@@ -284,27 +284,6 @@ namespace Kitsune {
             save_cache (next);
         }
 
-        private static Json.Node genre_entry_json (Json.Object object) {
-            var entry = new Json.Object ();
-            entry.set_int_member ("id", JsonUtils.int_member (object, "id"));
-            entry.set_string_member ("name", JsonUtils.string_member (object, "name"));
-            JsonUtils.set_nullable_string (entry, "image", JsonUtils.nullable_string_member (object, "image"));
-            entry.set_int_member ("total_releases", JsonUtils.int_member (object, "total_releases"));
-            return JsonUtils.node_from_object (entry);
-        }
-
-        private static Json.Node franchise_entry_json (Json.Object object) {
-            var entry = new Json.Object ();
-            entry.set_string_member ("id", JsonUtils.string_member (object, "id"));
-            entry.set_string_member ("name", JsonUtils.string_member (object, "name"));
-            JsonUtils.set_nullable_string (entry, "name_english", JsonUtils.nullable_string_member (object, "name_english"));
-            JsonUtils.set_nullable_string (entry, "image", JsonUtils.nullable_string_member (object, "image"));
-            JsonUtils.set_nullable_int (entry, "first_year", JsonUtils.nullable_int_member (object, "first_year"));
-            JsonUtils.set_nullable_int (entry, "last_year", JsonUtils.nullable_int_member (object, "last_year"));
-            JsonUtils.set_nullable_int (entry, "total_releases", JsonUtils.nullable_int_member (object, "total_releases"));
-            return JsonUtils.node_from_object (entry);
-        }
-
         private static Genre[]? decode_genres (Json.Object object, int64 now, bool check_ttl) {
             var section = JsonUtils.object_member (object, "genres");
             if (section == null) {
@@ -322,7 +301,7 @@ namespace Kitsune {
                 var element = items.get_element (index);
                 if (element.get_node_type () == Json.NodeType.OBJECT) {
                     try {
-                        result += new Genre.from_json (genre_entry_json (element.get_object ()));
+                        result += new Genre.from_json (element);
                     } catch (GLib.Error error) {
                     }
                 }
@@ -347,7 +326,7 @@ namespace Kitsune {
                 var element = items.get_element (index);
                 if (element.get_node_type () == Json.NodeType.OBJECT) {
                     try {
-                        result += new Franchise.from_json (franchise_entry_json (element.get_object ()));
+                        result += new Franchise.from_json (element);
                     } catch (GLib.Error error) {
                     }
                 }

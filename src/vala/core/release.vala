@@ -44,7 +44,7 @@ namespace Kitsune {
             member.get_value_type () == typeof (string)) {
             return MediaUrl.resolve (object.get_string_member ("image"));
         }
-        return preview_image_url (object);
+        return member.get_node_type () == Json.NodeType.OBJECT ? preview_image_url (member.get_object ()) : null;
     }
 
     public class SkipTimecode : Object {
