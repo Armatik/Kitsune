@@ -34,4 +34,4 @@ until [ -S "$runtime_dir/$socket" ]; do
     sleep 0.1
 done
 
-WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland GSK_RENDERER=cairo "$@"
+env -u DISPLAY WAYLAND_DISPLAY="$runtime_dir/$socket" GDK_BACKEND=wayland GSK_RENDERER=cairo "$@"
