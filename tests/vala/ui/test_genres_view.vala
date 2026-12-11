@@ -179,16 +179,6 @@ private Kitsune.Library library_for_directory (Kitsune.StoragePaths paths) {
     return new Kitsune.Library (paths);
 }
 
-// SearchIndex stamps fetched_at from its clock and caches the parsed JSON
-// in memory, so the tests age the index through a second instance over the
-// same file instead of waiting for the TTL to elapse.
-private void age_index (Kitsune.StoragePaths paths) throws GLib.Error {
-    var file = paths.cache_dir.get_child ("index.json");
-    var object = load_index_object (file);
-    object.get_object_member ("genres").set_int_member ("fetched_at", 0);
-    save_index_object (file, object);
-}
-
 private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         if (child.get_type () == type) {
@@ -242,10 +232,6 @@ private int card_count (Kitsune.ContentGrid grid) {
     return count;
 }
 
-private Kitsune.GenreCard? first_genre_card (Gtk.Widget root) {
-    return flowbox_of (grid_of (root)).get_first_child () as Kitsune.GenreCard;
-}
-
 private Gtk.Label end_label_of (Kitsune.ContentGrid grid) {
     return find_descendant (grid, typeof (Gtk.Label)) as Gtk.Label;
 }
@@ -287,7 +273,7 @@ private Kitsune.GenresView genres_view (GenresEndpoints endpoints,
 }
 
 private void fail_test (GLib.Error error) {
-    GLib.critical ("test failure: %s".printf (error.message));
+    GLib.Test.fail_printf ("%s", error.message);
 }
 
 private void run_test_fresh_cache_renders_without_http () {
@@ -335,6 +321,9 @@ private void run_test_stale_ttl_refreshes () {
 
     assert (spin_until (() => card_count (grid_of (view)) == 2));
     assert (endpoints.genre_requests == 1);
+    // The stale cards stay rendered while the refresh is in flight.
+    spin_for (100);
+    assert (card_count (grid_of (view)) == 2);
     window.destroy ();
 }
 
@@ -437,7 +426,7 @@ private void run_test_empty_list_shows_plain_end () {
     var view = genres_view (endpoints);
     var window = show_view (view);
 
-    spin_for (100);
+    assert (spin_until (() => end_label_of (grid_of (view)).get_visible ()));
     assert (endpoints.genre_requests == 1);
     assert (card_count (grid_of (view)) == 0);
     window.destroy ();
@@ -485,12 +474,8 @@ private void run_test_drill_down_and_back () {
     assert (grid_of (view).get_mapped ());
     assert (view.get_mapped ());
     assert (view.in_releases);
-    // diagnostics
-    var diag = find_descendant (view, typeof (Kitsune.GenreReleasesView));
-    assert (diag != null);
     var stack = find_descendant (view, typeof (Gtk.Stack));
     assert (stack != null && ((Gtk.Stack) stack).get_visible_child_name () == "releases");
-    assert (view.current_item_name == "Драма");
     assert (view.current_item_name == "Драма");
     assert (navigation_changes == 1);
     assert (spin_until (() => endpoints.catalog_queries.length == 1));
@@ -569,12 +554,25 @@ private void run_test_late_response_suppressed () {
     var view = genres_view (endpoints);
     var window = show_view (view);
 
+    // The delayed generation carries a different payload, so a leaked
+    // response would show up in the rendered names, not just the count.
+    endpoints.genres_response = genres_json ({ make_genre (11, "Замедленный", 9) });
     assert (spin_until (() => endpoints.genres_arrived));
+    endpoints.genres_response = genres_json (genre_list ());
     view.refresh ();
     assert (spin_until (() => card_count (grid_of (view)) == 2));
     endpoints.release_delayed ();
+    assert (spin_until (() => find_button (view, "Retry") == null));
     spin_for (100);
     assert (card_count (grid_of (view)) == 2);
+    var flowbox = flowbox_of (grid_of (view));
+    string[] names = {};
+    for (var child = flowbox.get_first_child (); child != null;
+         child = child.get_next_sibling ()) {
+        names += ((Kitsune.GenreCard) child).genre.name;
+    }
+    assert (names[0] == "Драма");
+    assert (names[1] == "Экшн");
     window.destroy ();
 }
 
@@ -617,6 +615,7 @@ private void run_test_dispose_cancels_fetch () {
     endpoints.release_delayed ();
     spin_for (100);
     assert (card_count (grid) == 0);
+    assert (find_button (grid, "Retry") == null);
     window.destroy ();
 }
 
@@ -719,90 +718,89 @@ private void test_dispose_cancels_fetch () {
     }
 }
 
-private class ForwarderView : Kitsune.ItemsGridView {
-    public ForwarderView (Kitsune.ApiClient client, Kitsune.ImageLoader loader, Kitsune.Library library) {
+private void run_test_delayed_page_refresh_discards () {
+    var endpoints = new GenresEndpoints ();
+    endpoints.genres_response = genres_json (genre_list ());
+    endpoints.catalog_body = catalog_json (1, 2, 20);
+    var view = genres_view (endpoints);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (grid_of (view)) == 2));
+
+    var genres_flowbox = flowbox_of (grid_of (view));
+    GLib.Signal.emit_by_name (genres_flowbox, "child-activated",
+                              genres_flowbox.get_first_child ());
+    var releases_grid = releases_grid_of (view);
+    assert (spin_until (() => card_count (releases_grid) == 20));
+
+    // A paused page-2 request is superseded by leaving and re-entering the
+    // genre: the fresh nested view renders the new page-1 content while the
+    // paused generation must not append to it.
+    endpoints.pause_catalog = true;
+    GLib.Signal.emit_by_name (releases_grid, "scroll-near-end");
+    assert (spin_until (() => endpoints.catalog_paused));
+    assert (endpoints.catalog_queries.length == 2);
+    assert (endpoints.catalog_queries[1].contains ("page=2"));
+    endpoints.catalog_body = catalog_json (1, 1, 3);
+    view.go_back ();
+    view.refresh ();
+    assert (spin_until (() => card_count (grid_of (view)) == 2));
+    GLib.Signal.emit_by_name (genres_flowbox, "child-activated",
+                              genres_flowbox.get_first_child ());
+    var fresh_grid = releases_grid_of (view);
+    assert (spin_until (() => card_count (fresh_grid) == 3
+                         && endpoints.catalog_queries.length == 3));
+    endpoints.release_delayed ();
+    spin_for (100);
+    assert (card_count (fresh_grid) == 3);
+    var flowbox = flowbox_of (fresh_grid);
+    string[] aliases = {};
+    for (var child = flowbox.get_first_child (); child != null;
+         child = child.get_next_sibling ()) {
+        aliases += ((Kitsune.ReleaseCard) child).release.alias;
     }
-    public void call_show (Object item) {
-        show_item_releases (item);
-    }
-    public void call_base_show (Object item) {
-        show_releases (item, new Kitsune.GenreReleasesView ((Kitsune.Genre) item,
-            new Kitsune.ApiClient (new Kitsune.ApiTransport ("http://127.0.0.1:1")),
-            new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genres-fwd2-XXXXXX")))));
-    }
-    public override void refresh () {
-    }
-    protected override void load_items () {
-    }
-    protected override Gtk.Widget create_card (Object item) {
-        return new Gtk.Label (null);
-    }
-    protected override Object? item_from_card (Gtk.Widget card) {
-        return null;
-    }
-    protected override string item_name_of (Object item) {
-        return "";
-    }
-    protected override void show_item_releases (Object item) {
-        show_releases (item, new Kitsune.GenreReleasesView ((Kitsune.Genre) item,
-            new Kitsune.ApiClient (new Kitsune.ApiTransport ("http://127.0.0.1:1")),
-            new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genres-fwd-XXXXXX")))));
-    }
+    assert (aliases[0] == "release-1");
+    assert (aliases[1] == "release-2");
+    assert (aliases[2] == "release-3");
+    window.destroy ();
 }
 
-private class ThirdView : Kitsune.ItemsGridView {
-    public ThirdView (Kitsune.ApiClient client, Kitsune.ImageLoader loader, Kitsune.Library library) {
-    }
-    public void call_base (Object item) {
-        show_releases (item, new Kitsune.GenreReleasesView ((Kitsune.Genre) item,
-            new Kitsune.ApiClient (new Kitsune.ApiTransport ("http://127.0.0.1:1")),
-            new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genres-third-XXXXXX")))));
-    }
-    public override void refresh () {
-    }
-    protected override void load_items () {
-    }
-    protected override Gtk.Widget create_card (Object item) {
-        return new Gtk.Label (null);
-    }
-    protected override Object? item_from_card (Gtk.Widget card) {
-        return null;
-    }
-    protected override string item_name_of (Object item) {
-        return "";
-    }
-    protected override void show_item_releases (Object item) {
-        show_releases (item, new Kitsune.GenreReleasesView ((Kitsune.Genre) item,
-            new Kitsune.ApiClient (new Kitsune.ApiTransport ("http://127.0.0.1:1")),
-            new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genres-third2-XXXXXX")))));
-    }
+private void run_test_releases_dispose_cancels_fetch () {
+    var endpoints = new GenresEndpoints ();
+    endpoints.genres_response = genres_json (genre_list ());
+    endpoints.catalog_body = catalog_json (1, 2, 20);
+    var view = genres_view (endpoints);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (grid_of (view)) == 2));
+
+    var genres_flowbox = flowbox_of (grid_of (view));
+    GLib.Signal.emit_by_name (genres_flowbox, "child-activated",
+                              genres_flowbox.get_first_child ());
+    var releases_grid = releases_grid_of (view);
+    assert (spin_until (() => card_count (releases_grid) == 20));
+
+    endpoints.pause_catalog = true;
+    GLib.Signal.emit_by_name (releases_grid, "scroll-near-end");
+    assert (spin_until (() => endpoints.catalog_paused));
+    window.set_child (null);
+    view.dispose ();
+    endpoints.release_delayed ();
+    spin_for (100);
+    assert (card_count (releases_grid) == 20);
+    window.destroy ();
 }
 
-private class FourthView : Kitsune.ItemsGridView {
-    public FourthView (Kitsune.ApiClient client, Kitsune.ImageLoader loader, Kitsune.Library library) {
+private void test_delayed_page_refresh_discards () {
+    try {
+        run_test_delayed_page_refresh_discards ();
+    } catch (GLib.Error error) {
+        fail_test (error);
     }
-    public void call_base (Object item) {
-        show_releases (item, new Kitsune.GenreReleasesView ((Kitsune.Genre) item,
-            new Kitsune.ApiClient (new Kitsune.ApiTransport ("http://127.0.0.1:1")),
-            new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genres-fourth-XXXXXX")))));
-    }
-    public override void refresh () {
-    }
-    protected override void load_items () {
-    }
-    protected override Gtk.Widget create_card (Object item) {
-        return new Gtk.Label (null);
-    }
-    protected override Object? item_from_card (Gtk.Widget card) {
-        return null;
-    }
-    protected override string item_name_of (Object item) {
-        return "";
-    }
-    protected override void show_item_releases (Object item) {
-        show_releases (item, new Kitsune.GenreReleasesView ((Kitsune.Genre) item,
-            new Kitsune.ApiClient (new Kitsune.ApiTransport ("http://127.0.0.1:1")),
-            new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genres-fourth2-XXXXXX")))));
+}
+private void test_releases_dispose_cancels_fetch () {
+    try {
+        run_test_releases_dispose_cancels_fetch ();
+    } catch (GLib.Error error) {
+        fail_test (error);
     }
 }
 
@@ -824,6 +822,8 @@ public int main (string[] args) {
     Test.add_func ("/genres-view/two-pages", test_two_page_release_loading);
     Test.add_func ("/genres-view/release-retry", test_release_error_retry);
     Test.add_func ("/genres-view/late-response", test_late_response_suppressed);
+    Test.add_func ("/genres-view/delayed-page-refresh", test_delayed_page_refresh_discards);
+    Test.add_func ("/genres-view/releases-dispose", test_releases_dispose_cancels_fetch);
     Test.add_func ("/genres-view/narrow", test_narrow_propagates);
     Test.add_func ("/genres-view/dispose", test_dispose_cancels_fetch);
     return Test.run ();

@@ -334,8 +334,8 @@ namespace Kitsune {
             return result;
         }
 
-        public Genre[]? get_genres () {
-            return decode_genres (cache, clock (), true);
+        public Genre[]? get_genres (bool check_ttl = true) {
+            return decode_genres (cache, clock (), check_ttl);
         }
 
         public Franchise[]? get_franchises () {

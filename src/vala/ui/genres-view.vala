@@ -45,11 +45,18 @@ namespace Kitsune {
             // cards, so a second pass would duplicate them.
             grid.set_spinner_visible (true);
             if (!force_fresh) {
-                var cached = library.search_index.get_genres ();
+                // Render whatever is cached, even when the TTL has expired,
+                // so a cold start never shows a blank grid: the refresh
+                // below replaces it as soon as the fresh response lands,
+                // and a failed refresh keeps the stale cards.
+                var cached = library.search_index.get_genres (false);
                 if (cached != null) {
                     items_loaded (genres_to_objects (cached));
-                    return;
                 }
+                if (cached == null || library.search_index.get_genres () == null) {
+                    start_fetch ();
+                }
+                return;
             }
             force_fresh = false;
             start_fetch ();
