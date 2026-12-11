@@ -206,6 +206,7 @@ endif
 
 vala_release_actions_tests = executable('vala-release-actions-tests',
   'test_release_actions.vala',
+  vala_catalog_test_server,
   dependencies: kitsune_vala_dep,
 )
 
