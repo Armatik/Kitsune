@@ -7,6 +7,21 @@
 // supply their own item loading, cards and releases views.
 
 namespace Kitsune {
+    // Typed contract for the nested releases view swapped into the stack.
+    // Concrete Genres/Franchises releases views derive from this so the base
+    // can forward activation, retry and narrow without concrete references.
+    public abstract class NestedReleasesView : Gtk.Box, RefreshableView {
+        public signal void release_activated (Release release);
+
+        public abstract void refresh ();
+
+        public virtual void retry () {
+        }
+
+        public virtual void set_narrow (bool narrow) {
+        }
+    }
+
     public abstract class ItemsGridView : Gtk.Box, RefreshableView {
         private const int BATCH_SIZE = 4;
 
@@ -17,9 +32,10 @@ namespace Kitsune {
         public signal void navigation_changed ();
 
         protected ContentGrid grid;
-        protected Gtk.Widget? releases_view = null;
+        protected NestedReleasesView? releases_view = null;
 
         private Gtk.Stack stack;
+        private Gtk.Box header;
         private bool narrow = false;
         private bool loaded = false;
         private Object[] pending_items = {};
@@ -27,6 +43,14 @@ namespace Kitsune {
 
         protected ItemsGridView () {
             Object (orientation: Gtk.Orientation.VERTICAL);
+            header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) {
+                visible = false,
+            };
+            var back = new Gtk.Button.from_icon_name ("go-previous-symbolic") {
+                tooltip_text = "Back",
+            };
+            back.clicked.connect (() => { go_back (); });
+            header.append (back);
             stack = new Gtk.Stack () {
                 transition_type = Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
             };
@@ -35,6 +59,7 @@ namespace Kitsune {
             grid.retry.connect (() => { retry (); });
             stack.add_named (grid, "grid");
             stack.add_named (new Gtk.Box (Gtk.Orientation.VERTICAL, 0), "releases");
+            append (header);
             append (stack);
             map.connect (on_map);
         }
@@ -56,6 +81,8 @@ namespace Kitsune {
         }
 
         protected void items_loaded (Object[] items) {
+            cancel_batch ();
+            pending_items = {};
             if (items.length == 0) {
                 grid.set_spinner_visible (false);
                 return;
@@ -65,21 +92,25 @@ namespace Kitsune {
         }
 
         protected void items_failed () {
+            cancel_batch ();
+            pending_items = {};
             grid.show_error ();
         }
 
         // Helper for subclasses: swap in a freshly created releases view.
-        protected void show_releases (Object item, Gtk.Widget view) {
+        protected void show_releases (Object item, NestedReleasesView view) {
             current_item_name = item_name_of (item);
             var old = stack.get_child_by_name ("releases");
             if (old != null) {
                 stack.remove (old);
             }
             releases_view = view;
-            apply_narrow (view);
+            view.release_activated.connect (on_nested_release_activated);
+            view.set_narrow (narrow);
             stack.add_named (view, "releases");
             stack.set_visible_child_name ("releases");
             in_releases = true;
+            header.set_visible (true);
             navigation_changed ();
         }
 
@@ -87,14 +118,13 @@ namespace Kitsune {
             stack.set_visible_child_name ("grid");
             in_releases = false;
             current_item_name = "";
+            header.set_visible (false);
             navigation_changed ();
         }
 
         public void retry () {
             if (in_releases && releases_view != null) {
-                if (releases_view is RefreshableView) {
-                    ((RefreshableView) releases_view).refresh ();
-                }
+                releases_view.retry ();
                 return;
             }
             loaded = false;
@@ -105,13 +135,13 @@ namespace Kitsune {
         public void set_narrow (bool narrow) {
             this.narrow = narrow;
             grid.set_narrow (narrow);
-            apply_narrow (releases_view);
+            if (releases_view != null) {
+                releases_view.set_narrow (narrow);
+            }
         }
 
-        private void apply_narrow (Gtk.Widget? view) {
-            if (view is ContentGrid) {
-                ((ContentGrid) view).set_narrow (narrow);
-            }
+        private void on_nested_release_activated (Release release) {
+            release_activated (release);
         }
 
         private Object[] sort_items (Object[] items) {
