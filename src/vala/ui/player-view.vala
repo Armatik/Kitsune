@@ -88,6 +88,7 @@ namespace Kitsune {
         private uint start_idle = 0;
         private bool playback_started = false;
         private bool player_cleaned_up = false;
+        private bool eos_handled = false;
         private Adw.Spinner spinner;
         private double[] speeds = { 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5 };
         private string[] available_qualities = {};
@@ -297,6 +298,7 @@ namespace Kitsune {
         }
 
         private void on_position_updated (int position, int duration) {
+            eos_handled = false;
             if (buffering && player.is_playing) {
                 buffering = false;
                 play_btn.set_icon_name ("net.armatik.Kitsune.media-playback-pause-symbolic");
@@ -349,6 +351,10 @@ namespace Kitsune {
         }
 
         private void on_eos () {
+            if (eos_handled) {
+                return;
+            }
+            eos_handled = true;
             if (library != null) {
                 library.mark_completed (release.id, episode.ordinal, episode.id, release);
             }
@@ -380,7 +386,7 @@ namespace Kitsune {
         }
 
         private void save_watch_position () {
-            if (library == null || player == null) {
+            if (eos_handled || library == null || player == null) {
                 return;
             }
             double pos = player.get_position ();
@@ -561,6 +567,20 @@ namespace Kitsune {
 
         private void switch_episode (Episode next_episode) {
             save_watch_position ();
+            restore_position = null;
+            seeking = false;
+            if (seek_debounce != 0) {
+                GLib.Source.remove (seek_debounce);
+                seek_debounce = 0;
+            }
+            if (seek_reset_timer != 0) {
+                GLib.Source.remove (seek_reset_timer);
+                seek_reset_timer = 0;
+            }
+            seek_accum = 0;
+            seek_base = 0;
+            seek_label.visible = false;
+            last_known_position = 0;
             episode = next_episode;
             current_idx = -1;
             for (int i = 0; i < episodes.length; i++) {

@@ -576,5 +576,149 @@ int main (string[] args) {
         }
     });
 
+    Test.add_func ("/player-view/switch-cancels-restore", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_string ("preferred-quality", "720");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            library.save_position (42, 1.0, 300.05, "e1", null);
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            find_button_by_icon (view, "net.armatik.Kitsune.media-skip-forward-symbolic").clicked ();
+            backend.emit_position (100, 1500);
+            assert (count_calls (backend, "seek") == 0);
+            assert (find_scale_nth (view, 0).get_value () == 100.0);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("switch restore fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/switch-cancels-seek-state", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_string ("preferred-quality", "720");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            backend.position = 100.0;
+            backend.emit_position (100, 1440);
+            find_button_by_icon (view, "net.armatik.Kitsune.seek-forward-10-symbolic").clicked ();
+            var progress = find_scale_nth (view, 0);
+            bool change_handled = false;
+            GLib.Signal.emit_by_name (progress, "change-value",
+                Gtk.ScrollType.NONE, 120.0, out change_handled);
+            find_button_by_icon (view, "net.armatik.Kitsune.media-skip-forward-symbolic").clicked ();
+            int seek_calls = count_calls (backend, "seek");
+            GLib.Timeout.add (700, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "seek") == seek_calls);
+            backend.emit_position (40, 1500);
+            assert (progress.get_value () == 40.0);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("switch seek fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/eos-is-one-shot", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_string ("preferred-quality", "720");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            backend.position = 1440.0;
+            backend.emit_eos ();
+            assert (library.positions.get_position (42, 1.0) == -1.0);
+            backend.emit_eos ();
+            assert (library.positions.get_position (42, 2.0) != -1.0);
+            assert (count_calls (backend, "cleanup") == 0);
+            backend.emit_position (0, 1500);
+            backend.position = 1500.0;
+            backend.duration = 1500.0;
+            backend.emit_eos ();
+            assert (library.positions.get_position (42, 2.0) == -1.0);
+            assert (count_calls (backend, "cleanup") == 1);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("EOS guard fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/eos-last-nonideal", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_string ("preferred-quality", "720");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.position = 10.0;
+            backend.duration = 1500.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[1],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            backend.emit_eos ();
+            assert (library.positions.get_position (42, 2.0) == -1.0);
+            assert (count_calls (backend, "cleanup") == 1);
+            window.destroy ();
+            assert (count_calls (backend, "cleanup") == 1);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("last EOS fixture error: %s", e.message);
+        }
+    });
+
     return Test.run ();
 }
