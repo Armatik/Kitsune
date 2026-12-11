@@ -21,4 +21,5 @@ kitsune_ui_sources = files(
   'tag-releases-view.vala',
   'tag-style.vala',
   'tags-view.vala',
+  'torrent-actions.vala',
 )
