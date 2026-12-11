@@ -1577,6 +1577,22 @@ private class DrainQuiescentScheduledCase : EngineCase {
     }
 }
 
+private class DrainQuiescentBackoffCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.server.mutation_status = 500;
+        f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
+        assert (!yield f.engine.drain_ready ());
+        assert (f.queue.peek_ready (f.clock.now ()).length == 0);
+        assert (f.queue.peek_ready (double.MAX).length == 1);
+        bool quiescent = yield f.engine.drain_quiescent ();
+        assert (!quiescent);
+        assert (f.engine.queue_size == 1);
+        f.cleanup ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/sync-engine/drain-batches", () => { new DrainBatchesCase ().execute (); });
@@ -1614,5 +1630,6 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/flush-timecodes-logged-out", () => { new FlushTimecodesLoggedOutCase ().execute (); });
     Test.add_func ("/sync-engine/drain-quiescent-active", () => { new DrainQuiescentActiveCase ().execute (); });
     Test.add_func ("/sync-engine/drain-quiescent-scheduled", () => { new DrainQuiescentScheduledCase ().execute (); });
+    Test.add_func ("/sync-engine/drain-quiescent-backoff", () => { new DrainQuiescentBackoffCase ().execute (); });
     return Test.run ();
 }

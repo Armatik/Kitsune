@@ -399,7 +399,7 @@ namespace Kitsune {
                 bool final_success = yield drain_ready ();
                 success = success && final_success;
             }
-            return success;
+            return success && queue.peek_ready (double.MAX).length == 0;
         }
 
         public void force_drain () {

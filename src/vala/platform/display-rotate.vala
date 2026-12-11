@@ -16,6 +16,10 @@ namespace Kitsune {
         private uint32 baseline_transform = 0;
         private bool rotated = false;
         private bool ready = false;
+        private uint operation_generation = 0;
+        private bool apply_active = false;
+        private bool restore_pending = false;
+        private RotationCallback? pending_restore_callback = null;
 
         public bool is_rotated { get { return rotated; } }
 
@@ -90,11 +94,31 @@ namespace Kitsune {
             return null;
         }
 
+        private void finish_apply (uint generation, bool rotated_after, bool ok,
+                                   RotationCallback? callback) {
+            if (generation != operation_generation) {
+                return;
+            }
+            apply_active = false;
+            if (ok || rotated_after) {
+                rotated = ok && rotated_after;
+            }
+            if (callback != null) { callback (ok); }
+            if (restore_pending) {
+                restore_pending = false;
+                var pending_callback = pending_restore_callback;
+                pending_restore_callback = null;
+                restore (pending_callback);
+            }
+        }
+
         private void apply_config (uint32 target_transform, bool rotated_after, RotationCallback? callback) {
             if (proxy == null || !ready) {
                 if (callback != null) { callback (false); }
                 return;
             }
+            apply_active = true;
+            uint generation = ++operation_generation;
             proxy.call.begin ("GetCurrentState", null, GLib.DBusCallFlags.NONE, -1, null,
                 (obj, res) => {
                     try {
@@ -102,7 +126,7 @@ namespace Kitsune {
                         uint32 fresh_serial = result.get_child_value (0).get_uint32 ();
                         var logical = result.get_child_value (2);
                         if (logical.n_children () == 0) {
-                            if (callback != null) { callback (false); }
+                            finish_apply (generation, rotated_after, false, callback);
                             return;
                         }
                         var apply_logical = new GLib.VariantBuilder (
@@ -129,7 +153,7 @@ namespace Kitsune {
                                 }
                             }
                             if (!have_mode) {
-                                if (callback != null) { callback (false); }
+                                finish_apply (generation, rotated_after, false, callback);
                                 return;
                             }
                             var out_lm = new GLib.VariantBuilder (
@@ -155,16 +179,15 @@ namespace Kitsune {
                                 bool ok = false;
                                 try {
                                     proxy.call.end (res2);
-                                    rotated = rotated_after;
                                     ok = true;
                                 } catch (GLib.Error e) {
                                     GLib.warning ("ApplyMonitorsConfig failed: %s", e.message);
                                 }
-                                if (callback != null) { callback (ok); }
+                                finish_apply (generation, rotated_after, ok, callback);
                             });
                     } catch (GLib.Error e) {
                         GLib.warning ("apply config failed: %s", e.message);
-                        if (callback != null) { callback (false); }
+                        finish_apply (generation, rotated_after, false, callback);
                     }
                 });
         }
@@ -175,10 +198,16 @@ namespace Kitsune {
                 return;
             }
             uint32 target = baseline_transform == 1 ? 0 : 1;
+            rotated = true;
             apply_config (target, true, callback);
         }
 
         public void restore (RotationCallback? callback = null) {
+            if (apply_active) {
+                restore_pending = true;
+                pending_restore_callback = callback;
+                return;
+            }
             apply_config (baseline_transform, false, callback);
         }
     }

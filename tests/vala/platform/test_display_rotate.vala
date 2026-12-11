@@ -77,6 +77,8 @@ private static GLib.Variant mock_state (uint32 serial, uint32 transform) {
 private class MockDisplayConfig : GLib.Object {
     public uint32 applied_transform = 99;
     public uint apply_count = 0;
+    public uint apply_calls = 0;
+    public bool delay_apply = false;
     private GLib.Variant state;
 
     construct {
@@ -88,9 +90,14 @@ private class MockDisplayConfig : GLib.Object {
         return state;
     }
 
-    public void apply_monitors_config (uint32 serial, uint32 method,
+    public async void apply_monitors_config (uint32 serial, uint32 method,
         [DBus (signature = "a(iiduba(ssa{sv}))")] GLib.Variant logical_monitors,
         [DBus (signature = "a{sv}")] GLib.Variant properties) throws GLib.Error {
+        apply_calls++;
+        while (delay_apply) {
+            GLib.Timeout.add (10, apply_monitors_config.callback);
+            yield;
+        }
         apply_count++;
         applied_transform = logical_monitors.get_child_value (0).get_child_value (3).get_uint32 ();
     }
@@ -151,6 +158,66 @@ int main (string[] args) {
             assert (!rotator.is_rotated);
             assert (mock.applied_transform == 0);
             assert (mock.apply_count == 2);
+            GLib.Bus.unown_name (owner_id);
+            connection.unregister_object (registration_id);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("mock bus error: %s", e.message);
+        }
+        dbus.down ();
+    });
+
+    Test.add_func ("/display-rotate/restore-during-apply", () => {
+        var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
+        dbus.up ();
+        try {
+            var connection = GLib.Bus.get_sync (GLib.BusType.SESSION, null);
+            var mock = new MockDisplayConfig ();
+            mock.ref ();
+            uint registration_id = connection.register_object ("/org/gnome/Mutter/DisplayConfig", mock);
+            uint owner_id = GLib.Bus.own_name (GLib.BusType.SESSION, "org.gnome.Mutter.DisplayConfig",
+                GLib.BusNameOwnerFlags.NONE, null, null);
+            var rotator = new Kitsune.DisplayRotator ();
+            var loop = new GLib.MainLoop ();
+            bool? rotated = null;
+            uint elapsed = 0;
+            while (rotated != true && elapsed < 3000) {
+                rotator.toggle ((ok) => { rotated = ok; });
+                GLib.Timeout.add (50, () => { loop.quit (); return GLib.Source.REMOVE; });
+                loop.run ();
+                elapsed += 50;
+            }
+            assert (rotated == true);
+            bool? restored = null;
+            rotator.restore ((ok) => { restored = ok; });
+            while (restored == null) {
+                GLib.Timeout.add (50, () => { loop.quit (); return GLib.Source.REMOVE; });
+                loop.run ();
+            }
+            assert (restored == true);
+            mock.delay_apply = true;
+            rotator.toggle ();
+            elapsed = 0;
+            while (mock.apply_calls < 3 && elapsed < 3000) {
+                GLib.Timeout.add (50, () => { loop.quit (); return GLib.Source.REMOVE; });
+                loop.run ();
+                elapsed += 50;
+            }
+            if (mock.apply_calls != 3) {
+                GLib.Test.fail_printf ("apply calls=%u count=%u rotated=%s", mock.apply_calls,
+                    mock.apply_count, rotator.is_rotated.to_string ());
+            }
+            assert (mock.apply_count == 2);
+            rotator.restore ();
+            mock.delay_apply = false;
+            elapsed = 0;
+            while ((mock.apply_count < 4 || mock.applied_transform != 0) && elapsed < 3000) {
+                GLib.Timeout.add (50, () => { loop.quit (); return GLib.Source.REMOVE; });
+                loop.run ();
+                elapsed += 50;
+            }
+            assert (mock.apply_count == 4);
+            assert (mock.applied_transform == 0);
+            assert (!rotator.is_rotated);
             GLib.Bus.unown_name (owner_id);
             connection.unregister_object (registration_id);
         } catch (GLib.Error e) {

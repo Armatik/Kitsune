@@ -47,6 +47,29 @@ private class WindowEndpoints : Object {
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
         var method = message.get_method ();
         requests += "%s %s".printf (method, path);
+        if (path == "/clip.ogg") {
+            try {
+                uint8[] contents;
+                GLib.FileUtils.get_data (GLib.Path.build_filename (
+                    GLib.Environment.get_variable ("KITSUNE_TEST_MEDIA_DIR") ?? "../tests/fixtures/media",
+                    "clip.ogg"), out contents);
+                Soup.Range[] ranges;
+                if (message.get_request_headers ().get_ranges (contents.length, out ranges)) {
+                    int64 start = ranges[0].start;
+                    int64 end = ranges[0].end;
+                    message.set_status (206, null);
+                    message.get_response_headers ().append ("Accept-Ranges", "bytes");
+                    message.get_response_headers ().set_content_range (start, end, contents.length);
+                    message.set_response ("application/octet-stream", Soup.MemoryUse.COPY, contents[start:end + 1]);
+                } else {
+                    message.set_status (200, null);
+                    message.set_response ("application/octet-stream", Soup.MemoryUse.COPY, contents);
+                }
+            } catch (GLib.Error error) {
+                message.set_status (500, null);
+            }
+            return;
+        }
         if (path == "/anime/catalog/releases") {
             catalog_requests++;
             if (fail_catalog_transport) {
@@ -370,12 +393,28 @@ private void test_play_episode_push_and_stop () {
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library, settings);
     var release = playable_release ();
+    GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", endpoints.base_url, true);
+    release.episodes[0].hls_1080 = endpoints.base_url + "/clip.ogg";
     window.play_episode (release, release.episodes[0]);
-    assert (navigation_view (window).visible_page is Kitsune.PlayerView);
+    var player_view = navigation_view (window).visible_page as Kitsune.PlayerView;
+    assert (player_view != null);
+    var backend = player_view.player_backend;
+    string? playback_error = null;
+    backend.error.connect ((message) => { playback_error = message; });
+    backend.play_uri (release.episodes[0].hls_1080);
+    assert (spin_until (() => backend.get_duration () >= 11.0 && playback_error == null));
+    backend.seek (7.25);
+    assert (spin_until (() => backend.get_position () >= 7.0));
+    backend.pause ();
+    assert (spin_until (() => !backend.is_playing));
+    double expected_position = backend.get_position ();
+    assert (expected_position > 5.0 && expected_position < 9.0);
     navigation_view (window).pop ();
-    assert (library.positions.get_position (42, 1.0) >= 0.0);
+    double saved_position = library.positions.get_position (42, 1.0);
+    assert (saved_position == ((int) (expected_position * 10.0)) / 10.0);
     assert (critical_count == 0);
     window.destroy ();
+    GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
     spin_until (() => false, 50);
 }
 
@@ -1462,12 +1501,16 @@ public int main (string[] args) {
     GLib.Log.set_always_fatal (0);
     GLib.Log.set_default_handler (count_critical);
     string? display = GLib.Environment.get_variable ("DISPLAY");
+    string? media_dir = GLib.Environment.get_variable ("KITSUNE_TEST_MEDIA_DIR");
     GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
     GLib.Environment.set_variable ("GTK_A11Y", "none", true);
     var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
     dbus.up ();
     if (display != null) {
         GLib.Environment.set_variable ("DISPLAY", display, true);
+    }
+    if (media_dir != null) {
+        GLib.Environment.set_variable ("KITSUNE_TEST_MEDIA_DIR", media_dir, true);
     }
     Gtk.init ();
     Adw.init ();
