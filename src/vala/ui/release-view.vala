@@ -471,8 +471,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             row.add_prefix (avatar);
             team_list.append (row);
             if (member.avatar != null && member.avatar.length > 0) {
-                image_loader.load.begin (member.avatar, (source, result) => {
-                    var texture = image_loader.load.end (result);
+                image_loader.load_with.begin (member.avatar, null, (source, result) => {
+                    var texture = image_loader.load_with.end (result);
                     if (texture != null) {
                         avatar.custom_image = texture;
                     }
@@ -607,8 +607,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 row.activated.connect (() => related_activated (related));
             }
             if (related.poster != null && related.poster.length > 0) {
-                image_loader.load.begin (related.poster, (source, result) => {
-                    var texture = image_loader.load.end (result);
+                image_loader.load_with.begin (related.poster, null, (source, result) => {
+                    var texture = image_loader.load_with.end (result);
                     if (texture != null) {
                         picture.paintable = texture;
                     }

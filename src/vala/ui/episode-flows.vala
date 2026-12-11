@@ -30,16 +30,16 @@ namespace Kitsune {
             return result;
         }
 
-        private static string format_ordinal (double ordinal) {
+        public static string format_ordinal (double ordinal) {
             if (ordinal == Math.floor (ordinal) && Math.fabs (ordinal) <= 1e15) {
                 return ((int64) ordinal).to_string ();
             }
             // Python 1.0.0 prints fractional ordinals with str(float), i.e.
             // the shortest round-tripping representation.
             for (int precision = 1; precision <= 17; precision++) {
-                string candidate = ("%" + precision.to_string () + "g").printf (ordinal);
+                string candidate = ("%" + precision.to_string () + "g").printf (ordinal).replace (",", ".");
                 if (double.parse (candidate) == ordinal) {
-                    return candidate.replace (",", ".");
+                    return candidate;
                 }
             }
             return "%.17g".printf (ordinal).replace (",", ".");

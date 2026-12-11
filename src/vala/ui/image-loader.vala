@@ -23,8 +23,15 @@ namespace Kitsune {
         }
 
         public async Gdk.Texture? load (string url) {
+            return yield load_with (url, null);
+        }
+
+        public async Gdk.Texture? load_with (string url, GLib.Cancellable? cancellable = null) {
             string? resolved = MediaUrl.resolve (url);
             if (resolved == null) {
+                return null;
+            }
+            if (cancellable != null && cancellable.is_cancelled ()) {
                 return null;
             }
 
@@ -48,8 +55,11 @@ namespace Kitsune {
                 }
             }
 
-            var bytes = yield download (resolved);
+            var bytes = yield download (resolved, cancellable);
             if (bytes == null) {
+                return null;
+            }
+            if (cancellable != null && cancellable.is_cancelled ()) {
                 return null;
             }
 
@@ -74,10 +84,10 @@ namespace Kitsune {
             return texture;
         }
 
-        private async GLib.Bytes? download (string url) {
+        private async GLib.Bytes? download (string url, GLib.Cancellable? cancellable) {
             try {
                 var message = new Soup.Message ("GET", url);
-                var stream = yield session.send_async (message, GLib.Priority.DEFAULT, null);
+                var stream = yield session.send_async (message, GLib.Priority.DEFAULT, cancellable);
                 uint status = message.get_status ();
                 if (status < 200 || status >= 300) {
                     close_stream (stream);
@@ -93,7 +103,7 @@ namespace Kitsune {
                 var raw = new GLib.ByteArray ();
                 var buffer = new uint8[READ_BUFFER_BYTES];
                 while (true) {
-                    ssize_t count = yield stream.read_async (buffer, GLib.Priority.DEFAULT, null);
+                    ssize_t count = yield stream.read_async (buffer, GLib.Priority.DEFAULT, cancellable);
                     if (count == 0) {
                         break;
                     }
