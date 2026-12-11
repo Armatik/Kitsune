@@ -59,6 +59,7 @@ namespace Kitsune {
         public TagsStore tags_store { get; construct; }
         public WatchPositions positions { get; construct; }
         public EpisodeIndexStore episode_index { get; construct; }
+        public SearchIndex search_index { get; construct; }
         public ReleaseCache release_cache { get; construct; }
         public AutoScanStore scan_store { get; construct; }
         public bool writes_blocked { get; private set; }
@@ -77,15 +78,19 @@ namespace Kitsune {
             var atomic_writer = file_writer ?? new AtomicFileWriter ();
             var index = new EpisodeIndexStore (
                 paths.data_dir.get_child ("episode_index.json"), atomic_writer);
+            var search = new SearchIndex (paths.cache_dir.get_child ("index.json"), atomic_writer);
+            var cache = new ReleaseCache.with_search_index (
+                paths.cache_dir.get_child ("releases"), index, search, atomic_writer);
             Object (paths: paths,
                     tags_store: new TagsStore (paths.data_dir.get_child ("tags.json"), atomic_writer),
                     positions: new WatchPositions (
                         paths.data_dir.get_child ("watch_positions.json"), atomic_writer, clock),
                     episode_index: index,
-                    release_cache: new ReleaseCache (
-                        paths.cache_dir.get_child ("releases"), index, atomic_writer),
+                    search_index: search,
+                    release_cache: cache,
                     scan_store: new AutoScanStore (
                         paths.data_dir.get_child ("auto_collections.json"), atomic_writer));
+            cache.storage_warning.connect ((warning) => { storage_warning (warning); });
             this.file_writer = atomic_writer;
             this.writer = writer ?? new LocalLibraryWriter ();
             this.settings = settings;

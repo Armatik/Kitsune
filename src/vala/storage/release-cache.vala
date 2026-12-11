@@ -4,13 +4,22 @@ namespace Kitsune {
     public class ReleaseCache : Object {
         private GLib.File directory;
         private EpisodeIndexStore index;
+        private SearchIndex? search_index;
         private AtomicFileWriter writer;
+
+        public signal void storage_warning (string warning);
 
         public ReleaseCache (GLib.File directory, EpisodeIndexStore index,
                              AtomicFileWriter? writer = null) {
             this.directory = directory;
             this.index = index;
             this.writer = writer ?? new AtomicFileWriter ();
+        }
+
+        public ReleaseCache.with_search_index (GLib.File directory, EpisodeIndexStore index,
+                                               SearchIndex search_index, AtomicFileWriter? writer = null) {
+            this (directory, index, writer);
+            this.search_index = search_index;
         }
 
         private GLib.File file_for (int release_id) {
@@ -46,8 +55,14 @@ namespace Kitsune {
             try {
                 index.add_from_release_data (release_id, raw);
             } catch (GLib.Error error) {
-                // Best-effort reverse index: a blocked/corrupt index must not
-                // break caching. The block is surfaced via Library warnings.
+                storage_warning (error.message);
+            }
+            if (search_index != null) {
+                try {
+                    search_index.index_release (release_id, raw);
+                } catch (GLib.Error error) {
+                    storage_warning (error.message);
+                }
             }
         }
 
@@ -70,6 +85,9 @@ namespace Kitsune {
             foreach_json_file ((file, info) => { files += file; });
             foreach (var file in files) {
                 file.delete ();
+            }
+            if (search_index != null) {
+                search_index.clear_releases ();
             }
         }
 
