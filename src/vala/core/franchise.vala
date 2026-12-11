@@ -23,7 +23,7 @@ namespace Kitsune {
             id = JsonUtils.string_member (object, "id");
             name = JsonUtils.string_member (object, "name");
             name_english = JsonUtils.nullable_string_member (object, "name_english");
-            image = preview_image_url (JsonUtils.object_member (object, "image"));
+            image = flat_preview_image (object);
             first_year = JsonUtils.nullable_int_member (object, "first_year");
             last_year = JsonUtils.nullable_int_member (object, "last_year");
             total_releases = JsonUtils.nullable_int_member (object, "total_releases");

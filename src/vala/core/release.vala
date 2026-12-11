@@ -35,6 +35,18 @@ namespace Kitsune {
         return object;
     }
 
+    internal static string? flat_preview_image (Json.Object object) {
+        var member = object.get_member ("image");
+        if (member == null) {
+            return null;
+        }
+        if (member.get_node_type () == Json.NodeType.VALUE &&
+            member.get_value_type () == typeof (string)) {
+            return MediaUrl.resolve (object.get_string_member ("image"));
+        }
+        return preview_image_url (object);
+    }
+
     public class SkipTimecode : Object {
         public double start { get; set; }
         public double stop { get; set; }
@@ -104,7 +116,7 @@ namespace Kitsune {
             var object = JsonUtils.require_object (root);
             id = JsonUtils.int_member (object, "id");
             name = JsonUtils.string_member (object, "name");
-            image = preview_image_url (JsonUtils.object_member (object, "image"));
+            image = flat_preview_image (object);
             total_releases = JsonUtils.int_member (object, "total_releases");
         }
 

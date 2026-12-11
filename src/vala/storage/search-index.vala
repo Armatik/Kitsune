@@ -253,7 +253,7 @@ namespace Kitsune {
                 var object = new Json.Object ();
                 object.set_int_member ("id", item.id);
                 object.set_string_member ("name", item.name);
-                object.set_object_member ("image", normalized_preview_image (item.image));
+                JsonUtils.set_nullable_string (object, "image", item.image);
                 object.set_int_member ("total_releases", item.total_releases);
                 array.add_object_element (object);
             }
@@ -272,7 +272,7 @@ namespace Kitsune {
                 object.set_string_member ("id", item.id);
                 object.set_string_member ("name", item.name);
                 JsonUtils.set_nullable_string (object, "name_english", item.name_english);
-                object.set_object_member ("image", normalized_preview_image (item.image));
+                JsonUtils.set_nullable_string (object, "image", item.image);
                 JsonUtils.set_nullable_int (object, "first_year", item.first_year);
                 JsonUtils.set_nullable_int (object, "last_year", item.last_year);
                 JsonUtils.set_nullable_int (object, "total_releases", item.total_releases);
@@ -282,6 +282,27 @@ namespace Kitsune {
             var next = clone_object (cache);
             next.set_object_member ("franchises", section);
             save_cache (next);
+        }
+
+        private static Json.Node genre_entry_json (Json.Object object) {
+            var entry = new Json.Object ();
+            entry.set_int_member ("id", JsonUtils.int_member (object, "id"));
+            entry.set_string_member ("name", JsonUtils.string_member (object, "name"));
+            JsonUtils.set_nullable_string (entry, "image", JsonUtils.nullable_string_member (object, "image"));
+            entry.set_int_member ("total_releases", JsonUtils.int_member (object, "total_releases"));
+            return JsonUtils.node_from_object (entry);
+        }
+
+        private static Json.Node franchise_entry_json (Json.Object object) {
+            var entry = new Json.Object ();
+            entry.set_string_member ("id", JsonUtils.string_member (object, "id"));
+            entry.set_string_member ("name", JsonUtils.string_member (object, "name"));
+            JsonUtils.set_nullable_string (entry, "name_english", JsonUtils.nullable_string_member (object, "name_english"));
+            JsonUtils.set_nullable_string (entry, "image", JsonUtils.nullable_string_member (object, "image"));
+            JsonUtils.set_nullable_int (entry, "first_year", JsonUtils.nullable_int_member (object, "first_year"));
+            JsonUtils.set_nullable_int (entry, "last_year", JsonUtils.nullable_int_member (object, "last_year"));
+            JsonUtils.set_nullable_int (entry, "total_releases", JsonUtils.nullable_int_member (object, "total_releases"));
+            return JsonUtils.node_from_object (entry);
         }
 
         private static Genre[]? decode_genres (Json.Object object, int64 now, bool check_ttl) {
@@ -301,7 +322,7 @@ namespace Kitsune {
                 var element = items.get_element (index);
                 if (element.get_node_type () == Json.NodeType.OBJECT) {
                     try {
-                        result += new Genre.from_json (element);
+                        result += new Genre.from_json (genre_entry_json (element.get_object ()));
                     } catch (GLib.Error error) {
                     }
                 }
@@ -326,7 +347,7 @@ namespace Kitsune {
                 var element = items.get_element (index);
                 if (element.get_node_type () == Json.NodeType.OBJECT) {
                     try {
-                        result += new Franchise.from_json (element);
+                        result += new Franchise.from_json (franchise_entry_json (element.get_object ()));
                     } catch (GLib.Error error) {
                     }
                 }

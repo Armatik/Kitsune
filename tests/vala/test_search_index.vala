@@ -88,6 +88,55 @@ private void test_search_index_reload_and_invalid_files () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private const string PYTHON_SHAPE_INDEX = """
+{"version":1,"releases":{},
+ "genres":{"fetched_at":1000000,"items":[{"id":1,"name":"Драма","image":"https://anilibria.top/genre.jpg","total_releases":3},
+                                          {"id":2,"name":"Комедия","image":null,"total_releases":0}]},
+ "franchises":{"fetched_at":1000000,"items":[{"id":"f","name":"Судьба","name_english":"Fate","image":"https://anilibria.top/f.jpg","first_year":2006,"last_year":null,"total_releases":4}]}}
+""";
+
+private void test_search_index_python_shape_flat_image () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "index.json");
+    int64 now = 1000000;
+    var writer = new Kitsune.AtomicFileWriter ();
+    StoreTest.write_file (target, PYTHON_SHAPE_INDEX);
+    var index = new Kitsune.SearchIndex (target, writer, () => now);
+    try {
+        var genres = index.get_genres ();
+        assert (genres != null && genres.length == 2);
+        assert (genres[0].image == "https://anilibria.top/genre.jpg");
+        assert (genres[1].image == null);
+        var franchises = index.get_franchises ();
+        assert (franchises != null && franchises.length == 1);
+        assert (franchises[0].image == "https://anilibria.top/f.jpg");
+
+        var genre = search_genre (3, "Экшен");
+        genre.image = "https://anilibria.top/action.jpg";
+        var plain_genre = search_genre (4, "Спорт");
+        plain_genre.image = null;
+        index.update_genres ({ genre, plain_genre });
+        var franchise = search_franchise ("g", "Гарри Поттер", "Harry Potter");
+        franchise.image = null;
+        index.update_franchises ({ franchise });
+
+        var persisted = StoreTest.parse_file (target).get_object ();
+        var genre_items = persisted.get_object_member ("genres").get_array_member ("items");
+        assert (genre_items.get_element (0).get_object ().get_string_member ("image") == "https://anilibria.top/action.jpg");
+        assert (genre_items.get_element (1).get_object ().get_string_member ("image") == null);
+        var franchise_items = persisted.get_object_member ("franchises").get_array_member ("items");
+        assert (franchise_items.get_element (0).get_object ().get_string_member ("image") == null);
+
+        var reloaded = new Kitsune.SearchIndex (target, writer, () => now + 1);
+        assert (reloaded.get_genres ()[0].image == "https://anilibria.top/action.jpg");
+        assert (reloaded.get_genres ()[1].image == null);
+        assert (reloaded.get_franchises ()[0].image == null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 private void test_search_index_ttl_and_casefold () {
     var directory = StoreTest.make_directory ();
     var target = StoreTest.data_file (directory, "index.json");
@@ -288,6 +337,7 @@ public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/search-index/reload-invalid", test_search_index_reload_and_invalid_files);
     Test.add_func ("/search-index/ttl-casefold", test_search_index_ttl_and_casefold);
+    Test.add_func ("/search-index/python-shape-flat-image", test_search_index_python_shape_flat_image);
     Test.add_func ("/search-index/release-search-colors", test_search_index_release_metadata_search_and_colors);
     Test.add_func ("/search-index/clear-scopes", test_search_index_remove_count_size_and_clear_scopes);
     Test.add_func ("/search-index/library-integration", test_library_raw_save_both_indexes_and_clear);
