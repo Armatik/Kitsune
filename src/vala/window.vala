@@ -71,6 +71,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private int pending_warnings = 0;
     private bool suppress_sidebar_callback = false;
     private bool narrow = false;
+    private Kitsune.PlayerView? active_player_view = null;
+    private Kitsune.PlayerBackend? active_player = null;
+    private bool close_flush_running = false;
+    private delegate void ProceedFunc ();
 
     public Window (ApiClient client, ImageLoader image_loader,
                    Library? library = null, GLib.Settings? settings = null,
@@ -134,6 +138,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         content_stack.add_named (catalog_view, "catalog");
         nav_view.pushed.connect (() => update_content_header ());
         nav_view.popped.connect (() => update_content_header ());
+        nav_view.popped.connect (() => stop_active_player ());
         switch_tab (sidebar_tab_ids[0]);
         if (library != null) {
             setup_storage_banner ();
@@ -147,13 +152,32 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             });
             session_handlers += session.session_restored.connect (on_session_restored);
             sync_handlers += sync.sync_complete.connect (on_sync_complete);
-            close_handler = close_request.connect (() => {
-                session.close ();
-                sync.close ();
-                return false;
-            });
             restore_session ();
         }
+        close_handler = close_request.connect (() => {
+            if (close_flush_running) {
+                return true;
+            }
+            close_flush_running = true;
+            stop_active_player ();
+            if (sync == null) {
+                if (session != null) { session.close (); }
+                destroy ();
+                return true;
+            }
+            sync.flush_timecodes ();
+            sync.drain_quiescent.begin ((obj, res) => {
+                bool flushed = sync.drain_quiescent.end (res);
+                if (!flushed) {
+                    GLib.warning ("Close flush incomplete; %d operation(s) remain queued",
+                        sync.queue_size);
+                }
+                if (session != null) { session.close (); }
+                sync.close ();
+                destroy ();
+            });
+            return true;
+        });
     }
 
     // Validates a restored token (quiet PREFER_SERVER pull on success). The
@@ -535,8 +559,58 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             && tags_view.current_tag != null && !tags_view.current_tag.builtin;
     }
 
+    public void play_episode (Kitsune.Release release, Kitsune.Episode episode) {
+        if (release.is_adult && settings != null &&
+            !settings.get_boolean ("adult-warning-disabled")) {
+            show_adult_warning_then (() => do_play_episode (release, episode));
+            return;
+        }
+        do_play_episode (release, episode);
+    }
+
+    private void show_adult_warning_then (owned ProceedFunc on_accept) {
+        var dialog = new Adw.AlertDialog ("Adult content",
+            "This title is marked 18+ and may contain explicit material. Continue?");
+        dialog.add_response ("cancel", "Cancel");
+        dialog.add_response ("continue", "Continue");
+        dialog.set_response_appearance ("continue", Adw.ResponseAppearance.SUGGESTED);
+        dialog.set_default_response ("cancel");
+        dialog.set_close_response ("cancel");
+        var check = new Gtk.CheckButton.with_label ("Don't warn again and show 18+ posters");
+        check.margin_top = 8;
+        dialog.set_extra_child (check);
+        dialog.response.connect ((response) => {
+            if (response != "continue") { return; }
+            if (check.active && settings != null) {
+                settings.set_boolean ("adult-warning-disabled", true);
+            }
+            on_accept ();
+        });
+        dialog.present (this);
+    }
+
+    private void do_play_episode (Kitsune.Release release, Kitsune.Episode episode) {
+        if (settings == null) { return; }
+        var view = new Kitsune.PlayerView (release, episode, library, sync, settings);
+        view.toast_requested.connect (add_toast);
+        active_player_view = view;
+        active_player = view.player_backend;
+        nav_view.push (view);
+    }
+
+    private void stop_active_player () {
+        if (active_player == null) { return; }
+        var view = active_player_view;
+        active_player_view = null;
+        if (view != null) { view.save_position_now (); }
+        var player = active_player;
+        active_player = null;
+        player.cleanup ();
+    }
+
     private void show_release (Release release) {
         var view = new ReleaseView (release, client, image_loader, library);
+        view.episode_activated.connect (play_episode);
         view.related_activated.connect (show_release);
         view.home_requested.connect (() => {
             nav_view.pop_to_tag ("main");
@@ -793,6 +867,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     public override void dispose () {
+        stop_active_player ();
         if (library != null) {
             if (warning_handler != 0) {
                 GLib.SignalHandler.disconnect (library, warning_handler);

@@ -60,6 +60,7 @@ namespace Kitsune {
         private SyncEngine? sync;
         private GLib.Settings settings;
         private PlayerBackend player;
+        public PlayerBackend? player_backend { get { return player; } }
         private Episode[] episodes;
         private int current_idx = -1;
         private bool seeking = false;

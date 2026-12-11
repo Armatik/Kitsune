@@ -401,6 +401,23 @@ private void test_fixture_population () {
     assert (count_list_rows (view, 3) == 1);
 }
 
+private void test_episode_activation () {
+    var endpoints = new ReleaseEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view);
+    Kitsune.Release? got_release = null;
+    Kitsune.Episode? got_episode = null;
+    view.episode_activated.connect ((r, e) => { got_release = r; got_episode = e; });
+    var list = find_descendant (view, typeof (Gtk.ListBox)) as Gtk.ListBox;
+    var row = list.get_row_at_index (0);
+    assert (row.activatable);
+    row.activate ();
+    assert (got_release != null && got_release.id == 42);
+    assert (got_episode != null && got_episode.id == "episode-1");
+    window.destroy ();
+}
+
 private void test_refresh_error_then_retry () {
     var endpoints = new ReleaseEndpoints ();
     endpoints.fail_release = true;
@@ -908,6 +925,7 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
 
     Test.add_func ("/release-view/fixture-population", test_fixture_population);
+    Test.add_func ("/release-view/episode-activation", test_episode_activation);
     Test.add_func ("/release-view/refresh-error-retry", test_refresh_error_then_retry);
     Test.add_func ("/release-view/prepopulated-refresh-error-retry", test_prepopulated_refresh_error_then_retry);
     Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);

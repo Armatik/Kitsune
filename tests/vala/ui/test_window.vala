@@ -350,6 +350,59 @@ private Kitsune.Window show_window_with_library (WindowEndpoints endpoints, Kits
     return window;
 }
 
+private Kitsune.Release playable_release (bool adult = false) {
+    try {
+        string json = """{"id":42,"name":{"main":"Playable"},"age_rating":{"value":"%s","is_adult":%s},"episodes":[{"id":"episode-42-1","ordinal":1,"duration":600,"hls":{"fhd":"http://127.0.0.1/video.m3u8"}}]}"""
+            .printf (adult ? "R18_PLUS" : "R16_PLUS", adult ? "true" : "false");
+        var parser = new Json.Parser ();
+        parser.load_from_data (json, -1);
+        return new Kitsune.Release.from_json (parser.get_root ());
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void test_play_episode_push_and_stop () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-player-XXXXXX");
+    var library = make_window_library (directory);
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    var release = playable_release ();
+    window.play_episode (release, release.episodes[0]);
+    assert (navigation_view (window).visible_page is Kitsune.PlayerView);
+    navigation_view (window).pop ();
+    assert (library.positions.get_position (42, 1.0) >= 0.0);
+    assert (critical_count == 0);
+    window.destroy ();
+    spin_until (() => false, 50);
+}
+
+private void test_adult_gate () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-adult-XXXXXX");
+    var library = make_window_library (directory);
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    settings.set_boolean ("adult-warning-disabled", false);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    var release = playable_release (true);
+    window.play_episode (release, release.episodes[0]);
+    assert (!(navigation_view (window).visible_page is Kitsune.PlayerView));
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    var check = dialog.get_extra_child () as Gtk.CheckButton;
+    assert (check != null);
+    check.active = true;
+    GLib.Signal.emit_by_name (dialog, "response", "continue");
+    assert (spin_until (() => navigation_view (window).visible_page is Kitsune.PlayerView));
+    assert (settings.get_boolean ("adult-warning-disabled"));
+    assert (critical_count == 0);
+    window.destroy ();
+    spin_until (() => false, 50);
+}
+
 private Gtk.ListBox sidebar_list (Kitsune.Window window) {
     return find_descendant (window, typeof (Gtk.ListBox)) as Gtk.ListBox;
 }
@@ -1075,6 +1128,22 @@ private void test_close_closes_session_and_sync () {
     assert (critical_count == 0);
 }
 
+private void test_close_flushes_new_timecode_before_sync_close () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    var window = f.show_window ();
+    assert (f.library.save_position (42, 1.0, 240.25, "episode-42-1"));
+    assert (f.engine.queue_size == 1);
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
+    window.close ();
+    window.close ();
+    assert (spin_until (() =>
+        f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 1 &&
+        f.engine.queue_size == 0 && !f.engine.can_dispatch));
+    assert (critical_count == 0);
+}
+
 private void test_logged_out_flows_issue_zero_non_get () {
     critical_count = 0;
     var f = new WindowSessionFixture ();
@@ -1356,6 +1425,14 @@ public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
     GLib.Log.set_default_handler (count_critical);
+    string? display = GLib.Environment.get_variable ("DISPLAY");
+    GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
+    GLib.Environment.set_variable ("GTK_A11Y", "none", true);
+    var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
+    dbus.up ();
+    if (display != null) {
+        GLib.Environment.set_variable ("DISPLAY", display, true);
+    }
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
@@ -1369,6 +1446,8 @@ public int main (string[] args) {
     Test.add_func ("/window/narrow-bottom-bar", test_narrow_bottom_bar_switches_tabs);
     Test.add_func ("/window/narrow-mobile-settings", test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab);
     Test.add_func ("/window/tag-pill-page", test_tag_pill_pushes_tag_releases_page);
+    Test.add_func ("/window/play-episode-push-and-stop", test_play_episode_push_and_stop);
+    Test.add_func ("/window/adult-gate", test_adult_gate);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
     Test.add_func ("/window/auth-row-fresh-dialog", test_auth_row_opens_fresh_dialog_per_open);
@@ -1378,6 +1457,7 @@ public int main (string[] args) {
     Test.add_func ("/window/banner-relogin-restores", test_banner_login_same_user_restores_and_resumes);
     Test.add_func ("/window/logout-catalog-empty", test_logout_returns_to_catalog_and_empties_synced_state);
     Test.add_func ("/window/close-session-sync", test_close_closes_session_and_sync);
+    Test.add_func ("/window/close-flushes-new-timecode-before-sync-close", test_close_flushes_new_timecode_before_sync_close);
     Test.add_func ("/window/logged-out-zero-non-get", test_logged_out_flows_issue_zero_non_get);
     Test.add_func ("/window/tag-sync-badge", test_tag_sync_badge_builtin_only_and_follows_session);
     Test.add_func ("/window/narrow-sheet-auth-row", test_narrow_sheet_auth_row_opens_dialog);

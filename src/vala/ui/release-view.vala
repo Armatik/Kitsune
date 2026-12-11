@@ -47,6 +47,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
     public signal void home_requested ();
     public signal void tag_pill_clicked (Tag tag);
     public signal void toast_requested (Adw.Toast toast);
+    public signal void episode_activated (Release release, Episode episode);
 
     public Release release { get; construct set; }
     public ApiClient client { get; construct; }
@@ -383,6 +384,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
                 subtitle = episode_subtitle (episode, pos),
                 use_markup = false
             };
+            row.activatable = true;
+            connect_episode_row (row, this, episode);
             if (WatchPositions.is_completed (pos, episode.duration ?? 0)) {
                 row.add_suffix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
                     css_classes = { "accent" },
@@ -405,6 +408,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage {
             }
             episodes_list.append (row);
         }
+    }
+
+    private static void connect_episode_row (Adw.ActionRow row, ReleaseView view, Episode episode) {
+        var weak_view = GLib.WeakRef (view);
+        row.activated.connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null) {
+                target.episode_activated (target.release, episode);
+            }
+        });
     }
 
     private GLib.HashTable<double?, double?> watch_data () {
