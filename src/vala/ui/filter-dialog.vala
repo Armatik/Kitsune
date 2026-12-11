@@ -155,7 +155,6 @@ namespace Kitsune {
             year_to.set_increments (1, 5);
             year_from.get_adjustment ().set_value (int.max (minimum_year, int.min (maximum_year, from_value)));
             year_to.get_adjustment ().set_value (int.max (minimum_year, int.min (maximum_year, to_value)));
-            while (GLib.MainContext.default ().iteration (false)) {}
             requested_from_year = null;
             requested_to_year = null;
             suppressing = false;

@@ -14,6 +14,12 @@ private class NavigationEndpoints : Object {
     internal string newest_json = "{\"data\":[{\"id\":3,\"name\":{\"main\":\"Newest\"},\"year\":2024}],\"meta\":{\"pagination\":{\"current_page\":1,\"total_pages\":1,\"total\":1}}}";
 
     private Soup.ServerMessage? delayed_message = null;
+    internal bool pause_genres = false;
+    internal bool genres_arrived = false;
+    internal Soup.ServerMessage? delayed_genres_message = null;
+    internal bool pause_year = false;
+    internal bool year_arrived = false;
+    internal Soup.ServerMessage? delayed_year_message = null;
 
     internal NavigationEndpoints () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Navbar-Test");
@@ -40,13 +46,41 @@ private class NavigationEndpoints : Object {
         }
     }
 
+    internal void release_delayed_genres () {
+        if (delayed_genres_message != null) {
+            var message = delayed_genres_message;
+            delayed_genres_message = null;
+            string body = "[{\"id\":42,\"name\":\"Late Genres\"}]";
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+            message.unpause ();
+        }
+    }
+
+    internal void release_delayed_year () {
+        if (delayed_year_message != null) {
+            var message = delayed_year_message;
+            delayed_year_message = null;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, oldest_json.data);
+            message.unpause ();
+        }
+    }
+
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
         string method = message.get_method ();
         string query_string = message.get_uri ().get_query () ?? "";
         queries += "%s %s".printf (method, query_string);
         if (path == "/anime/catalog/releases") {
             if (query_string.contains ("YEAR_ASC")) {
-                respond (message, oldest_json);
+                if (pause_year) {
+                    pause_year = false;
+                    year_arrived = true;
+                    delayed_year_message = message;
+                    message.pause ();
+                } else {
+                    respond (message, oldest_json);
+                }
             } else if (query_string.contains ("YEAR_DESC")) {
                 respond (message, newest_json);
             } else if (pause_catalog) {
@@ -60,7 +94,14 @@ private class NavigationEndpoints : Object {
             return;
         }
         if (path == "/anime/genres") {
-            respond (message, "[%s]".printf (string.joinv (",", genres)));
+            if (pause_genres) {
+                pause_genres = false;
+                genres_arrived = true;
+                delayed_genres_message = message;
+                message.pause ();
+            } else {
+                respond (message, "[%s]".printf (string.joinv (",", genres)));
+            }
             return;
         }
         respond (message, "[]");
@@ -645,32 +686,142 @@ private void test_catalog_retry_generation_and_filter_metadata_preservation () {
     dialog.set_filters (filters);
     dialog.update_genres (genres);
     assert (dialog.get_filters ().genre_ids[0] == 7);
+
+    endpoints.pause_genres = true;
+    endpoints.genres_arrived = false;
+    var stale_dialog = new Kitsune.FilterDialog ();
+    stale_dialog.update_genres (genres);
+    var client2 = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client2.get_genres.begin (null, (obj, res) => {
+        try {
+            stale_dialog.update_genres (client2.get_genres.end (res));
+        } catch (GLib.Error error) {
+        }
+    });
+    assert (spin_until (() => endpoints.genres_arrived));
+    var fresh_dialog = new Kitsune.FilterDialog ();
+    var fresh_filters = new Kitsune.CatalogFilters ();
+    fresh_filters.genre_ids = {7};
+    fresh_dialog.set_filters (fresh_filters);
+    fresh_dialog.update_genres (genres);
+    assert (fresh_dialog.get_filters ().genre_ids[0] == 7);
+    endpoints.release_delayed_genres ();
+    assert (spin_until (() => chip_by_label (stale_dialog, "Late Genres") != null));
+    assert (chip_by_label (fresh_dialog, "Late Genres") == null);
+    assert (fresh_dialog.get_filters ().genre_ids.length == 1 &&
+        fresh_dialog.get_filters ().genre_ids[0] == 7);
+
+    endpoints.pause_year = true;
+    endpoints.year_arrived = false;
+    var year_dialog = new Kitsune.FilterDialog ();
+    var year_filters = new Kitsune.CatalogFilters ();
+    year_filters.from_year = 1998;
+    year_dialog.set_filters (year_filters);
+    client2.get_year_range.begin (null, (obj, res) => {
+        try {
+            year_dialog.update_year_range (client2.get_year_range.end (res));
+        } catch (GLib.Error error) {
+        }
+    });
+    assert (spin_until (() => endpoints.year_arrived));
+    assert (year_dialog.get_filters ().from_year == 1998);
+    var year_fresh = new Kitsune.FilterDialog ();
+    year_fresh.set_filters (year_filters);
+    assert (year_fresh.get_filters ().from_year == 1998);
+    endpoints.release_delayed_year ();
+    assert (spin_until (() => year_dialog.get_filters ().from_year == null, 10000));
+    assert (year_fresh.get_filters ().from_year == 1998);
     assert (critical_count == 0);
     window.destroy ();
 }
 
+private class FakeTokenStore : Object, Kitsune.TokenStore {
+    public string? value = null;
+    public async string? load () throws Kitsune.TokenStoreError { return value; }
+    public async void save (string token) throws Kitsune.TokenStoreError { value = token; }
+    public async void clear () throws Kitsune.TokenStoreError { value = null; }
+}
+
 private void test_window_refresh_unknown_and_profile_no_catalog_fallthrough () {
     var directory = GLib.DirUtils.make_tmp ("kitsune-navbar-fallthrough-XXXXXX");
-    var library = make_library (directory);
-    assert (library.set_membership ("favorites", 1, true));
+    var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-devel");
+    paths.data_dir.make_directory_with_parents ();
+    if (!paths.cache_dir.query_exists ()) {
+        paths.cache_dir.make_directory_with_parents ();
+    }
+    var library = new Kitsune.Library (paths);
     var settings = make_settings ();
     var endpoints = new NavigationEndpoints ();
-    var window = show_window (endpoints, library, settings);
-    var sidebar = first_listbox (window);
-    sidebar.select_row (sidebar.get_row_at_index (3));
-    assert (spin_until (() => find_descendant (window, typeof (Kitsune.TagsView)) != null));
-    int initial_requests = endpoints.queries.length;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"));
+    var engine = new Kitsune.SyncEngine (client, library, queue);
+    library.writer = engine;
+    var store = new FakeTokenStore ();
+    store.value = "token";
+    var session = new Kitsune.SessionManager (client, store,
+        paths.data_dir.get_child ("device_id"), settings, engine);
+    engine.set_session (session);
+    bool initialized = false;
+    session.initialize.begin ((obj, res) => {
+        try {
+            session.initialize.end (res);
+        } catch (GLib.Error error) {
+        }
+        initialized = true;
+    });
+    assert (spin_until (() => initialized));
+    var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-navbar-fallthrough-cache-XXXXXX"));
+    var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
+        library, settings, session, engine);
+    window.present ();
+    assert (spin_until (() => session.is_logged_in));
+    var nav = find_descendant (window, typeof (Adw.NavigationView)) as Adw.NavigationView;
+    var stack = find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack;
+    assert (nav != null && stack != null);
+    var unknown_page = new Adw.NavigationPage (
+        new Gtk.Label ("Unknown page") { vexpand = true }, "unknown");
+    nav.push (unknown_page);
+    assert (spin_until (() => nav.visible_page == unknown_page));
+    int before_unknown = endpoints.queries.length;
     button_by_tooltip (window, "Refresh").clicked ();
-    assert (spin_until (() => endpoints.queries.length == initial_requests + 1));
-    settings.set_string ("navbar-desktop", "[\"catalog\",\"genres\",\"franchises\"]");
-    assert (spin_until (() => first_listbox (window).get_row_at_index (2) != null &&
-        first_listbox (window).get_row_at_index (3) == null));
-    assert (find_descendant (window, typeof (Gtk.Stack)) != null &&
-        (find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack).visible_child_name == "catalog");
+    assert (endpoints.queries.length == before_unknown);
+    assert (stack.visible_child_name == "catalog");
+    nav.pop ();
+    assert (spin_until (() => nav.visible_page != unknown_page));
+    assert (stack.visible_child_name == "catalog");
+    spin_until (() => false, 300);
+    int after_pop = endpoints.queries.length;
     button_by_tooltip (window, "Refresh").clicked ();
-    assert (spin_until (() => endpoints.queries.length == initial_requests + 2));
+    assert (spin_until (() => endpoints.queries.length == after_pop + 1));
+    assert (stack.visible_child_name == "catalog");
+    var boxes = collect_listboxes (window);
+    assert (boxes.length >= 2);
+    var auth_sidebar = boxes[1];
+    var auth_row = auth_sidebar.get_row_at_index (0) as Adw.ActionRow;
+    assert (auth_row != null);
+    auth_sidebar.select_row (auth_row);
+    assert (spin_until (() => stack.visible_child_name == "profile"));
+    button_by_tooltip (window, "Refresh").clicked ();
+    assert (endpoints.queries.length == after_pop + 1);
+    assert (stack.visible_child_name == "profile");
     assert (critical_count == 0);
     window.destroy ();
+    session.close ();
+    engine.close ();
+}
+
+private Gtk.ListBox[] collect_listboxes (Gtk.Widget root) {
+    Gtk.ListBox[] boxes = {};
+    var box = root as Gtk.ListBox;
+    if (box != null) {
+        boxes += box;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        foreach (var found in collect_listboxes (child)) {
+            boxes += found;
+        }
+    }
+    return boxes;
 }
 
 private Gtk.Button[] collect_nav_buttons (Gtk.Widget root) {
