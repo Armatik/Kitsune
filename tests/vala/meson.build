@@ -88,6 +88,23 @@ test('vala_media_url', vala_media_url_tests,
   env: vala_test_env,
 )
 
+search_store_test_utils = configure_file(
+  input: 'storage/store-test-utils.vala',
+  output: 'store-test-utils.vala',
+  copy: true,
+)
+
+vala_search_index_tests = executable('vala-search-index-tests',
+  'test_search_index.vala',
+  search_store_test_utils,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_search_index', vala_search_index_tests,
+  env: vala_test_env,
+  timeout: 60,
+)
+
 vala_collection_registry_tests = executable('vala-collection-registry-tests',
   'test_collection_registry.vala',
   dependencies: kitsune_vala_dep,
