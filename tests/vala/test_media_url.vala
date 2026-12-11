@@ -191,5 +191,18 @@ public int main (string[] args) {
     Test.add_func ("/media-url/override-idempotent", test_media_url_override_idempotent_resolution);
     Test.add_func ("/media-url/override-absolute-base-path", test_media_url_override_absolute_base_path_boundary);
     Test.add_func ("/media-url/override-malformed", test_media_url_override_rejects_malformed);
+    Test.add_func ("/media-url/loopback-stream", () => {
+        GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "http://127.0.0.1:8099", true);
+        assert (Kitsune.MediaUrl.is_loopback_stream ("http://127.0.0.1:8099/hls/master.m3u8"));
+        assert (!Kitsune.MediaUrl.is_loopback_stream ("http://127.0.0.1:9999/x"));
+        assert (!Kitsune.MediaUrl.is_loopback_stream ("http://evil.test/x"));
+        assert (!Kitsune.MediaUrl.is_loopback_stream ("https://127.0.0.1:8099/x"));
+        assert (!Kitsune.MediaUrl.is_loopback_stream ("http://127.0.0.1:8099/x?y=1"));
+        GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+        assert (!Kitsune.MediaUrl.is_loopback_stream ("http://127.0.0.1:8099/x"));
+        GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", "https://cdn.example", true);
+        assert (!Kitsune.MediaUrl.is_loopback_stream ("http://127.0.0.1:8099/x"));
+        GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+    });
     return Test.run ();
 }

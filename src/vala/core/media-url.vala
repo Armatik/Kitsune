@@ -68,6 +68,23 @@ namespace Kitsune {
             return false;
         }
 
+        public static bool is_loopback_stream (string uri) {
+            var override_base = Environment.get_variable ("KITSUNE_MEDIA_BASE_URL");
+            if (override_base == null) {
+                return false;
+            }
+            var override_uri = parse_override_base (override_base);
+            if (override_uri == null || !is_loopback_http_uri (override_uri)) {
+                return false;
+            }
+            try {
+                var parsed = Uri.parse (uri, UriFlags.NONE);
+                return matches_override_origin (parsed, override_uri);
+            } catch (UriError error) {
+                return false;
+            }
+        }
+
         public static string? resolve (string? value, string site_base = "https://anilibria.top") {
             if (value == null || value.length == 0 || has_forbidden_characters (value)) {
                 return null;
