@@ -8,6 +8,7 @@ namespace Kitsune {
         private bool buffering_active = false;
         private double rate = 1.0;
         private double target_rate = 1.0;
+        private double volume_value = 1.0;
         private uint position_timer = 0;
         private ulong bus_handler = 0;
         private bool cleaned_up = false;
@@ -116,6 +117,7 @@ namespace Kitsune {
             buffering_active = false;
             rate = 1.0;
             target_rate = 1.0;
+            volume_value = 1.0;
             watch_bus ();
         }
 
@@ -200,13 +202,12 @@ namespace Kitsune {
         }
 
         public double get_volume () {
-            var value = GLib.Value (typeof (double));
-            playbin.get_property ("volume", ref value);
-            return value.get_double ();
+            return volume_value;
         }
 
         public void set_volume (double volume) {
-            playbin.set_property ("volume", double.max (0.0, double.min (1.0, volume)));
+            volume_value = double.max (0.0, double.min (1.0, volume));
+            playbin.set_property ("volume", volume_value);
         }
 
         public void set_rate (double rate) {
