@@ -8,6 +8,7 @@ private class CatalogEndpoints : Object {
     internal int page_one_count = 2;
     internal int page_two_count = 2;
     internal bool fail_next = false;
+    internal int fail_page = 0;
     internal bool pause_next = false;
     internal bool delayed_request_arrived = false;
 
@@ -93,8 +94,9 @@ private class CatalogEndpoints : Object {
         }
         pages += page;
         limits += limit;
-        if (fail_next) {
+        if (fail_next || page == fail_page) {
             fail_next = false;
+            fail_page = 0;
             message.set_status (500, null);
             return;
         }
@@ -251,6 +253,44 @@ private void test_error_then_retry_requests_same_page () {
     window.destroy ();
 }
 
+private void test_retry_after_later_page_failure_reloads_failed_page () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.last_page = 2;
+    endpoints.page_one_count = 12;
+    endpoints.page_two_count = 2;
+    endpoints.fail_page = 2;
+    var view = catalog_view (endpoints);
+    var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
+    var adjustment = grid.get_scrolled_window ().get_vadjustment ();
+    uint value_changed_id = GLib.Signal.lookup ("value-changed", typeof (Gtk.Adjustment));
+    GLib.SignalHandler.block_matched (adjustment, GLib.SignalMatchType.ID, value_changed_id, 0, null, null, null);
+    var window = show_view (view, 800, 700);
+    assert (spin_until (() => find_button (view, "Retry") != null));
+    assert (endpoints.pages.length == 2);
+    assert (endpoints.pages[1] == 2);
+
+    GLib.Signal.emit_by_name (find_button (view, "Retry"), "clicked");
+    assert (spin_until (() => card_count (view) == 14));
+    assert (endpoints.pages.length == 3);
+    assert (endpoints.pages[0] == 1);
+    assert (endpoints.pages[1] == 2);
+    assert (endpoints.pages[2] == 2);
+    assert (find_button (view, "Retry") == null);
+
+    var seen = new GLib.HashTable<int, bool> (GLib.direct_hash, null);
+    var flowbox = flowbox_of (view);
+    for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var card = child as Kitsune.ReleaseCard;
+        if (card == null) {
+            continue;
+        }
+        assert (!seen.contains (card.release.id));
+        seen[card.release.id] = true;
+    }
+    assert (seen.size () == 14);
+    window.destroy ();
+}
+
 private void test_empty_catalog_shows_plain_end () {
     var endpoints = new CatalogEndpoints ();
     endpoints.page_one_count = 0;
@@ -352,6 +392,7 @@ public int main (string[] args) {
 
     Test.add_func ("/catalog-view/two-pages-viewport-activation", test_two_pages_viewport_limit_and_activation);
     Test.add_func ("/catalog-view/error-retry", test_error_then_retry_requests_same_page);
+    Test.add_func ("/catalog-view/retry-after-later-page-failure", test_retry_after_later_page_failure_reloads_failed_page);
     Test.add_func ("/catalog-view/empty", test_empty_catalog_shows_plain_end);
     Test.add_func ("/catalog-view/refresh-cancellation", test_refresh_cancellation_does_not_corrupt_fresh_page);
     Test.add_func ("/catalog-view/unmap-batch", test_batches_pause_while_unmapped_and_resume_on_map);

@@ -84,8 +84,6 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
         cancel_batch ();
         cancel_recheck ();
         cancel_viewport_check ();
-        page = 0;
-        last_page = 1;
         load_next_page ();
     }
 
