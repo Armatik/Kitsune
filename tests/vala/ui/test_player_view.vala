@@ -173,7 +173,15 @@ private static Gtk.Button? find_button_by_label (Gtk.Widget root, string label) 
 
 int main (string[] args) {
     Test.init (ref args);
+    string? display = GLib.Environment.get_variable ("DISPLAY");
+    var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
+    dbus.up ();
+    if (display != null) {
+        GLib.Environment.set_variable ("DISPLAY", display, true);
+    }
+    GLib.Environment.set_variable ("GTK_A11Y", "none", true);
     Gtk.init ();
+    GLib.Intl.setlocale (GLib.LocaleCategory.ALL, "C");
     Kitsune.ValaApplication.register_resources ();
 
     Test.add_func ("/player-view/core", () => {
@@ -720,5 +728,7 @@ int main (string[] args) {
         }
     });
 
-    return Test.run ();
+    int result = Test.run ();
+    dbus.down ();
+    return result;
 }
