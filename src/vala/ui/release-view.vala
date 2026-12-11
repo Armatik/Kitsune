@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
-public class Kitsune.ReleaseView : Adw.NavigationPage {
+public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private const string[] TAB_NAMES = { "episodes", "related", "team", "torrents" };
     private const string LIST_PROGRESS_CSS = """
         .list-progress { margin-top: 4px; }

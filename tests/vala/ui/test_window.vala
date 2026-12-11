@@ -482,6 +482,16 @@ private Gtk.ListBox sidebar_list (Kitsune.Window window) {
     return find_descendant (window, typeof (Gtk.ListBox)) as Gtk.ListBox;
 }
 
+private Adw.ActionRow? sidebar_row (Gtk.ListBox sidebar, string title) {
+    for (uint index = 0; sidebar.get_row_at_index ((int) index) != null; index++) {
+        var row = sidebar.get_row_at_index ((int) index) as Adw.ActionRow;
+        if (row != null && row.title == title) {
+            return row;
+        }
+    }
+    return null;
+}
+
 private Gtk.Stack content_stack (Kitsune.Window window) {
     return find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack;
 }
@@ -534,7 +544,7 @@ private void test_initial_tab_follows_visible_settings_and_defaults_to_catalog (
     assert (spin_until (() => collect_nav_buttons (window).length > 0));
     var nav_buttons = collect_nav_buttons (window);
     foreach (var button in nav_buttons) {
-        assert (nav_button_label (button) == "Favorites");
+        assert (nav_button_label (button) == "Favorites and Tags");
         assert (button.has_css_class ("nav-tab-active"));
     }
     window.destroy ();
@@ -554,10 +564,11 @@ private void test_tags_tab_navigation_and_header_matrix () {
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library);
     var sidebar = sidebar_list (window);
-    assert (spin_until (() => sidebar.get_row_at_index (1) != null));
+    var tags_row = sidebar_row (sidebar, "Favorites and Tags");
+    assert (tags_row != null);
     var stack = content_stack (window);
 
-    sidebar.select_row (sidebar.get_row_at_index (1));
+    sidebar.select_row (tags_row);
     assert (spin_until (() => stack.visible_child_name == "tags"));
     var add_button = button_by_label (window, "New Tag");
     assert (add_button != null && add_button.visible);
@@ -601,12 +612,16 @@ private void test_narrow_bottom_bar_switches_tabs () {
     }
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
     assert (spin_until (() => multi.layout_name == "narrow"));
+    assert (spin_until (() => collect_nav_buttons (window).length == 3));
     var nav_buttons = collect_nav_buttons (window);
-    assert (nav_buttons.length == 2);
+    assert (nav_buttons.length == 3);
     var stack = content_stack (window);
-    nav_buttons[1].clicked ();
-    assert (spin_until (() => stack.visible_child_name == "tags"));
-    assert (nav_buttons[1].has_css_class ("nav-tab-active"));
+    assert (nav_button_label (nav_buttons[0]) == "Catalog");
+    assert (nav_button_label (nav_buttons[1]) == "Genres");
+    assert (nav_button_label (nav_buttons[2]) == "Franchises");
+    nav_buttons[2].clicked ();
+    assert (spin_until (() => stack.visible_child_name == "franchises"));
+    assert (nav_buttons[2].has_css_class ("nav-tab-active"));
     assert (!nav_buttons[0].has_css_class ("nav-tab-active"));
     nav_buttons[0].clicked ();
     assert (spin_until (() => stack.visible_child_name == "catalog"));
@@ -655,26 +670,26 @@ private void test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab () {
 
     var stack = content_stack (window);
     var sidebar = sidebar_list (window);
-    sidebar.select_row (sidebar.get_row_at_index (1));
+    sidebar.select_row (sidebar_row (sidebar, "Catalog"));
     assert (spin_until (() => stack.visible_child_name == "catalog"));
-    sidebar.select_row (sidebar.get_row_at_index (0));
+    sidebar.select_row (sidebar_row (sidebar, "Favorites and Tags"));
     assert (spin_until (() => stack.visible_child_name == "tags"));
 
     window.set_default_size (480, 700);
     assert (spin_until (() => multi.layout_name == "narrow"));
+
+    assert (spin_until (() => collect_nav_buttons (window).length == 3));
     var nav_buttons = collect_nav_buttons (window);
-    assert (nav_buttons.length == 2);
+    assert (nav_buttons.length == 3);
     assert (nav_button_label (nav_buttons[0]) == "Catalog");
-    assert (nav_button_label (nav_buttons[1]) == "Favorites");
     assert (stack.visible_child_name == "tags");
-    assert (nav_buttons[1].has_css_class ("nav-tab-active"));
     var narrow_tabs = nav_buttons[0].get_parent () as Gtk.Box;
 
     window.set_default_size (1000, 700);
     assert (spin_until (() => multi.layout_name == "wide"));
     nav_buttons = collect_nav_buttons (narrow_tabs);
-    assert (nav_button_label (nav_buttons[0]) == "Favorites");
-    assert (nav_buttons[0].has_css_class ("nav-tab-active"));
+    assert (nav_buttons.length == 3);
+    assert (nav_button_label (nav_buttons[0]) == "Catalog");
     assert (stack.visible_child_name == "tags");
     assert (critical_count == 0);
     window.destroy ();
@@ -1226,8 +1241,9 @@ private void test_logged_out_flows_issue_zero_non_get () {
     var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
     assert (spin_until (() => catalog_flowbox (catalog).get_first_child () != null));
     var sidebar = sidebar_list (window);
-    assert (spin_until (() => sidebar.get_row_at_index (1) != null));
-    sidebar.select_row (sidebar.get_row_at_index (1));
+    var tags_row = sidebar_row (sidebar, "Favorites and Tags");
+    assert (tags_row != null);
+    sidebar.select_row (tags_row);
     assert (spin_until (() => content_stack (window).visible_child_name == "tags"));
     assert (f.library.toggle_favorite (1));
     assert (f.library.save_position (1, 1.0, 120.0, "episode-1"));
@@ -1245,8 +1261,9 @@ private void test_tag_sync_badge_builtin_only_and_follows_session () {
     f.login_direct ();
     var window = f.show_window ();
     var sidebar = sidebar_list (window);
-    assert (spin_until (() => sidebar.get_row_at_index (1) != null));
-    sidebar.select_row (sidebar.get_row_at_index (1));
+    var tags_row = sidebar_row (sidebar, "Favorites and Tags");
+    assert (tags_row != null);
+    sidebar.select_row (tags_row);
     var tags_view = find_descendant (window, typeof (Kitsune.TagsView)) as Kitsune.TagsView;
     assert (tags_view != null);
     var flowbox = find_descendant (tags_view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
@@ -1287,9 +1304,12 @@ private void test_tag_sync_badge_builtin_only_and_follows_session () {
     window.destroy ();
 }
 
-private Adw.ActionRow? narrow_sheet_row (Gtk.Widget root) {
+// The sheet's auth row, skipping the Preferences/About menu rows that the
+// sheet appends after it.
+private Adw.ActionRow? narrow_sheet_auth_row (Gtk.Widget root) {
     var row = root as Adw.ActionRow;
-    if (row != null) {
+    if (row != null && row_click_gesture (row) != null &&
+        row.get_title () != "Preferences" && row.get_title () != "About Kitsune") {
         for (Gtk.Widget? parent = row.get_parent (); parent != null; parent = parent.get_parent ()) {
             if (parent is Adw.BottomSheet) {
                 return row;
@@ -1297,9 +1317,29 @@ private Adw.ActionRow? narrow_sheet_row (Gtk.Widget root) {
         }
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = narrow_sheet_auth_row (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+// Depth-first: the sheet's own auth row must be found before the
+// Preferences/About menu rows appended after it.
+private Adw.ActionRow? narrow_sheet_row (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var found = narrow_sheet_row (child);
         if (found != null) {
             return found;
+        }
+    }
+    var row = root as Adw.ActionRow;
+    if (row != null) {
+        for (Gtk.Widget? parent = row.get_parent (); parent != null; parent = parent.get_parent ()) {
+            if (parent is Adw.BottomSheet) {
+                return row;
+            }
         }
     }
     return null;
@@ -1318,7 +1358,7 @@ private void test_narrow_sheet_auth_row_opens_dialog () {
     }
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
     assert (spin_until (() => multi.layout_name == "narrow"));
-    var row = narrow_sheet_row (window);
+    var row = narrow_sheet_auth_row (window);
     assert (row != null);
     // A real pointer click only activates a ListBoxRow hosted in a
     // Gtk.ListBox; a row parented into a plain Gtk.Box is click-dead.
@@ -1337,8 +1377,12 @@ private void test_narrow_sheet_auth_row_opens_dialog () {
     }
     assert (has_click_gesture);
     // row-activated is the keyboard/programmatic activation path.
+    var gesture2 = row_click_gesture (row);
+
+    GLib.Signal.emit_by_name (gesture2, "released", 1, 0.0, 0.0);
     GLib.Signal.emit_by_name (list, "row-activated", row);
     var first = find_auth_dialog ();
+
     assert (first != null && !first.cancellable.is_cancelled ());
     first.close ();
     assert (spin_until (() => find_auth_dialog () == null));
@@ -1365,7 +1409,7 @@ private void test_narrow_sheet_auth_row_navigates_to_profile () {
     }
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
     assert (spin_until (() => multi.layout_name == "narrow"));
-    var row = narrow_sheet_row (window);
+    var row = narrow_sheet_auth_row (window);
     assert (row != null && row.title == "Fox");
     var list = row.get_parent () as Gtk.ListBox;
     assert (list != null && list.selection_mode == Gtk.SelectionMode.NONE);
@@ -1446,7 +1490,7 @@ private void test_narrow_sheet_single_dialog_per_click () {
     }
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
     assert (spin_until (() => multi.layout_name == "narrow"));
-    var row = narrow_sheet_row (window);
+    var row = narrow_sheet_auth_row (window);
     assert (row != null);
     var list = row.get_parent () as Gtk.ListBox;
     assert (list != null);

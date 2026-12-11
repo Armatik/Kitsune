@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+private class NavigationEndpoints : Object {
+    internal Soup.Server server;
+    internal string base_url;
+    internal string[] queries = {};
+    internal string catalog_json =
+        "{\"data\":[{\"id\":1,\"alias\":\"release-1\",\"name\":{\"main\":\"Release 1\"}}],\"meta\":{\"pagination\":{\"current_page\":1,\"total_pages\":1,\"total\":1}}}";
+    internal bool pause_catalog = false;
+    internal bool catalog_arrived = false;
+    internal int delayed_id = 1;
+    internal string[] genres = { "{\"id\":7,\"name\":\"Seinen\"}" };
+    internal string oldest_json = "{\"data\":[{\"id\":2,\"name\":{\"main\":\"Oldest\"},\"year\":1998}],\"meta\":{\"pagination\":{\"current_page\":1,\"total_pages\":1,\"total\":1}}}";
+    internal string newest_json = "{\"data\":[{\"id\":3,\"name\":{\"main\":\"Newest\"},\"year\":2024}],\"meta\":{\"pagination\":{\"current_page\":1,\"total_pages\":1,\"total\":1}}}";
+
+    private Soup.ServerMessage? delayed_message = null;
+
+    internal NavigationEndpoints () throws GLib.Error {
+        server = new Soup.Server ("server-header", "Kitsune-Navbar-Test");
+        server.add_handler (null, handle_request);
+        server.listen_local (0, 0);
+        base_url = "http://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
+    }
+
+    ~NavigationEndpoints () {
+        release_delayed ();
+        server.disconnect ();
+    }
+
+    internal void release_delayed () {
+        if (delayed_message != null) {
+            var message = delayed_message;
+            delayed_message = null;
+            string body = catalog_json.contains ("\"id\":1,")
+                ? catalog_json.replace ("\"id\":1,", "\"id\":%d,".printf (delayed_id))
+                : catalog_json;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+            message.unpause ();
+        }
+    }
+
+    private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        string method = message.get_method ();
+        string query_string = message.get_uri ().get_query () ?? "";
+        queries += "%s %s".printf (method, query_string);
+        if (path == "/anime/catalog/releases") {
+            if (query_string.contains ("YEAR_ASC")) {
+                respond (message, oldest_json);
+            } else if (query_string.contains ("YEAR_DESC")) {
+                respond (message, newest_json);
+            } else if (pause_catalog) {
+                pause_catalog = false;
+                catalog_arrived = true;
+                delayed_message = message;
+                delayed_id = query_string.contains ("\"id\":1,") ? 1 : 99;
+                message.pause ();
+            } else {
+                respond (message, catalog_json);
+            }
+            return;
+        }
+        if (path == "/anime/genres") {
+            respond (message, "[%s]".printf (string.joinv (",", genres)));
+            return;
+        }
+        respond (message, "[]");
+    }
+
+    private static void respond (Soup.ServerMessage message, string body) {
+        message.set_status (200, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+    }
+}
+
+[CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
+private extern GLib.SettingsBackend memory_backend ();
+
+private GLib.Settings? make_settings () {
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", memory_backend ());
+    settings.set_boolean ("navbar-sync", true);
+    settings.set_string ("navbar-desktop", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
+    settings.set_string ("navbar-mobile", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
+    settings.set_string ("navbar-sheet-style", "grid");
+    settings.set_string ("tags-view-mode", "cards");
+    settings.set_int ("window-width", 900);
+    settings.set_int ("window-height", 600);
+    return settings;
+}
+
+private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (!condition ()) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return false;
+        }
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    return true;
+}
+
+private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.get_type () == type) {
+            return child;
+        }
+        var found = find_descendant (child, type);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.ListBox first_listbox (Gtk.Widget root) {
+    return find_descendant (root, typeof (Gtk.ListBox)) as Gtk.ListBox;
+}
+
+private string sidebar_row_title (Gtk.ListBoxRow? row) {
+    var action_row = row as Adw.ActionRow;
+    if (action_row == null) {
+        return "";
+    }
+    var row_label = action_row.get_child () as Gtk.Label;
+    return row_label == null ? action_row.title : row_label.get_text ();
+}
+
+private Gtk.Button? button_by_label (Gtk.Widget root, string label) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.get_label () == label) {
+            return button;
+        }
+        var found = button_by_label (child, label);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button? button_by_tooltip (Gtk.Widget root, string tooltip) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.tooltip_text == tooltip) {
+            return button;
+        }
+        var found = button_by_tooltip (child, tooltip);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private string test_catalog_release_ids (Kitsune.CatalogView catalog) {
+    var flowbox = find_descendant (catalog, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    string[] ids = {};
+    for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var card = child as Kitsune.ReleaseCard;
+        if (card != null) {
+            ids += card.release.id.to_string ();
+        }
+    }
+    return string.joinv (",", ids);
+}
+
+private void test_registry_order_and_complete () {
+    assert (Kitsune.NavbarRegistry.parse_order ("bad").length == 4);
+    assert (Kitsune.NavbarRegistry.parse_order ("{\"catalog\":true}")[0] == "catalog");
+    assert (Kitsune.NavbarRegistry.parse_order ("[\"genres\",\"genres\",\"x\"]")[0] == "genres");
+    assert (Kitsune.NavbarRegistry.parse_order ("[\"genres\",\"genres\",\"x\"]").length == 1);
+    assert (Kitsune.NavbarRegistry.parse_order ("[]")[0] == "catalog");
+    assert (Kitsune.NavbarRegistry.serialize_order ({"catalog", "tags"}) == "[\"catalog\",\"tags\"]");
+    assert (Kitsune.NavbarRegistry.ensure_complete ({"tags", "unknown"})[0] == "tags");
+    assert (Kitsune.NavbarRegistry.ensure_complete ({"tags", "unknown"})[1] == "catalog");
+    assert (Kitsune.NavbarRegistry.label_for ("tags") == "Favorites and Tags");
+    assert (Kitsune.NavbarRegistry.icon_for ("franchises") == "net.armatik.Kitsune.franchises-symbolic");
+}
+
+private void test_registry_visible_and_live_settings () {
+    var settings = make_settings ();
+    settings.set_boolean ("navbar-sync", false);
+    settings.set_string ("navbar-mobile", "[\"tags\",\"catalog\"]");
+    assert (Kitsune.NavbarRegistry.visible_tabs (settings, true)[0] == "tags");
+    settings.set_boolean ("navbar-sync", true);
+    assert (Kitsune.NavbarRegistry.visible_tabs (settings, true)[0] == "catalog");
+    settings.set_string ("navbar-desktop", "[]");
+    assert (Kitsune.NavbarRegistry.visible_tabs (settings, false)[0] == "catalog");
+}
+
+private Kitsune.Library make_library (string directory) {
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-devel");
+        paths.data_dir.make_directory_with_parents ();
+        if (!paths.cache_dir.query_exists ()) {
+            paths.cache_dir.make_directory_with_parents ();
+        }
+        return new Kitsune.Library (paths);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
+private Kitsune.Window show_window (NavigationEndpoints endpoints,
+                                    Kitsune.Library? library = null,
+                                    GLib.Settings? settings = null) {
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-navbar-XXXXXX"));
+    var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache), library, settings);
+    window.present ();
+    return window;
+}
+
+private void test_window_live_rebuild_and_active_retention () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-navbar-window-XXXXXX");
+    var library = make_library (directory);
+    var settings = make_settings ();
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, library, settings);
+    var sidebar = first_listbox (window);
+    assert (sidebar.get_row_at_index (3) != null);
+    sidebar.select_row (sidebar.get_row_at_index (3));
+    assert (spin_until (() => find_descendant (window, typeof (Kitsune.TagsView)) != null));
+    settings.set_string ("navbar-desktop", "[\"tags\",\"catalog\",\"genres\",\"franchises\"]");
+    assert (spin_until (() => first_listbox (window).get_row_at_index (0) != null &&
+        sidebar_row_title (first_listbox (window).get_selected_row ()) == "Favorites and Tags"));
+    settings.set_string ("navbar-desktop", "[\"franchises\",\"catalog\",\"genres\"]");
+    assert (spin_until (() => find_descendant (window, typeof (Gtk.Stack)) != null &&
+        (find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack).visible_child_name == "franchises"));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_window_narrow_sheet_and_styles () {
+    var settings = make_settings ();
+    settings.set_string ("navbar-mobile", "[\"genres\",\"franchises\",\"tags\",\"catalog\"]");
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, null, settings);
+    window.set_default_size (480, 700);
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    assert (collect_nav_buttons (window).length == 3);
+    assert (collect_sheet_grid_items (window).length == 1);
+    assert (narrow_sheet_rows (window).length == 2);
+    assert (narrow_sheet_rows (window)[0].title == "Preferences");
+    assert (narrow_sheet_rows (window)[1].title == "About Kitsune");
+    settings.set_string ("navbar-sheet-style", "list");
+    assert (spin_until (() => collect_sheet_grid_items (window).length == 0 && narrow_sheet_rows (window).length == 3));
+    settings.set_string ("navbar-sheet-style", "grid");
+    assert (spin_until (() => collect_sheet_grid_items (window).length == 1 && narrow_sheet_rows (window).length == 2));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_window_geometry_restore_and_non_maximized_save () {
+    var settings = make_settings ();
+    settings.set_int ("window-width", 1010);
+    settings.set_int ("window-height", 720);
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, null, settings);
+    int width = 0;
+    int height = 0;
+    window.get_default_size (out width, out height);
+    assert (width == 1010 && height == 720);
+    window.unmaximize ();
+    window.set_default_size (800, 600);
+    window.close ();
+    assert (spin_until (() => settings.get_int ("window-width") == 800 &&
+        settings.get_int ("window-height") == 600));
+    assert (critical_count == 0);
+}
+
+private void test_filter_values_reset_and_snapshot () {
+    var filters = new Kitsune.CatalogFilters ();
+    filters.types = {"TV"};
+    filters.seasons = {"winter"};
+    filters.age_ratings = {"R16_PLUS"};
+    filters.sorting = "YEAR_DESC";
+    filters.publish_statuses = {"IS_ONGOING"};
+    filters.production_statuses = {"IS_IN_PRODUCTION"};
+    filters.genre_ids = {7};
+    filters.from_year = 2000;
+    filters.to_year = 2024;
+    var genre = new Kitsune.Genre () { id = 7, name = "Seinen" };
+    Kitsune.Genre[] genres = { genre };
+    var dialog = new Kitsune.FilterDialog (genres, null);
+    dialog.set_filters (filters);
+    assert (dialog.get_filters ().types[0] == "TV");
+    assert (dialog.get_filters ().sorting == "YEAR_DESC");
+    dialog.reset ();
+    assert (dialog.get_filters ().is_empty ());
+    var snapshot = new Kitsune.CatalogFilters ();
+    snapshot.genre_ids = {7};
+    dialog.set_filters (snapshot);
+    var emitted = new Kitsune.CatalogFilters ();
+    dialog.filters_changed.connect ((value) => { emitted = value; });
+    dialog.apply ();
+    assert (emitted.genre_ids.length == 1 && emitted.genre_ids[0] == 7);
+    emitted.genre_ids = {8};
+    assert (dialog.get_filters ().genre_ids[0] == 7);
+    dialog.set_filters (new Kitsune.CatalogFilters ());
+    dialog.apply ();
+    assert (emitted.is_empty ());
+}
+
+private void test_catalog_filter_snapshot_and_late_page () {
+    var endpoints = new NavigationEndpoints ();
+    endpoints.pause_catalog = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var catalog = new Kitsune.CatalogView (client,
+        new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-navbar-catalog-XXXXXX"))));
+    var window = new Gtk.Window ();
+    window.set_child (catalog);
+    window.present ();
+    assert (spin_until (() => endpoints.catalog_arrived));
+    var filters = new Kitsune.CatalogFilters ();
+    filters.genre_ids = {7};
+    catalog.apply_filters (filters);
+    filters.genre_ids = {8};
+    assert (catalog.current_filters.genre_ids[0] == 7);
+    endpoints.delayed_id = 42;
+    endpoints.release_delayed ();
+    assert (spin_until (() => endpoints.queries.length >= 2 &&
+        endpoints.queries[1].contains ("f%5Bgenres%5D%5B%5D=7") &&
+        test_catalog_release_ids (catalog).contains ("1")));
+    assert (!test_catalog_release_ids (catalog).contains ("99"));
+    catalog.apply_filters (new Kitsune.CatalogFilters ());
+    assert (catalog.current_filters.is_empty ());
+    assert (spin_until (() => endpoints.queries.length >= 3 &&
+        !endpoints.queries[2].contains ("f%5Bgenres%5D%5B%5D=7")));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void find_chip_button (Gtk.Widget root, string label, ref Gtk.Button? found) {
+    if (found != null) {
+        return;
+    }
+    var button = root as Gtk.Button;
+    if (button != null && button.has_css_class ("release-chip")) {
+        var box = button.child as Gtk.Box;
+        if (box != null) {
+            for (var child = box.get_first_child (); child != null; child = child.get_next_sibling ()) {
+                var text = child as Gtk.Label;
+                if (text != null && text.label == label) {
+                    found = button;
+                    return;
+                }
+            }
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        find_chip_button (child, label, ref found);
+    }
+}
+
+private void test_pushed_tag_refresh_and_retry_stay_on_page () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-navbar-retry-XXXXXX");
+    var library = make_library (directory);
+    assert (library.set_membership ("favorites", 1, true));
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, library, make_settings ());
+    var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+    var flowbox = find_descendant (catalog, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => flowbox.get_first_child () != null));
+    GLib.Signal.emit_by_name (flowbox, "child-activated", flowbox.get_first_child ());
+    var nav = find_descendant (window, typeof (Adw.NavigationView)) as Adw.NavigationView;
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
+    Gtk.Button? pill = null;
+    find_chip_button (nav.visible_page, "Favorites", ref pill);
+    assert (pill != null);
+    pill.clicked ();
+    assert (spin_until (() => nav.visible_page.child is Kitsune.TagReleasesView));
+    int initial_requests = endpoints.queries.length;
+    button_by_tooltip (window, "Refresh").clicked ();
+    assert (spin_until (() => endpoints.queries.length == initial_requests + 1));
+    assert (endpoints.queries[endpoints.queries.length - 1].has_prefix ("GET "));
+    int after_refresh = endpoints.queries.length;
+    button_by_label (window, "Retry").clicked ();
+    assert (spin_until (() => endpoints.queries.length == after_refresh + 1));
+    assert (nav.visible_page.child is Kitsune.TagReleasesView);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_tags_mode_persistence_and_lazy_restore () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-navbar-mode-XXXXXX");
+    var library = make_library (directory);
+    var settings = make_settings ();
+    settings.set_string ("tags-view-mode", "list");
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, library, settings);
+    var sidebar = first_listbox (window);
+    sidebar.select_row (sidebar.get_row_at_index (3));
+    var tags = find_descendant (window, typeof (Kitsune.TagsView)) as Kitsune.TagsView;
+    assert (tags != null && tags.is_list_mode);
+    var mode = button_by_tooltip (window, "Card view");
+    assert (mode != null && mode.icon_name == "net.armatik.Kitsune.view-grid-symbolic");
+    var flowbox = find_descendant (tags, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    var first = flowbox.get_first_child () as Gtk.FlowBoxChild;
+    assert (first != null && first.get_child () is Gtk.Box);
+    assert (find_descendant (first, typeof (Gtk.Label)) != null);
+    first.activate ();
+    assert (spin_until (() => tags.in_releases && !mode.visible));
+    button_by_tooltip (window, "Back").clicked ();
+    assert (spin_until (() => !tags.in_releases && mode.visible));
+    mode.clicked ();
+    assert (tags.is_list_mode == false && settings.get_string ("tags-view-mode") == "cards");
+    assert (mode.icon_name == "net.armatik.Kitsune.view-list-symbolic" && mode.tooltip_text == "List view");
+    assert (find_descendant (tags, typeof (Kitsune.TagCard)) != null);
+    assert (find_descendant (tags, typeof (Adw.ActionRow)) == null);
+    window.destroy ();
+
+    window = show_window (endpoints, library, settings);
+    sidebar = first_listbox (window);
+    sidebar.select_row (sidebar.get_row_at_index (3));
+    tags = find_descendant (window, typeof (Kitsune.TagsView)) as Kitsune.TagsView;
+    assert (tags != null && !tags.is_list_mode);
+    mode = button_by_tooltip (window, "List view");
+    assert (mode != null && mode.icon_name == "net.armatik.Kitsune.view-list-symbolic");
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private Gtk.Button[] collect_nav_buttons (Gtk.Widget root) {
+    Gtk.Button[] buttons = {};
+    var button = root as Gtk.Button;
+    if (button != null && button.has_css_class ("nav-tab")) {
+        buttons += button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        foreach (var found in collect_nav_buttons (child)) {
+            buttons += found;
+        }
+    }
+    return buttons;
+}
+
+private Adw.ActionRow[] narrow_sheet_rows (Gtk.Widget root) {
+    Adw.ActionRow[] rows = {};
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var row = child as Adw.ActionRow;
+        if (row != null && row.title != "Login" && row.title != "Fox") {
+            rows += row;
+        }
+        foreach (var found in narrow_sheet_rows (child)) {
+            rows += found;
+        }
+    }
+    return rows;
+}
+
+private Gtk.Button[] collect_sheet_grid_items (Gtk.Widget root) {
+    Gtk.Button[] buttons = {};
+    var button = root as Gtk.Button;
+    if (button != null && button.has_css_class ("sheet-grid-item")) {
+        buttons += button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        foreach (var found in collect_sheet_grid_items (child)) {
+            buttons += found;
+        }
+    }
+    return buttons;
+}
+
+private int critical_count = 0;
+
+private void count_critical (string? domain, GLib.LogLevelFlags level, string message) {
+    if ((level & (GLib.LogLevelFlags.LEVEL_CRITICAL | GLib.LogLevelFlags.LEVEL_ERROR)) != 0) {
+        critical_count++;
+    }
+    GLib.Log.default_handler (domain, level, message);
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    GLib.Log.set_always_fatal (0);
+    GLib.Log.set_default_handler (count_critical);
+    GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
+    GLib.Environment.set_variable ("GTK_A11Y", "none", true);
+    Gtk.init ();
+    Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
+
+    Test.add_func ("/navbar/registry-order", test_registry_order_and_complete);
+    Test.add_func ("/navbar/registry-settings", test_registry_visible_and_live_settings);
+    Test.add_func ("/navbar/window-live-rebuild", test_window_live_rebuild_and_active_retention);
+    Test.add_func ("/navbar/window-narrow-sheet", test_window_narrow_sheet_and_styles);
+    Test.add_func ("/navbar/window-geometry", test_window_geometry_restore_and_non_maximized_save);
+    Test.add_func ("/navbar/filter-dialog", test_filter_values_reset_and_snapshot);
+    Test.add_func ("/navbar/catalog-filters", test_catalog_filter_snapshot_and_late_page);
+    Test.add_func ("/navbar/pushed-tag-refresh-retry", test_pushed_tag_refresh_and_retry_stay_on_page);
+    Test.add_func ("/navbar/tags-mode", test_tags_mode_persistence_and_lazy_restore);
+    return Test.run ();
+}

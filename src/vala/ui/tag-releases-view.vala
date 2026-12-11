@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
-    public class TagReleasesView : Gtk.Box {
+    public class TagReleasesView : Gtk.Box, RefreshableView {
         private const int BATCH_SIZE = 4;
 
         public signal void release_activated (Release release);

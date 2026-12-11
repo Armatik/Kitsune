@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
-    public class TagsView : Gtk.Box {
+    public class TagsView : Gtk.Box, RefreshableView {
         private const string TAGS_CSS =
             ".tag-add-card { border: 2px dashed alpha(currentColor, 0.15); border-radius: 12px; background: none; }";
         private static bool css_registered = false;
 
         public signal void release_activated (Release release);
         public signal void navigation_changed ();
+        public bool is_list_mode { get; private set; }
 
         private Library library;
         private ApiClient client;
@@ -76,6 +77,11 @@ namespace Kitsune {
             populate ();
         }
 
+        public void toggle_mode () {
+            is_list_mode = !is_list_mode;
+            populate ();
+        }
+
         public void go_back () {
             nav_stack.visible_child_name = "main";
             _current_tag = null;
@@ -100,6 +106,15 @@ namespace Kitsune {
         private void populate () {
             card_grid.clear (true);
             var snapshot = library.tags_snapshot ();
+            if (is_list_mode) {
+                populate_list (snapshot);
+            } else {
+                populate_cards (snapshot);
+            }
+            card_grid.append_child (make_add_card ());
+        }
+
+        private void populate_cards (TagsSnapshot? snapshot) {
             if (snapshot != null) {
                 foreach (var tag in snapshot.get_tags ()) {
                     var card = new TagCard (tag);
@@ -107,7 +122,31 @@ namespace Kitsune {
                     card_grid.append_child (card);
                 }
             }
-            card_grid.append_child (make_add_card ());
+        }
+
+        private void populate_list (TagsSnapshot? snapshot) {
+            if (snapshot == null) {
+                return;
+            }
+            foreach (var tag in snapshot.get_tags ()) {
+                var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12) {
+                    margin_start = 12, margin_end = 12, margin_top = 10, margin_bottom = 10
+                };
+                row.append (TagStyle.create_icon (tag, 24));
+                row.append (new Gtk.Label (TagStyle.display_name (tag)) {
+                    xalign = 0, hexpand = true
+                });
+                var button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.user-trash-symbolic") {
+                    tooltip_text = "Delete Tag",
+                    valign = Gtk.Align.CENTER
+                };
+                button.add_css_class ("flat");
+                button.clicked.connect (() => { confirm_delete_tag (tag); });
+                row.append (button);
+                var child = new Gtk.FlowBoxChild () { child = row };
+                child.set_data<Tag> ("tag", tag);
+                card_grid.append_child (child);
+            }
         }
 
         private Gtk.FlowBoxChild make_add_card () {
@@ -148,6 +187,11 @@ namespace Kitsune {
             var card = child as TagCard;
             if (card != null) {
                 show_tag_releases (card.tag);
+                return;
+            }
+            var tag = child.get_data<Tag> ("tag");
+            if (tag != null) {
+                show_tag_releases (tag);
             }
         }
 

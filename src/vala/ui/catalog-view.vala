@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-public class Kitsune.CatalogView : Gtk.Box {
+public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
     private const int CARD_WIDTH_PX = 192;
     private const int CARD_HEIGHT_PX = 312;
     private const int BUFFER_ROWS = 1;
@@ -13,6 +13,7 @@ public class Kitsune.CatalogView : Gtk.Box {
     public ApiClient client { get; construct; }
     public ImageLoader image_loader { get; construct; }
     public signal void release_activated (Release release);
+    public CatalogFilters? current_filters { get; private set; }
 
     private ContentGrid grid;
     private int page = 0;
@@ -75,11 +76,20 @@ public class Kitsune.CatalogView : Gtk.Box {
     }
 
     public void refresh () {
+        restart_requests ();
+    }
+
+    public void apply_filters (CatalogFilters? filters) {
+        current_filters = filters == null ? null : filters.copy ();
+        refresh ();
+    }
+
+    private void restart_requests () {
         request_generation++;
         if (request_cancellable != null) {
             request_cancellable.cancel ();
-            request_cancellable = null;
         }
+        request_cancellable = new GLib.Cancellable ();
         pending_releases = {};
         cancel_batch ();
         cancel_recheck ();
@@ -117,19 +127,17 @@ public class Kitsune.CatalogView : Gtk.Box {
         loading = true;
         page++;
         grid.set_spinner_visible (true);
-        request_generation++;
         uint generation = request_generation;
-        if (request_cancellable != null) {
-            request_cancellable.cancel ();
-        }
-        var cancellable = new GLib.Cancellable ();
+        var snapshot = current_filters == null ? null : current_filters.copy ();
+        var cancellable = request_cancellable ?? new GLib.Cancellable ();
         request_cancellable = cancellable;
-        client.get_catalog.begin (page, compute_page_limit (), cancellable, (source, result) => {
+        client.get_catalog_filtered.begin (page, compute_page_limit (), snapshot,
+            cancellable, (source, result) => {
             if (generation != request_generation) {
                 return;
             }
             try {
-                var response = client.get_catalog.end (result);
+                var response = client.get_catalog_filtered.end (result);
                 loading = false;
                 failed = false;
                 last_page = response.meta.last_page;
