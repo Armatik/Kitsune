@@ -544,7 +544,7 @@ private void test_initial_tab_follows_visible_settings_and_defaults_to_catalog (
     assert (spin_until (() => collect_nav_buttons (window).length > 0));
     var nav_buttons = collect_nav_buttons (window);
     foreach (var button in nav_buttons) {
-        assert (nav_button_label (button) == "Favorites and Tags");
+        assert (nav_button_label (button) == "Favorites");
         assert (button.has_css_class ("nav-tab-active"));
     }
     window.destroy ();
@@ -678,9 +678,9 @@ private void test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab () {
     window.set_default_size (480, 700);
     assert (spin_until (() => multi.layout_name == "narrow"));
 
-    assert (spin_until (() => collect_nav_buttons (window).length == 3));
+    assert (spin_until (() => collect_nav_buttons (window).length == 2));
     var nav_buttons = collect_nav_buttons (window);
-    assert (nav_buttons.length == 3);
+    assert (nav_buttons.length == 2);
     assert (nav_button_label (nav_buttons[0]) == "Catalog");
     assert (stack.visible_child_name == "tags");
     var narrow_tabs = nav_buttons[0].get_parent () as Gtk.Box;
@@ -688,7 +688,7 @@ private void test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab () {
     window.set_default_size (1000, 700);
     assert (spin_until (() => multi.layout_name == "wide"));
     nav_buttons = collect_nav_buttons (narrow_tabs);
-    assert (nav_buttons.length == 3);
+    assert (nav_buttons.length == 2);
     assert (nav_button_label (nav_buttons[0]) == "Catalog");
     assert (stack.visible_child_name == "tags");
     assert (critical_count == 0);

@@ -68,10 +68,24 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
     }
 
     public void retry () {
+        if (loading) {
+            return;
+        }
         grid.clear_error ();
         loading = false;
         reached_end = false;
         failed = false;
+        request_generation++;
+        if (request_cancellable != null) {
+            request_cancellable.cancel ();
+        }
+        request_cancellable = new GLib.Cancellable ();
+        pending_releases = {};
+        cancel_batch ();
+        cancel_recheck ();
+        cancel_viewport_check ();
+        page = 0;
+        last_page = 1;
         load_next_page ();
     }
 

@@ -31,6 +31,9 @@ namespace Kitsune {
         private Gtk.ToggleButton[] publish_buttons = {};
         private Gtk.ToggleButton[] production_buttons = {};
         private Gtk.ToggleButton[] genre_buttons = {};
+        private int[] genre_selection = {};
+        private int? requested_from_year = null;
+        private int? requested_to_year = null;
         private Gtk.Widget? genre_label = null;
         private string selected_sorting = "";
         private int minimum_year = 1990;
@@ -63,19 +66,24 @@ namespace Kitsune {
             filters.age_ratings = selected_values (age_buttons);
             filters.publish_statuses = selected_values (publish_buttons);
             filters.production_statuses = selected_values (production_buttons);
-            filters.genre_ids = selected_genre_ids ();
+            filters.genre_ids = genre_buttons.length == 0 ? clone_ints (genre_selection) : selected_genre_ids ();
             filters.sorting = selected_sorting.length > 0 ? selected_sorting : null;
-            if ((int) year_from.get_value () != minimum_year) {
-                filters.from_year = (int) year_from.get_value ();
+            int from_year = (int) year_from.get_adjustment ().get_value ();
+            int to_year = (int) year_to.get_adjustment ().get_value ();
+            if (from_year != minimum_year) {
+                filters.from_year = from_year;
             }
-            if ((int) year_to.get_value () != maximum_year) {
-                filters.to_year = (int) year_to.get_value ();
+            if (to_year != maximum_year) {
+                filters.to_year = to_year;
             }
             return filters;
         }
 
         public void set_filters (CatalogFilters filters) {
             suppressing = true;
+            genre_selection = clone_ints (filters.genre_ids);
+            requested_from_year = filters.from_year;
+            requested_to_year = filters.to_year;
             set_values (type_buttons, filters.types);
             set_values (season_buttons, filters.seasons);
             set_values (age_buttons, filters.age_ratings);
@@ -103,6 +111,10 @@ namespace Kitsune {
         }
 
         public void update_genres (Genre[] genres) {
+            if (genre_buttons.length > 0) {
+                genre_selection = selected_genre_ids ();
+            }
+            suppressing = true;
             if (genre_label != null) {
                 var old_label = genre_label;
                 remove_children_after (old_label);
@@ -110,6 +122,8 @@ namespace Kitsune {
             }
             genre_buttons = {};
             if (genres.length == 0) {
+                suppressing = false;
+                update_reset_sensitivity ();
                 return;
             }
             content_box.append (section_label ("Genres"));
@@ -118,15 +132,20 @@ namespace Kitsune {
             foreach (var genre in genres) {
                 var button = chip (genre.name);
                 button.set_data<int> ("genre-id", genre.id);
-                button.toggled.connect (schedule_auto_apply);
+                button.active = contains_int (genre_selection, genre.id);
+                button.toggled.connect (on_chip_toggled);
                 genre_buttons += button;
                 ((Adw.WrapBox) wrap).append (button);
             }
             content_box.append (wrap);
             content_box.queue_resize ();
+            suppressing = false;
+            update_reset_sensitivity ();
         }
 
         public void update_year_range (YearRange range) {
+            int from_value = requested_from_year ?? (int) year_from.get_adjustment ().get_value ();
+            int to_value = requested_to_year ?? (int) year_to.get_adjustment ().get_value ();
             suppressing = true;
             minimum_year = range.minimum;
             maximum_year = range.maximum;
@@ -134,8 +153,11 @@ namespace Kitsune {
             year_from.set_increments (1, 5);
             year_to.set_range (minimum_year, maximum_year);
             year_to.set_increments (1, 5);
-            year_from.set_value (minimum_year);
-            year_to.set_value (maximum_year);
+            year_from.get_adjustment ().set_value (int.max (minimum_year, int.min (maximum_year, from_value)));
+            year_to.get_adjustment ().set_value (int.max (minimum_year, int.min (maximum_year, to_value)));
+            while (GLib.MainContext.default ().iteration (false)) {}
+            requested_from_year = null;
+            requested_to_year = null;
             suppressing = false;
             update_reset_sensitivity ();
         }
@@ -263,7 +285,7 @@ namespace Kitsune {
             for (int index = 0; index < values.length; index++) {
                 var button = chip (labels[index]);
                 button.set_data<string> ("filter-value", values[index]);
-                button.toggled.connect (schedule_auto_apply);
+                button.toggled.connect (on_chip_toggled);
                 ((Adw.WrapBox) row).append (button);
             }
             return row;
@@ -287,10 +309,23 @@ namespace Kitsune {
             return button;
         }
 
+        private void on_chip_toggled () {
+            if (suppressing) {
+                return;
+            }
+            if (genre_buttons.length > 0) {
+                genre_selection = selected_genre_ids ();
+            }
+            update_reset_sensitivity ();
+            schedule_auto_apply ();
+        }
+
         private void on_year_changed (Gtk.SpinButton source) {
             if (suppressing) {
                 return;
             }
+            requested_from_year = null;
+            requested_to_year = null;
             if (source == year_from && (int) year_from.get_value () > (int) year_to.get_value ()) {
                 suppressing = true;
                 year_to.set_value (year_from.get_value ());
@@ -326,6 +361,9 @@ namespace Kitsune {
         private void clear_selection () {
             cancel_auto_apply ();
             suppressing = true;
+            genre_selection = {};
+            requested_from_year = null;
+            requested_to_year = null;
             foreach (var button in type_buttons) { button.active = false; }
             foreach (var button in season_buttons) { button.active = false; }
             foreach (var button in age_buttons) { button.active = false; }
@@ -356,6 +394,14 @@ namespace Kitsune {
 
         private void update_reset_sensitivity () {
             reset_btn.sensitive = !get_filters ().is_empty ();
+        }
+
+        private static int[] clone_ints (int[] values) {
+            int[] result = {};
+            foreach (var value in values) {
+                result += value;
+            }
+            return result;
         }
 
         private static string[] selected_values (Gtk.ToggleButton[] buttons) {

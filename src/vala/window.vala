@@ -502,21 +502,14 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         clear_children (narrow_sheet_box);
         narrow_tab_ids = {};
         narrow_tab_buttons = {};
-        // The bar shows the first three tabs of the configured order; a single
-        // configured tab is shown on its own, and any tab missing from the
-        // configured order is appended so nothing becomes unreachable.
-        string[] ordered = all_narrow_tab_ids;
-        if (all_narrow_tab_ids.length > 1) {
-            ordered = NavbarRegistry.ensure_complete (all_narrow_tab_ids);
-        }
-        foreach (var tab_id in ordered) {
+        foreach (var tab_id in all_narrow_tab_ids) {
             if (narrow_tab_ids.length >= 3) {
                 break;
             }
             var button = new Gtk.Button () { css_classes = { "flat", "nav-tab" } };
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { halign = Gtk.Align.CENTER };
             box.append (new Gtk.Image.from_icon_name (NavbarRegistry.icon_for (tab_id)));
-            box.append (new Gtk.Label (NavbarRegistry.label_for (tab_id)) {
+            box.append (new Gtk.Label (tab_id == "tags" ? "Favorites" : NavbarRegistry.label_for (tab_id)) {
                 css_classes = { "caption" }
             });
             button.child = box;
@@ -568,7 +561,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             list.add_css_class ("navigation-sidebar");
             foreach (var tab_id in sheet_ids) {
                 var row = new Adw.ActionRow () {
-                    title = NavbarRegistry.label_for (tab_id),
+                    title = tab_id == "tags" ? "Favorites" : NavbarRegistry.label_for (tab_id),
                     icon_name = NavbarRegistry.icon_for (tab_id),
                     activatable = true
                 };
@@ -987,9 +980,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             pushed_child.refresh ();
             return;
         }
-        var root = content_stack.visible_child as RefreshableView;
-        if (root != null) {
-            root.refresh ();
+        var visible = content_stack.visible_child;
+        if (visible == catalog_view || visible == tags_view) {
+            var root = visible as RefreshableView;
+            if (root != null) {
+                root.refresh ();
+            }
         }
     }
 

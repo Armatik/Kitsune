@@ -53,7 +53,6 @@ private class NavigationEndpoints : Object {
                 pause_catalog = false;
                 catalog_arrived = true;
                 delayed_message = message;
-                delayed_id = query_string.contains ("\"id\":1,") ? 1 : 99;
                 message.pause ();
             } else {
                 respond (message, catalog_json);
@@ -155,16 +154,15 @@ private Gtk.Button? button_by_tooltip (Gtk.Widget root, string tooltip) {
     return null;
 }
 
-private string test_catalog_release_ids (Kitsune.CatalogView catalog) {
+private bool catalog_has_release (Kitsune.CatalogView catalog, int id) {
     var flowbox = find_descendant (catalog, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
-    string[] ids = {};
     for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var card = child as Kitsune.ReleaseCard;
-        if (card != null) {
-            ids += card.release.id.to_string ();
+        if (card != null && card.release.id == id) {
+            return true;
         }
     }
-    return string.joinv (",", ids);
+    return false;
 }
 
 private void test_registry_order_and_complete () {
@@ -255,6 +253,36 @@ private void test_window_narrow_sheet_and_styles () {
     window.destroy ();
 }
 
+private void test_window_narrow_rebuild_from_settings () {
+    var settings = make_settings ();
+    settings.set_boolean ("navbar-sync", false);
+    settings.set_string ("navbar-mobile", "[\"tags\",\"catalog\",\"genres\",\"franchises\"]");
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, null, settings);
+    window.set_default_size (480, 700);
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    var buttons = collect_nav_buttons (window);
+    assert (buttons.length == 3);
+    var labels = new Gtk.Label[3];
+    for (int index = 0; index < 3; index++) {
+        var box = buttons[index].child as Gtk.Box;
+        labels[index] = box.get_last_child () as Gtk.Label;
+        assert (labels[index] != null);
+    }
+    assert (labels[0].get_text () == "Favorites");
+    assert (labels[1].get_text () == "Catalog");
+    assert (labels[2].get_text () == "Genres");
+    assert (collect_sheet_grid_items (window).length == 1);
+    settings.set_string ("navbar-mobile", "[\"catalog\"]");
+    assert (spin_until (() => collect_nav_buttons (window).length == 1 &&
+        collect_sheet_grid_items (window).length == 0));
+    settings.set_boolean ("navbar-sync", true);
+    assert (spin_until (() => collect_nav_buttons (window).length == 3));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_window_geometry_restore_and_non_maximized_save () {
     var settings = make_settings ();
     settings.set_int ("window-width", 1010);
@@ -265,9 +293,13 @@ private void test_window_geometry_restore_and_non_maximized_save () {
     int height = 0;
     window.get_default_size (out width, out height);
     assert (width == 1010 && height == 720);
-    window.unmaximize ();
-    window.set_default_size (800, 600);
+    window.maximize ();
     window.close ();
+    assert (settings.get_int ("window-width") == 1010 &&
+        settings.get_int ("window-height") == 720);
+    var second = show_window (endpoints, null, settings);
+    second.set_default_size (800, 600);
+    second.close ();
     assert (spin_until (() => settings.get_int ("window-width") == 800 &&
         settings.get_int ("window-height") == 600));
     assert (critical_count == 0);
@@ -306,6 +338,119 @@ private void test_filter_values_reset_and_snapshot () {
     assert (emitted.is_empty ());
 }
 
+private Gtk.ToggleButton? chip_by_label (Gtk.Widget root, string label) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.ToggleButton;
+        if (button != null && button.get_label () == label) {
+            return button;
+        }
+        var found = chip_by_label (child, label);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.SpinButton[] collect_spins (Gtk.Widget root) {
+    Gtk.SpinButton[] found = {};
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var spin = child as Gtk.SpinButton;
+        if (spin != null) {
+            found += spin;
+        }
+        foreach (var extra in collect_spins (child)) {
+            found += extra;
+        }
+    }
+    return found;
+}
+
+private Gtk.SpinButton? first_spin_button (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var spin = child as Gtk.SpinButton;
+        if (spin != null) {
+            return spin;
+        }
+        var found = first_spin_button (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_filter_chip_reset_sensitivity_and_auto_apply () {
+    var genre = new Kitsune.Genre () { id = 7, name = "Seinen" };
+    Kitsune.Genre[] genres = { genre };
+    var dialog = new Kitsune.FilterDialog (genres, null);
+    var type_chip = chip_by_label (dialog, "TV");
+    assert (type_chip != null);
+    dialog.reset ();
+    var reset = button_by_label (dialog, "Reset");
+    assert (reset != null && !reset.sensitive);
+    type_chip.active = true;
+    assert (reset.sensitive);
+    var emitted = new Kitsune.CatalogFilters ();
+    int emissions = 0;
+    dialog.filters_changed.connect ((value) => { emitted = value; emissions++; });
+    type_chip.active = false;
+    assert (emissions == 0);
+    type_chip.active = true;
+    assert (spin_until (() => emissions == 1, 3000));
+    assert (emitted.types.length == 1 && emitted.types[0] == "TV");
+    type_chip.active = false;
+    assert (emissions == 1);
+    dialog.reset ();
+    assert (reset != null && !reset.sensitive);
+}
+
+private void test_filter_year_clamping_and_metadata_update () {
+    var dialog = new Kitsune.FilterDialog ();
+    var window = new Gtk.Window ();
+    window.set_child (dialog);
+    window.present ();
+    var spins = collect_spins (dialog);
+    assert (spins.length == 2);
+    var from = spins[0];
+    var to = spins[1];
+    assert (from != to);
+    double min = 0;
+    double max = 0;
+    from.get_range (out min, out max);
+    assert (min == 1990 && max == 2026);
+    to.get_range (out min, out max);
+    assert (min == 1990 && max == 2026);
+    from.set_value (2010);
+    while (GLib.MainContext.default ().iteration (false)) {}
+    assert (to.get_adjustment ().get_value () >= 2010);
+    var filters = dialog.get_filters ();
+    assert (filters.from_year == 2010);
+    to.set_value (2020);
+    while (GLib.MainContext.default ().iteration (false)) {}
+    var range = new Kitsune.YearRange (1995, 2024);
+    dialog.update_year_range (range);
+    while (GLib.MainContext.default ().iteration (false)) {}
+    assert (dialog.get_filters ().from_year == 2010);
+    assert (dialog.get_filters ().to_year == 2020);
+    var restored = new Kitsune.CatalogFilters ();
+    restored.types = {"TV"};
+    restored.genre_ids = {7};
+    dialog.set_filters (restored);
+    var genre = new Kitsune.Genre () { id = 7, name = "Seinen" };
+    Kitsune.Genre[] genres = { genre };
+    dialog.update_genres (genres);
+    assert (dialog.get_filters ().genre_ids.length == 1 &&
+        dialog.get_filters ().genre_ids[0] == 7);
+    assert (dialog.get_filters ().types[0] == "TV");
+    var genre_chip = chip_by_label (dialog, "Seinen");
+    assert (genre_chip != null && genre_chip.active);
+    genre_chip.active = false;
+    assert (!dialog.get_filters ().is_empty ());
+    dialog.reset ();
+    assert (dialog.get_filters ().is_empty ());
+}
+
 private void test_catalog_filter_snapshot_and_late_page () {
     var endpoints = new NavigationEndpoints ();
     endpoints.pause_catalog = true;
@@ -325,8 +470,8 @@ private void test_catalog_filter_snapshot_and_late_page () {
     endpoints.release_delayed ();
     assert (spin_until (() => endpoints.queries.length >= 2 &&
         endpoints.queries[1].contains ("f%5Bgenres%5D%5B%5D=7") &&
-        test_catalog_release_ids (catalog).contains ("1")));
-    assert (!test_catalog_release_ids (catalog).contains ("99"));
+        catalog_has_release (catalog, 1)));
+    assert (!catalog_has_release (catalog, endpoints.delayed_id));
     catalog.apply_filters (new Kitsune.CatalogFilters ());
     assert (catalog.current_filters.is_empty ());
     assert (spin_until (() => endpoints.queries.length >= 3 &&
@@ -425,6 +570,109 @@ private void test_tags_mode_persistence_and_lazy_restore () {
     window.destroy ();
 }
 
+private void test_tags_card_to_list_activation_and_persistence () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-navbar-mode2-XXXXXX");
+    var library = make_library (directory);
+    assert (library.set_membership ("favorites", 1, true));
+    var settings = make_settings ();
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, library, settings);
+    var sidebar = first_listbox (window);
+    sidebar.select_row (sidebar.get_row_at_index (3));
+    var tags = find_descendant (window, typeof (Kitsune.TagsView)) as Kitsune.TagsView;
+    assert (tags != null && !tags.is_list_mode);
+    var flowbox = find_descendant (tags, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    var first = flowbox.get_first_child () as Gtk.FlowBoxChild;
+    assert (first != null);
+    first.activate ();
+    assert (spin_until (() => tags.in_releases));
+    var back = button_by_tooltip (window, "Back");
+    assert (back != null);
+    back.clicked ();
+    assert (spin_until (() => !tags.in_releases));
+    var mode = button_by_tooltip (window, "List view");
+    assert (mode != null);
+    mode.clicked ();
+    assert (tags.is_list_mode);
+    assert (settings.get_string ("tags-view-mode") == "list");
+    assert (find_descendant (tags, typeof (Kitsune.TagCard)) == null);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_catalog_retry_generation_and_filter_metadata_preservation () {
+    var endpoints = new NavigationEndpoints ();
+    endpoints.pause_catalog = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var catalog = new Kitsune.CatalogView (client,
+        new Kitsune.ImageLoader (GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-navbar-retry2-XXXXXX"))));
+    var window = new Gtk.Window ();
+    window.set_child (catalog);
+    window.present ();
+    assert (spin_until (() => endpoints.catalog_arrived));
+    int initial_requests = endpoints.queries.length;
+    catalog.retry ();
+    assert (endpoints.queries.length == initial_requests);
+    endpoints.release_delayed ();
+    assert (spin_until (() => catalog_has_release (catalog, 1)));
+    assert (endpoints.queries.length == initial_requests);
+    endpoints.pause_catalog = true;
+    endpoints.catalog_arrived = false;
+    int before_retry = endpoints.queries.length;
+    catalog.retry ();
+    assert (spin_until (() => endpoints.catalog_arrived, 10000));
+    assert (endpoints.queries.length == before_retry + 1);
+    endpoints.release_delayed ();
+    assert (spin_until (() => catalog_has_release (catalog, 1)));
+    assert (endpoints.queries.length == before_retry + 1);
+
+    var dialog = new Kitsune.FilterDialog ();
+    var filters = new Kitsune.CatalogFilters ();
+    filters.types = {"TV"};
+    filters.genre_ids = {7};
+    dialog.set_filters (filters);
+    var genre = new Kitsune.Genre () { id = 7, name = "Seinen" };
+    Kitsune.Genre[] genres = { genre };
+    dialog.update_genres (genres);
+    assert (dialog.get_filters ().genre_ids[0] == 7);
+    var genre_chip = chip_by_label (dialog, "Seinen");
+    assert (genre_chip != null && genre_chip.active);
+    genre_chip.active = false;
+    dialog.update_genres (genres);
+    assert (dialog.get_filters ().genre_ids.length == 0);
+    genre_chip = chip_by_label (dialog, "Seinen");
+    assert (genre_chip != null && !genre_chip.active);
+    dialog.set_filters (filters);
+    dialog.update_genres (genres);
+    assert (dialog.get_filters ().genre_ids[0] == 7);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_window_refresh_unknown_and_profile_no_catalog_fallthrough () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-navbar-fallthrough-XXXXXX");
+    var library = make_library (directory);
+    assert (library.set_membership ("favorites", 1, true));
+    var settings = make_settings ();
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, library, settings);
+    var sidebar = first_listbox (window);
+    sidebar.select_row (sidebar.get_row_at_index (3));
+    assert (spin_until (() => find_descendant (window, typeof (Kitsune.TagsView)) != null));
+    int initial_requests = endpoints.queries.length;
+    button_by_tooltip (window, "Refresh").clicked ();
+    assert (spin_until (() => endpoints.queries.length == initial_requests + 1));
+    settings.set_string ("navbar-desktop", "[\"catalog\",\"genres\",\"franchises\"]");
+    assert (spin_until (() => first_listbox (window).get_row_at_index (2) != null &&
+        first_listbox (window).get_row_at_index (3) == null));
+    assert (find_descendant (window, typeof (Gtk.Stack)) != null &&
+        (find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack).visible_child_name == "catalog");
+    button_by_tooltip (window, "Refresh").clicked ();
+    assert (spin_until (() => endpoints.queries.length == initial_requests + 2));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private Gtk.Button[] collect_nav_buttons (Gtk.Widget root) {
     Gtk.Button[] buttons = {};
     var button = root as Gtk.Button;
@@ -490,10 +738,16 @@ public int main (string[] args) {
     Test.add_func ("/navbar/registry-settings", test_registry_visible_and_live_settings);
     Test.add_func ("/navbar/window-live-rebuild", test_window_live_rebuild_and_active_retention);
     Test.add_func ("/navbar/window-narrow-sheet", test_window_narrow_sheet_and_styles);
+    Test.add_func ("/navbar/window-narrow-rebuild", test_window_narrow_rebuild_from_settings);
     Test.add_func ("/navbar/window-geometry", test_window_geometry_restore_and_non_maximized_save);
     Test.add_func ("/navbar/filter-dialog", test_filter_values_reset_and_snapshot);
+    Test.add_func ("/navbar/filter-chip-reset", test_filter_chip_reset_sensitivity_and_auto_apply);
+    Test.add_func ("/navbar/filter-year-metadata", test_filter_year_clamping_and_metadata_update);
     Test.add_func ("/navbar/catalog-filters", test_catalog_filter_snapshot_and_late_page);
+    Test.add_func ("/navbar/catalog-retry-generation", test_catalog_retry_generation_and_filter_metadata_preservation);
+    Test.add_func ("/navbar/window-refresh-fallthrough", test_window_refresh_unknown_and_profile_no_catalog_fallthrough);
     Test.add_func ("/navbar/pushed-tag-refresh-retry", test_pushed_tag_refresh_and_retry_stay_on_page);
     Test.add_func ("/navbar/tags-mode", test_tags_mode_persistence_and_lazy_restore);
+    Test.add_func ("/navbar/tags-mode-activation", test_tags_card_to_list_activation_and_persistence);
     return Test.run ();
 }
