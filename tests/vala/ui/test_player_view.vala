@@ -526,5 +526,55 @@ int main (string[] args) {
         }
     });
 
+    Test.add_func ("/player-view/episodes-and-cadence", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_string ("preferred-quality", "720");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            library.save_position (42, 1.0, 300.05, "e1", null);
+            assert (library.positions.get_position (42, 1.0) == 300.1);
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            backend.emit_position (0, 1440);
+            assert (count_calls (backend, "seek:300.1") > 0);
+            backend.position = 500.0;
+            for (int i = 0; i < 60; i++) { backend.emit_position (500, 1440); }
+            assert (library.positions.get_position (42, 1.0) == 500.0);
+            var next = find_button_by_icon (view, "net.armatik.Kitsune.media-skip-forward-symbolic");
+            next.clicked ();
+            assert (count_calls (backend, "reset") > 0);
+            assert (count_calls (backend, "play_uri:https://cdn.example/720b.m3u8") > 0);
+            assert (library.positions.get_position (42, 1.0) == 500.0);
+            var previous = find_button_by_icon (view, "net.armatik.Kitsune.media-skip-backward-symbolic");
+            assert (previous.sensitive);
+            previous.clicked ();
+            assert (count_calls (backend, "play_uri:https://cdn.example/720.m3u8") > 0);
+            assert (!previous.sensitive);
+            next.clicked ();
+            assert (count_calls (backend, "play_uri:https://cdn.example/720b.m3u8") > 0);
+            backend.position = 1500.0;
+            backend.duration = 1500.0;
+            backend.emit_eos ();
+            assert (library.positions.get_position (42, 2.0) == -1.0);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("fixture error: %s", e.message);
+        }
+    });
+
     return Test.run ();
 }

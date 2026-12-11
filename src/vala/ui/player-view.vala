@@ -297,14 +297,15 @@ namespace Kitsune {
         }
 
         private void on_position_updated (int position, int duration) {
-            if (restore_position != null) {
-                double target = restore_position;
-                restore_position = null;
-                do_seek (target);
-            }
             if (buffering && player.is_playing) {
                 buffering = false;
                 play_btn.set_icon_name ("net.armatik.Kitsune.media-playback-pause-symbolic");
+            }
+            if (restore_position != null && duration > 0) {
+                double pos = restore_position;
+                restore_position = null;
+                do_seek (pos);
+                return;
             }
             if (!seeking) {
                 if (duration > 0) {
@@ -322,10 +323,15 @@ namespace Kitsune {
                 position_label.label = fmt_time (position);
             }
             duration_label.label = fmt_time (duration);
-            update_skip_button (position);
             double buffered = player.get_buffered_end ();
             if (buffered > 0) {
                 progress.set_fill_level (buffered);
+            }
+            update_skip_button (position);
+            save_counter += 1;
+            if (save_counter >= 60) {
+                save_counter = 0;
+                save_watch_position ();
             }
         }
 
@@ -343,7 +349,14 @@ namespace Kitsune {
         }
 
         private void on_eos () {
-            do_back ();
+            if (library != null) {
+                library.mark_completed (release.id, episode.ordinal, episode.id, release);
+            }
+            if (current_idx >= 0 && current_idx < episodes.length - 1) {
+                switch_episode (episodes[current_idx + 1]);
+            } else {
+                do_back ();
+            }
         }
 
         private void on_error (PlayerBackend? source, string message) {
@@ -541,7 +554,41 @@ namespace Kitsune {
             }
         }
 
-        private void setup_nav_buttons () {}
+        private void setup_nav_buttons () {
+            prev_btn.sensitive = current_idx > 0;
+            next_btn.sensitive = current_idx >= 0 && current_idx < episodes.length - 1;
+        }
+
+        private void switch_episode (Episode next_episode) {
+            save_watch_position ();
+            episode = next_episode;
+            current_idx = -1;
+            for (int i = 0; i < episodes.length; i++) {
+                if (episodes[i].ordinal == next_episode.ordinal) {
+                    current_idx = i;
+                    break;
+                }
+            }
+            if (player == null) {
+                return;
+            }
+            player.stop ();
+            player.reset_pipeline ();
+            player.set_rate (speeds[speed_dropdown.selected]);
+            setup_paintable ();
+            last_duration = 0;
+            skip_target = null;
+            skip_btn.visible = false;
+            progress.set_value (0);
+            progress.set_fill_level (0);
+            position_label.label = "0:00";
+            duration_label.label = "0:00";
+            setup_title ();
+            setup_quality ();
+            playback_started = false;
+            start_playback ();
+            setup_nav_buttons ();
+        }
 
         private void setup_input () {
             var motion = new Gtk.EventControllerMotion ();
@@ -675,8 +722,16 @@ namespace Kitsune {
 
         [GtkCallback] private void on_rewind (Gtk.Button button) { accumulate_seek (-10); }
         [GtkCallback] private void on_forward (Gtk.Button button) { accumulate_seek (10); }
-        [GtkCallback] private void on_prev_episode (Gtk.Button button) {}
-        [GtkCallback] private void on_next_episode (Gtk.Button button) {}
+        [GtkCallback] private void on_prev_episode (Gtk.Button button) {
+            if (current_idx > 0) {
+                switch_episode (episodes[current_idx - 1]);
+            }
+        }
+        [GtkCallback] private void on_next_episode (Gtk.Button button) {
+            if (current_idx >= 0 && current_idx < episodes.length - 1) {
+                switch_episode (episodes[current_idx + 1]);
+            }
+        }
         [GtkCallback] private bool on_seek (Gtk.Range range, Gtk.ScrollType scroll, double value) {
             do_seek (value);
             return false;
