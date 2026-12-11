@@ -204,6 +204,22 @@ else
   )
 endif
 
+vala_search_dialog_tests = executable('vala-search-dialog-tests',
+  'test_search_dialog.vala',
+  'search-results-test-cases.vala',
+  'quick-play-selector-test-cases.vala',
+  vala_catalog_test_server,
+  kitsune_vala_resources,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_search_dialog', vala_search_dialog_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)
+
 vala_release_actions_tests = executable('vala-release-actions-tests',
   'test_release_actions.vala',
   vala_catalog_test_server,
