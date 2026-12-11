@@ -15,6 +15,7 @@ vala_dependencies = [
 kitsune_vala_lib_dependencies = vala_dependencies + [
   dependency('json-glib-1.0'),
   dependency('libsoup-3.0'),
+  dependency('gstreamer-1.0'),
 ]
 
 if host_machine.system() == 'linux'
