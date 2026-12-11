@@ -204,6 +204,18 @@ else
   )
 endif
 
+vala_episode_flows_tests = executable('vala-episode-flows-tests',
+  'test_episode_flows.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_episode_flows', vala_episode_flows_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)
+
 vala_auth_dialog_tests = executable('vala-auth-dialog-tests',
   'test_auth_dialog.vala',
   kitsune_vala_resources,
