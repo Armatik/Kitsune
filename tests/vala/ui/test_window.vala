@@ -379,6 +379,42 @@ private void test_play_episode_push_and_stop () {
     spin_until (() => false, 50);
 }
 
+private void test_unrelated_pop_keeps_player_active () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-player-stack-XXXXXX");
+    var library = make_window_library (directory);
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    var release = playable_release ();
+    window.play_episode (release, release.episodes[0]);
+    var nav = navigation_view (window);
+    var player_view = nav.visible_page as Kitsune.PlayerView;
+    assert (player_view != null);
+    var backend = player_view.player_backend;
+    assert (backend != null);
+    spin_until (() => false, 100);
+    int position_updates = 0;
+    backend.position_updated.connect ((position, duration) => { position_updates++; });
+    backend.play ();
+    assert (spin_until (() => position_updates > 1));
+    assert (library.positions.get_position (42, 1.0) == 0.0);
+
+    var other = new Adw.NavigationPage (new Gtk.Label ("Other"), "Other");
+    GLib.Signal.emit_by_name (nav, "popped", other);
+    int updates_after_unrelated_pop = position_updates;
+    assert (spin_until (() => position_updates > updates_after_unrelated_pop));
+    assert (nav.visible_page == player_view);
+    assert (library.positions.get_position (42, 1.0) == 0.0);
+
+    nav.pop ();
+    assert (library.positions.get_position (42, 1.0) >= 0.0);
+    assert (!backend.is_playing);
+    assert (critical_count == 0);
+    window.destroy ();
+    spin_until (() => false, 50);
+}
+
 private void test_adult_gate () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-adult-XXXXXX");
@@ -1447,6 +1483,7 @@ public int main (string[] args) {
     Test.add_func ("/window/narrow-mobile-settings", test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab);
     Test.add_func ("/window/tag-pill-page", test_tag_pill_pushes_tag_releases_page);
     Test.add_func ("/window/play-episode-push-and-stop", test_play_episode_push_and_stop);
+    Test.add_func ("/window/unrelated-pop-keeps-player-active", test_unrelated_pop_keeps_player_active);
     Test.add_func ("/window/adult-gate", test_adult_gate);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);

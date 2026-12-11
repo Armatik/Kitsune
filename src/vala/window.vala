@@ -138,7 +138,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         content_stack.add_named (catalog_view, "catalog");
         nav_view.pushed.connect (() => update_content_header ());
         nav_view.popped.connect (() => update_content_header ());
-        nav_view.popped.connect (() => stop_active_player ());
+        nav_view.popped.connect ((page) => {
+            if (page == active_player_view) {
+                stop_active_player ();
+            }
+        });
         switch_tab (sidebar_tab_ids[0]);
         if (library != null) {
             setup_storage_banner ();
