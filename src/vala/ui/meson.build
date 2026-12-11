@@ -5,6 +5,7 @@ kitsune_ui_sources = files(
   'catalog-view.vala',
   'create-tag-dialog.vala',
   'image-loader.vala',
+  'player-view.vala',
   'profile-view.vala',
   'release-view.vala',
   'tag-popover.vala',

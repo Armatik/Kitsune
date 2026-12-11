@@ -159,6 +159,28 @@ else
   )
 endif
 
+vala_player_view_tests = executable('vala-player-view-tests',
+  'test_player_view.vala',
+  kitsune_vala_resources,
+  store_test_utils_mirror,
+  dependencies: kitsune_vala_dep,
+)
+
+if xvfb_run.found()
+  test('vala_player_view', xvfb_run,
+    args: ['-a', vala_player_view_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_player_view', vala_player_view_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
+
 vala_profile_view_tests = executable('vala-profile-view-tests',
   'test_profile_view.vala',
   kitsune_vala_resources,
