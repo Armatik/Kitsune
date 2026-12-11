@@ -5,6 +5,7 @@ No live network; Devel profile only."""
 
 import ctypes
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -310,26 +311,40 @@ def scenario_narrow_eos(binary, fixture_dir, x11, root):
     print(f"{scenario} positions: {json.dumps(position_entries(home))}", flush=True)
 
 
+def openbox_command(action):
+    if shutil.which("openbox"):
+        return ["openbox", action]
+    command = ["podman", "exec", "-u", "1000:1000"]
+    for name in ("DISPLAY", "XAUTHORITY"):
+        if os.environ.get(name):
+            command += ["-e", f"{name}={os.environ[name]}"]
+    return command + ["vala-dev", "openbox", action]
+
+
 def start_wm():
-    wm = subprocess.Popen(["openbox", "--sm-disable"],
+    wm = subprocess.Popen(openbox_command("--sm-disable"),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if wm.poll() is not None:
             stdout, stderr = wm.communicate()
-            raise AssertionError(f"mutter exited: {stdout}\n{stderr}")
+            raise AssertionError(f"openbox exited: {stdout}\n{stderr}")
         probe = subprocess.run(["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"],
                                capture_output=True, text=True, check=False)
         if probe.returncode == 0 and "window id" in probe.stdout:
             return wm
         time.sleep(0.1)
     wm.kill()
-    raise AssertionError("mutter did not become the X11 window manager")
+    raise AssertionError("openbox did not become the X11 window manager")
 
 
 def stop_wm(wm):
     if wm.poll() is None:
-        wm.terminate()
+        if wm.args[0] == "podman":
+            subprocess.run(openbox_command("--exit"), capture_output=True,
+                           timeout=5, check=False)
+        else:
+            wm.terminate()
     try:
         wm.communicate(timeout=5)
     except subprocess.TimeoutExpired:
