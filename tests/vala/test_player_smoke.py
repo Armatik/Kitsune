@@ -321,9 +321,24 @@ def openbox_command(action):
     return command + ["vala-dev", "openbox", action]
 
 
+def container_openbox_alive(wm):
+    result = subprocess.run(
+        ["podman", "exec", "-u", "1000:1000", "vala-dev", "sh", "-c",
+         'test "$(cat /proc/$1/comm 2>/dev/null)" = openbox', "sh",
+         str(wm.container_pid)], capture_output=True, timeout=5, check=False)
+    return result.returncode == 0
+
+
 def start_wm():
-    wm = subprocess.Popen(openbox_command("--sm-disable"),
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    command = openbox_command("--sm-disable")
+    container = command[0] == "podman"
+    if container:
+        command = command[:-2] + [
+            "sh", "-c", 'printf "%s\\n" "$$"; exec openbox --sm-disable']
+    wm = subprocess.Popen(command, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True)
+    if container:
+        wm.container_pid = int(wm.stdout.readline().strip())
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if wm.poll() is not None:
@@ -334,22 +349,45 @@ def start_wm():
         if probe.returncode == 0 and "window id" in probe.stdout:
             return wm
         time.sleep(0.1)
-    wm.kill()
+    stop_wm(wm)
     raise AssertionError("openbox did not become the X11 window manager")
 
 
 def stop_wm(wm):
-    if wm.poll() is None:
-        if wm.args[0] == "podman":
-            subprocess.run(openbox_command("--exit"), capture_output=True,
-                           timeout=5, check=False)
-        else:
+    if wm.args[0] != "podman":
+        if wm.poll() is None:
             wm.terminate()
-    try:
-        wm.communicate(timeout=5)
-    except subprocess.TimeoutExpired:
+        try:
+            wm.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            wm.kill()
+            wm.communicate()
+        return
+
+    for _ in range(2):
+        if wm.poll() is None:
+            try:
+                subprocess.run(openbox_command("--exit"), capture_output=True,
+                               timeout=5, check=False)
+            except subprocess.TimeoutExpired:
+                pass
+        try:
+            wm.communicate(timeout=5)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+    if container_openbox_alive(wm):
+        subprocess.run(["podman", "exec", "-u", "1000:1000", "vala-dev",
+                        "kill", "-TERM", str(wm.container_pid)],
+                       capture_output=True, timeout=5, check=False)
+    deadline = time.monotonic() + 5
+    while container_openbox_alive(wm) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if wm.poll() is None:
         wm.kill()
         wm.communicate()
+    assert not container_openbox_alive(wm), \
+        f"container openbox PID {wm.container_pid} survived cleanup"
 
 
 def press_alt_f4(x11):
