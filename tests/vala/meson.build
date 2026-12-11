@@ -26,6 +26,7 @@ subdir('player')
 
 vala_contract_driver = executable('vala-contract-driver',
   'contract_driver.vala',
+  'api_test_server.vala',
   dependencies: kitsune_vala_dep,
 )
 
@@ -48,6 +49,13 @@ test('vala_rollback_library', py_installation,
 
 test('vala_rollback_sync', py_installation,
   args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_sync.py', '-v'],
+  env: vala_rollback_env,
+  is_parallel: false,
+  timeout: 120,
+)
+
+test('vala_rollback_player', py_installation,
+  args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_player.py', '-v'],
   env: vala_rollback_env,
   is_parallel: false,
   timeout: 120,
@@ -144,6 +152,15 @@ test('vala_library_smoke', py_installation,
 
 test('vala_auth_sync_smoke', py_installation,
   args: [meson.current_source_dir() / 'test_auth_sync_smoke.py', kitsune_vala,
+         meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  is_parallel: false,
+  timeout: 240,
+)
+
+test('vala_player_smoke', py_installation,
+  args: [meson.current_source_dir() / 'test_player_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,
   depends: vala_test_schemas,
