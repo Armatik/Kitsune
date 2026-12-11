@@ -195,15 +195,31 @@ class PlayerFixture:
         self.thread.join(timeout=5)
 
 
-def open_release_and_play(x11, fixture, narrow):
+def open_release_and_play(x11, fixture, narrow, from_profile=False):
     drive_until(x11, [], lambda: fixture.count("GET", "/poster.png") > 0,
                 fixture.snapshot, timeout=25)
-    x11.click_first_card(narrow)
+    _, attrs = wait_window(x11)
+    card = (attrs.width // 2 if narrow else int(attrs.width * 0.39),
+            min(180, attrs.height // 3))
     row = NARROW_EPISODE_ROW if narrow else WIDE_EPISODE_ROW
-    drive_until(x11, [row],
+    steps = ([WIDE_CATALOG_ROW] if from_profile else []) + [card, row]
+    drive_until(x11, steps,
                 lambda: fixture.count("GET", "/media/hls/master.m3u8") > 0
                 or fixture.count("GET", "/media/clip-eos.ogg") > 0,
                 fixture.snapshot, timeout=25)
+
+
+def credentials_login_until(proc, x11, fixture, geometry):
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise AssertionError("kitsune-vala exited before login")
+        click(x11, *WIDE_LOGIN_ROW)
+        credentials_login(x11, geometry, False)
+        if fixture.count("POST", "/accounts/users/auth/login") == 1:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"Timed out driving login; requests={fixture.snapshot()}")
 
 
 def assert_clean_run(fixture, bus, output, scenario):
@@ -272,17 +288,7 @@ def scenario_narrow_eos(binary, fixture_dir, x11, root):
     try:
         try:
             wait_window(x11)
-            drive_until(x11, [], lambda: fixture.count("GET", "/poster.png") > 0,
-                        fixture.snapshot, timeout=25)
-            x11.click_first_card(True)
-            wait_for(proc, "narrow release",
-                     lambda: fixture.count("GET", "/anime/releases/smoke-release") > 0,
-                     fixture.snapshot)
-            time.sleep(0.5)
-            click(x11, *NARROW_EPISODE_ROW)
-            wait_for(proc, "EOS clip",
-                     lambda: fixture.count("GET", "/media/clip-eos.ogg") > 0,
-                     fixture.snapshot, timeout=25)
+            open_release_and_play(x11, fixture, True)
             wait_for(proc, "auto-next", lambda: fixture.count("GET", "/media/clip.ogg") > 0,
                      fixture.snapshot, timeout=25)
             press(x11, "Escape")
@@ -356,15 +362,10 @@ def scenario_wide_logged_in_flush(binary, fixture_dir, x11, root):
             wait_for(proc, "flush catalog",
                      lambda: fixture.count("GET", "/anime/catalog/releases") > 0,
                      fixture.snapshot)
-            time.sleep(1)
-            click(x11, *WIDE_LOGIN_ROW)
-            time.sleep(0.8)
-            credentials_login(x11, geometry, False)
+            credentials_login_until(proc, x11, fixture, geometry)
             wait_for(proc, "login", lambda: fixture.count("POST", "/accounts/users/auth/login") == 1,
                      fixture.snapshot)
-            click(x11, *WIDE_CATALOG_ROW)
-            time.sleep(0.8)
-            open_release_and_play(x11, fixture, False)
+            open_release_and_play(x11, fixture, False, from_profile=True)
             time.sleep(PLAY_TIME)
             assert fixture.timecode_bodies == [], \
                 "pre-close timecode POST would invalidate this close test"
