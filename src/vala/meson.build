@@ -10,6 +10,7 @@ vala_dependencies = [
   dependency('gio-2.0'),
   dependency('gtk4'),
   dependency('libadwaita-1'),
+  dependency('gdk-pixbuf-2.0'),
 ]
 
 kitsune_vala_lib_dependencies = vala_dependencies + [

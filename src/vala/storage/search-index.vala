@@ -224,6 +224,25 @@ namespace Kitsune {
             save_cache (next);
         }
 
+        public void update_colors (int release_id, GenericArray<IndexedColor> colors) throws GLib.Error {
+            var entry = release_entry (cache, release_id);
+            if (entry == null) {
+                throw new GLib.IOError.NOT_SUPPORTED ("Release %d is not indexed".printf (release_id));
+            }
+            var array = new Json.Array ();
+            foreach (var color in colors) {
+                var channel_array = new Json.Array ();
+                foreach (var channel in color.channels) {
+                    channel_array.add_int_element (channel);
+                }
+                array.add_array_element (channel_array);
+            }
+            var next = clone_object (cache);
+            var target_entry = release_entry (next, release_id);
+            target_entry.set_array_member ("colors", array);
+            save_cache (next);
+        }
+
         public void remove_release (int release_id) throws GLib.Error {
             var next = clone_object (cache);
             var releases = JsonUtils.object_member (next, "releases");

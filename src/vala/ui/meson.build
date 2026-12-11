@@ -1,10 +1,12 @@
 subdir('widgets')
 
 kitsune_ui_sources = files(
+  'accent-color-extractor.vala',
   'auth-dialog.vala',
   'catalog-view.vala',
   'create-tag-dialog.vala',
   'episode-flows.vala',
+  'episode-preview-card.vala',
   'filter-dialog.vala',
   'franchise-releases-view.vala',
   'franchises-view.vala',
