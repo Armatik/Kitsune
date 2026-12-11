@@ -410,6 +410,11 @@ namespace Kitsune {
             }
         }
 
+        public override void dispose () {
+            cleanup_player ();
+            base.dispose ();
+        }
+
         private void do_back () {
             save_watch_position ();
             if (fullscreen) {
@@ -461,7 +466,6 @@ namespace Kitsune {
             if (sync != null) {
                 sync.flush_timecodes (release.id);
             }
-            cleanup_player ();
             base.unmap ();
         }
 

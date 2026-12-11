@@ -296,7 +296,7 @@ int main (string[] args) {
         }
     });
 
-    Test.add_func ("/player-view/remap-does-not-restart", () => {
+    Test.add_func ("/player-view/remap-preserves-backend", () => {
         try {
             var directory = StoreTest.make_directory ();
             var settings = new GLib.Settings ("net.armatik.Kitsune");
@@ -307,9 +307,9 @@ int main (string[] args) {
             library.paths.data_dir.make_directory_with_parents ();
             var release = make_release ();
             var backend = new FakeBackend ();
-            var view = new Kitsune.PlayerView (release, release.episodes[0],
+            Kitsune.PlayerView? view = new Kitsune.PlayerView (release, release.episodes[0],
                 library, null, settings, backend);
-            var window = new Gtk.Window ();
+            Gtk.Window? window = new Gtk.Window ();
             window.child = view;
             window.present ();
             var loop = new GLib.MainLoop ();
@@ -321,8 +321,13 @@ int main (string[] args) {
             GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
             loop.run ();
             assert (count_calls (backend, "play_uri") == 1);
-            assert (count_calls (backend, "cleanup") == 1);
+            assert (count_calls (backend, "cleanup") == 0);
+            backend.emit_eos ();
+            assert (library.positions.get_position (42, 1.0) == -1.0);
+            assert (count_calls (backend, "play_uri:https://cdn.example/720b.m3u8") == 1);
             window.destroy ();
+            view = null;
+            window = null;
             assert (count_calls (backend, "cleanup") == 1);
         } catch (GLib.Error e) {
             GLib.Test.fail_printf ("remap fixture error: %s", e.message);
