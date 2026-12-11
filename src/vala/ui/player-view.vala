@@ -212,6 +212,7 @@ namespace Kitsune {
                 }
             }
             player.play_uri (url);
+            player.set_volume (volume_scale.get_value ());
             schedule_hide ();
         }
 
@@ -296,6 +297,11 @@ namespace Kitsune {
         }
 
         private void on_position_updated (int position, int duration) {
+            if (restore_position != null) {
+                double target = restore_position;
+                restore_position = null;
+                do_seek (target);
+            }
             if (buffering && player.is_playing) {
                 buffering = false;
                 play_btn.set_icon_name ("net.armatik.Kitsune.media-playback-pause-symbolic");
@@ -309,11 +315,14 @@ namespace Kitsune {
                     progress.set_value (position);
                 }
             }
-            if (!seeking && seek_debounce == 0) {
+            if (seek_debounce == 0) {
                 last_known_position = position;
+            }
+            if (!seeking && seek_debounce == 0) {
                 position_label.label = fmt_time (position);
             }
             duration_label.label = fmt_time (duration);
+            update_skip_button (position);
             double buffered = player.get_buffered_end ();
             if (buffered > 0) {
                 progress.set_fill_level (buffered);
@@ -448,20 +457,268 @@ namespace Kitsune {
             return "%d:%02d".printf (m, s);
         }
 
-        private void setup_speed () {}
-        private void setup_quality () {}
-        private void setup_volume () {}
+        private void setup_speed () {
+            ignore_speed_change = true;
+            string[] labels = { "0.5x", "0.75x", "1.0x", "1.25x", "1.5x",
+                                "1.75x", "2.0x", "2.25x", "2.5x" };
+            speed_dropdown.model = new Gtk.StringList (labels);
+            speed_dropdown.selected = 2;
+            ignore_speed_change = false;
+        }
+
+        private void setup_quality () {
+            ignore_quality_change = true;
+            var model = new Gtk.StringList (null);
+            available_qualities = {};
+            if (episode.hls_1080 != null && episode.hls_1080.length > 0) {
+                model.append ("1080p");
+                available_qualities += "1080";
+            }
+            if (episode.hls_720 != null && episode.hls_720.length > 0) {
+                model.append ("720p");
+                available_qualities += "720";
+            }
+            if (episode.hls_480 != null && episode.hls_480.length > 0) {
+                model.append ("480p");
+                available_qualities += "480";
+            }
+            if (available_qualities.length > 1) {
+                quality_dropdown.model = model;
+                quality_dropdown.visible = true;
+                string preferred = settings.get_string ("preferred-quality");
+                for (int i = 0; i < available_qualities.length; i++) {
+                    if (available_qualities[i] == preferred) {
+                        quality_dropdown.selected = i;
+                        break;
+                    }
+                }
+            } else {
+                quality_dropdown.visible = false;
+            }
+            ignore_quality_change = false;
+        }
+
+        private void setup_volume () {
+            double saved = settings.get_double ("volume");
+            update_volume_icon (saved);
+            volume_scale.set_value (saved);
+            var scroll = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.VERTICAL);
+            scroll.scroll.connect ((dx, dy) => {
+                if (player == null) { return false; }
+                double vol = double.max (0.0, double.min (1.0, player.get_volume () - dy * 0.05));
+                player.set_volume (vol);
+                update_volume_icon (vol);
+                volume_scale.set_value (vol);
+                if (vol > 0) { settings.set_double ("volume", vol); }
+                return true;
+            });
+            volume_btn.add_controller (scroll);
+        }
+
+        private void update_volume_icon (double volume) {
+            string name;
+            if (volume <= 0) { name = "audio-volume-muted-symbolic"; }
+            else if (volume < 0.33) { name = "audio-volume-low-symbolic"; }
+            else if (volume < 0.66) { name = "audio-volume-medium-symbolic"; }
+            else { name = "net.armatik.Kitsune.audio-volume-high-symbolic"; }
+            volume_btn.icon_name = name;
+        }
+
+        private void toggle_mute () {
+            if (player == null) { return; }
+            double vol = player.get_volume ();
+            if (vol > 0) {
+                muted_volume = vol;
+                player.set_volume (0);
+                update_volume_icon (0);
+                volume_scale.set_value (0);
+            } else {
+                double restored = muted_volume > 0 ? muted_volume : settings.get_double ("volume");
+                if (restored <= 0) { restored = 0.5; }
+                player.set_volume (restored);
+                update_volume_icon (restored);
+                volume_scale.set_value (restored);
+            }
+        }
+
         private void setup_nav_buttons () {}
-        private void setup_input () {}
-        [GtkCallback] private void on_rewind (Gtk.Button button) {}
-        [GtkCallback] private void on_forward (Gtk.Button button) {}
+
+        private void setup_input () {
+            var motion = new Gtk.EventControllerMotion ();
+            motion.motion.connect ((x, y) => on_motion (x, y));
+            main_overlay.add_controller (motion);
+            var ctrl_motion = new Gtk.EventControllerMotion ();
+            ctrl_motion.motion.connect ((x, y) => on_motion (x, y));
+            controls_box.add_controller (ctrl_motion);
+
+            var click = new Gtk.GestureClick ();
+            click.released.connect ((n_press, x, y) => on_click_released (n_press, x, y));
+            picture.add_controller (click);
+
+            var key_ctrl = new Gtk.EventControllerKey ();
+            key_ctrl.set_propagation_phase (Gtk.PropagationPhase.CAPTURE);
+            key_ctrl.key_pressed.connect (on_key_pressed);
+            main_overlay.add_controller (key_ctrl);
+            main_overlay.set_focusable (true);
+            realize.connect (() => main_overlay.grab_focus ());
+
+            var seek_scroll = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.VERTICAL);
+            seek_scroll.scroll.connect ((dx, dy) => { accumulate_seek (-dy * 5); return true; });
+            bottom_box.add_controller (seek_scroll);
+            var progress_scroll = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.VERTICAL);
+            progress_scroll.set_propagation_phase (Gtk.PropagationPhase.CAPTURE);
+            progress_scroll.scroll.connect ((dx, dy) => { accumulate_seek (-dy * 5); return true; });
+            progress.add_controller (progress_scroll);
+        }
+
+        private bool on_key_pressed (Gtk.EventControllerKey ctrl, uint keyval, uint keycode,
+                                     Gdk.ModifierType state) {
+            if (keyval == Gdk.Key.space || keyval == Gdk.Key.k || keyval == Gdk.Key.K) {
+                if (player != null) { player.toggle_play_pause (); }
+                reveal_controls ();
+                return true;
+            }
+            if (keyval == Gdk.Key.Left) { accumulate_seek (-10); reveal_controls (); return true; }
+            if (keyval == Gdk.Key.Right) { accumulate_seek (10); reveal_controls (); return true; }
+            if (keyval == Gdk.Key.f || keyval == Gdk.Key.F || keyval == Gdk.Key.F11) {
+                toggle_fullscreen ();
+                return true;
+            }
+            if (keyval == Gdk.Key.Escape) {
+                if (fullscreen) { toggle_fullscreen (); } else { do_back (); }
+                return true;
+            }
+            if (keyval == Gdk.Key.Up || keyval == Gdk.Key.Down) {
+                if (player == null) { return true; }
+                double delta = keyval == Gdk.Key.Up ? 0.05 : -0.05;
+                double vol = double.max (0.0, double.min (1.0, player.get_volume () + delta));
+                player.set_volume (vol);
+                update_volume_icon (vol);
+                volume_scale.set_value (vol);
+                if (keyval == Gdk.Key.Up || vol > 0) { settings.set_double ("volume", vol); }
+                reveal_controls ();
+                return true;
+            }
+            if (keyval == Gdk.Key.m || keyval == Gdk.Key.M) {
+                toggle_mute ();
+                reveal_controls ();
+                return true;
+            }
+            if (keyval == Gdk.Key.greater || keyval == Gdk.Key.bracketright) {
+                speed_dropdown.selected = uint.min (speeds.length - 1, speed_dropdown.selected + 1);
+                reveal_controls ();
+                return true;
+            }
+            if (keyval == Gdk.Key.less || keyval == Gdk.Key.bracketleft) {
+                speed_dropdown.selected = speed_dropdown.selected > 0 ? speed_dropdown.selected - 1 : 0;
+                reveal_controls ();
+                return true;
+            }
+            return false;
+        }
+
+        private void do_seek (double position) {
+            seeking = true;
+            last_known_position = position;
+            if (player != null) { player.seek (position); }
+            if (seek_reset_timer != 0) { GLib.Source.remove (seek_reset_timer); }
+            seek_reset_timer = GLib.Timeout.add (1000, () => {
+                seeking = false;
+                seek_reset_timer = 0;
+                return GLib.Source.REMOVE;
+            });
+        }
+
+        private void accumulate_seek (double offset) {
+            if (seek_debounce == 0) {
+                seek_base = last_known_position;
+                seek_accum = 0;
+            }
+            seek_accum += offset;
+            seeking = true;
+            double target = double.max (0, seek_base + seek_accum);
+            progress.set_value (target);
+            position_label.label = fmt_time ((int) target);
+            if (seek_accum > 0) {
+                seek_label.label = "▶ +%s".printf (fmt_time ((int) seek_accum));
+            } else if (seek_accum < 0) {
+                seek_label.label = "◀ -%s".printf (fmt_time ((int) (-seek_accum)));
+            }
+            seek_label.visible = true;
+            if (seek_debounce != 0) { GLib.Source.remove (seek_debounce); }
+            seek_debounce = GLib.Timeout.add (500, () => {
+                seek_debounce = 0;
+                seek_label.visible = false;
+                double target2 = double.max (0, seek_base + seek_accum);
+                seek_accum = 0;
+                do_seek (target2);
+                return GLib.Source.REMOVE;
+            });
+        }
+
+        private void update_skip_button (int position) {
+            var op = episode.opening;
+            var ed = episode.ending;
+            if (op != null && op.start <= position && position < op.stop) {
+                skip_btn.label = "Skip Intro";
+                skip_btn.visible = true;
+                skip_target = op.stop;
+            } else if (ed != null && ed.start <= position && position < ed.stop) {
+                skip_btn.label = "Skip Outro";
+                skip_btn.visible = true;
+                skip_target = ed.stop;
+            } else {
+                skip_btn.visible = false;
+                skip_target = null;
+            }
+        }
+
+        [GtkCallback] private void on_rewind (Gtk.Button button) { accumulate_seek (-10); }
+        [GtkCallback] private void on_forward (Gtk.Button button) { accumulate_seek (10); }
         [GtkCallback] private void on_prev_episode (Gtk.Button button) {}
         [GtkCallback] private void on_next_episode (Gtk.Button button) {}
-        [GtkCallback] private void on_speed_changed (GLib.Object object, GLib.ParamSpec pspec) {}
-        [GtkCallback] private void on_quality_changed (GLib.Object object, GLib.ParamSpec pspec) {}
-        [GtkCallback] private bool on_seek (Gtk.Range range, Gtk.ScrollType scroll, double value) { return false; }
-        [GtkCallback] private void on_volume_toggle (Gtk.Button button) {}
-        [GtkCallback] private bool on_volume_change (Gtk.Range range, Gtk.ScrollType scroll, double value) { return false; }
-        [GtkCallback] private void on_skip (Gtk.Button button) {}
+        [GtkCallback] private bool on_seek (Gtk.Range range, Gtk.ScrollType scroll, double value) {
+            do_seek (value);
+            return false;
+        }
+        [GtkCallback] private void on_volume_toggle (Gtk.Button button) { toggle_mute (); }
+        [GtkCallback] private bool on_volume_change (Gtk.Range range, Gtk.ScrollType scroll, double value) {
+            double vol = double.max (0.0, double.min (1.0, value));
+            if (player != null) { player.set_volume (vol); }
+            update_volume_icon (vol);
+            if (vol > 0) { settings.set_double ("volume", vol); }
+            return false;
+        }
+        [GtkCallback] private void on_speed_changed (GLib.Object object, GLib.ParamSpec pspec) {
+            if (ignore_speed_change) { return; }
+            uint idx = speed_dropdown.selected;
+            if (idx < speeds.length && player != null) {
+                player.set_rate (speeds[idx]);
+            }
+        }
+        [GtkCallback] private void on_quality_changed (GLib.Object object, GLib.ParamSpec pspec) {
+            if (ignore_quality_change) { return; }
+            uint idx = quality_dropdown.selected;
+            if (idx >= available_qualities.length) { return; }
+            string quality = available_qualities[idx];
+            settings.set_string ("preferred-quality", quality);
+            if (player == null) { return; }
+            restore_position = player.get_position ();
+            buffering = true;
+            play_btn.set_child (spinner);
+            string? url = episode.hls_url (quality);
+            if (url != null) {
+                seeking = true;
+                player.play_uri (url);
+            }
+        }
+        [GtkCallback] private void on_skip (Gtk.Button button) {
+            if (skip_target != null) {
+                double target = skip_target;
+                skip_target = null;
+                skip_btn.visible = false;
+                do_seek (target);
+            }
+        }
     }
 }

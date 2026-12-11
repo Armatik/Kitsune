@@ -125,6 +125,52 @@ private static Gtk.DropDown? find_dropdown_nth (Gtk.Widget root, int n) {
     return null;
 }
 
+private static Gtk.EventControllerKey? find_key_controller (Gtk.Widget root) {
+    var controllers = root.observe_controllers ();
+    for (uint i = 0; i < controllers.get_n_items (); i++) {
+        var controller = controllers.get_item (i) as Gtk.EventControllerKey;
+        if (controller != null) { return controller; }
+    }
+    return null;
+}
+
+private static Gtk.GestureClick? find_click_gesture (Gtk.Widget root) {
+    var controllers = root.observe_controllers ();
+    for (uint i = 0; i < controllers.get_n_items (); i++) {
+        var gesture = controllers.get_item (i) as Gtk.GestureClick;
+        if (gesture != null) { return gesture; }
+    }
+    return null;
+}
+
+private static Gtk.Scale? find_scale_nth (Gtk.Widget root, int n) {
+    int seen = 0;
+    var stack = new GLib.Queue<Gtk.Widget> ();
+    stack.push_head (root);
+    while (!stack.is_empty ()) {
+        var w = stack.pop_head ();
+        if (w is Gtk.Scale) {
+            if (seen == n) { return (Gtk.Scale) w; }
+            seen++;
+        }
+        for (var c = w.get_last_child (); c != null; c = c.get_prev_sibling ()) {
+            stack.push_head (c);
+        }
+    }
+    return null;
+}
+
+private static Gtk.Button? find_button_by_label (Gtk.Widget root, string label) {
+    if (root is Gtk.Button && ((Gtk.Button) root).label == label) {
+        return (Gtk.Button) root;
+    }
+    for (var c = root.get_first_child (); c != null; c = c.get_next_sibling ()) {
+        var found = find_button_by_label (c, label);
+        if (found != null) { return found; }
+    }
+    return null;
+}
+
 int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
@@ -332,6 +378,151 @@ int main (string[] args) {
             assert (count_calls (backend, "cleanup") == 1);
         } catch (GLib.Error e) {
             GLib.Test.fail_printf ("close fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/controls", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+
+            var speed = find_dropdown_nth (view, 0);
+            string[] expected_speed_labels = { "0.5x", "0.75x", "1.0x", "1.25x", "1.5x",
+                                               "1.75x", "2.0x", "2.25x", "2.5x" };
+            assert (speed.model.get_n_items () == expected_speed_labels.length);
+            for (uint i = 0; i < expected_speed_labels.length; i++) {
+                assert (((Gtk.StringObject) speed.model.get_item (i)).string == expected_speed_labels[i]);
+            }
+            assert (speed.selected == 2);
+            speed.selected = 4;
+            assert (backend.rate == 1.5);
+
+            var quality = find_dropdown_nth (view, 1);
+            assert (quality.visible);
+            assert (quality.model.get_n_items () == 2);
+            backend.position = 123.4;
+            quality.selected = 1;
+            assert (settings.get_string ("preferred-quality") == "480");
+            assert (count_calls (backend, "play_uri:https://cdn.example/480.m3u8") > 0);
+            backend.emit_position (123, 1440);
+            assert (count_calls (backend, "seek:123.4") > 0);
+
+            var volume_btn = find_button_by_icon (view, "net.armatik.Kitsune.audio-volume-high-symbolic");
+            var volume_scale = find_scale_nth (view, 1);
+            bool change_handled = false;
+            GLib.Signal.emit_by_name (volume_scale, "change-value",
+                Gtk.ScrollType.NONE, 0.4, out change_handled);
+            assert (backend.volume == 0.4);
+            assert (settings.get_double ("volume") == 0.4);
+
+            volume_btn.clicked ();
+            assert (backend.volume == 0.0);
+            volume_btn.clicked ();
+            assert (backend.volume == 0.4);
+
+            backend.emit_position (100, 1440);
+            find_button_by_icon (view, "net.armatik.Kitsune.seek-backward-10-symbolic").clicked ();
+            find_button_by_icon (view, "net.armatik.Kitsune.seek-forward-10-symbolic").clicked ();
+            GLib.Timeout.add (700, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "seek:100.0") > 0);
+
+            backend.emit_position (15, 1440);
+            var skip = find_button_by_label (view, "Skip Intro");
+            assert (skip.visible);
+            skip.clicked ();
+            assert (count_calls (backend, "seek:20.0") > 0);
+            backend.emit_position (1410, 1440);
+            skip = find_button_by_label (view, "Skip Outro");
+            assert (skip.visible);
+            skip.clicked ();
+            assert (count_calls (backend, "seek:1430.0") > 0);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/fullscreen-and-keyboard", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            var keys = find_key_controller (find_overlay_nth (view, 0));
+            var fullscreen_button = find_button_by_icon (view,
+                "net.armatik.Kitsune.view-fullscreen-symbolic");
+            bool handled = false;
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.F11, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && fullscreen_button.icon_name == "view-restore-symbolic");
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.Escape, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && fullscreen_button.icon_name == "net.armatik.Kitsune.view-fullscreen-symbolic");
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.f, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && fullscreen_button.icon_name == "view-restore-symbolic");
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.Escape, 0,
+                (Gdk.ModifierType) 0, out handled);
+            var picture = find_child<Gtk.Picture> (view);
+            var click = find_click_gesture (picture);
+            GLib.Signal.emit_by_name (click, "released", 2, 10.0, 10.0);
+            assert (fullscreen_button.icon_name == "view-restore-symbolic");
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.Escape, 0,
+                (Gdk.ModifierType) 0, out handled);
+
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.bracketright, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && backend.rate == 1.25);
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.bracketleft, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && backend.rate == 1.0);
+            backend.set_volume (0.4);
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.Up, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && backend.volume == 0.45);
+            assert (settings.get_double ("volume") == 0.45);
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.Down, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && backend.volume == 0.4);
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.m, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && backend.volume == 0.0);
+            GLib.Signal.emit_by_name (keys, "key-pressed", Gdk.Key.m, 0,
+                (Gdk.ModifierType) 0, out handled);
+            assert (handled && backend.volume == 0.4);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("keyboard fixture error: %s", e.message);
         }
     });
 
