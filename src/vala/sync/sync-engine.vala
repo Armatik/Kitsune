@@ -359,6 +359,49 @@ namespace Kitsune {
             return success && dispatched_any;
         }
 
+        public void flush_timecodes (int? release_id = null) {
+            if (session == null || !session.is_logged_in) {
+                return;
+            }
+            PendingOperationInput[] inputs = {};
+            foreach (var item in library.positions.iter_pushable ()) {
+                if (release_id != null && item.release_id != release_id) {
+                    continue;
+                }
+                bool is_watched = item.entry.position == -1.0;
+                inputs += new PendingOperationInput ("save_timecode", item.release_id,
+                    timecode_payload (item.entry.episode_id, item.entry.position, is_watched));
+            }
+            if (inputs.length == 0) {
+                return;
+            }
+            enqueue_intent (inputs);
+            schedule_drain ();
+        }
+
+        // Close/flush-only quiescence. drain_ready() keeps its existing
+        // immediate-return/retry semantics for profile and Retry now.
+        public async bool drain_quiescent () {
+            bool success = true;
+            while (draining || drain_scheduled) {
+                bool completed_success = false;
+                ulong handler = sync_complete.connect ((ok) => {
+                    completed_success = ok;
+                    drain_quiescent.callback ();
+                });
+                if (draining || drain_scheduled) {
+                    yield;
+                }
+                GLib.SignalHandler.disconnect (this, handler);
+                success = success && completed_success;
+            }
+            if (can_dispatch && queue.peek_ready (clock.now ()).length > 0) {
+                bool final_success = yield drain_ready ();
+                success = success && final_success;
+            }
+            return success;
+        }
+
         public void force_drain () {
             // Retry now: reset the schedule (including permanent quarantine)
             // but preserve attempt counts and last_error.

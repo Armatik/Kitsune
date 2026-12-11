@@ -1496,6 +1496,87 @@ private class SwitchMidReindexCase : EngineCase {
     }
 }
 
+private class FlushTimecodesCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        assert (f.library.positions.save_position (42, 1.0, 240.25, "e-dirty"));
+        assert (f.library.positions.save_position (42, 2.0, 100.0, null));
+        f.library.positions.mark_completed (42, 3.0, "e-watched");
+        f.library.positions.save_position (7, 1.0, 50.0, "other");
+        f.engine.flush_timecodes (42);
+        assert (f.engine.queue_size == 2);
+        var op = f.queue.peek_ready (double.MAX)[0];
+        assert (op.operation == "save_timecode");
+        assert (op.release_id == 42);
+        f.engine.flush_timecodes (42);
+        assert (f.engine.queue_size == 2);
+        f.engine.flush_timecodes (999);
+        assert (f.engine.queue_size == 2);
+        assert (yield f.engine.drain_ready ());
+        assert (f.engine.queue_size == 0);
+        f.cleanup ();
+    }
+}
+
+private class FlushTimecodesLoggedOutCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var logged_out = new SyncFixture ();
+        logged_out.library.save_position (42, 1.0, 240.25, "e-dirty");
+        logged_out.engine.flush_timecodes ();
+        assert (logged_out.engine.queue_size == 0);
+        assert (logged_out.queue.peek_ready (double.MAX).length == 0);
+        logged_out.cleanup ();
+    }
+}
+
+private class DrainQuiescentActiveCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.server.hold_timecodes = true;
+        f.library.save_position (42, 1.0, 240.25, "e-active");
+        f.engine.flush_timecodes (42);
+        yield wait_until (() => f.engine.is_syncing &&
+            f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        bool done = false;
+        bool success = false;
+        f.engine.drain_quiescent.begin ((obj, res) => {
+            success = f.engine.drain_quiescent.end (res);
+            done = true;
+        });
+        assert (!done);
+        f.server.hold_timecodes = false;
+        f.server.release_delayed ();
+        yield wait_until (() => done);
+        assert (success);
+        assert (f.engine.queue_size == 0);
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        f.cleanup ();
+    }
+}
+
+private class DrainQuiescentScheduledCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.library.save_position (42, 1.0, 240.25, "e-scheduled");
+        f.engine.flush_timecodes (42);
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
+        bool done = false;
+        bool success = false;
+        f.engine.drain_quiescent.begin ((obj, res) => {
+            success = f.engine.drain_quiescent.end (res);
+            done = true;
+        });
+        yield wait_until (() => done);
+        assert (success);
+        assert (f.engine.queue_size == 0);
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        f.cleanup ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/sync-engine/drain-batches", () => { new DrainBatchesCase ().execute (); });
@@ -1529,5 +1610,9 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/logout-mid-pull", () => { new LogoutMidPullCase ().execute (); });
     Test.add_func ("/sync-engine/switch-mid-pull", () => { new SwitchMidPullCase ().execute (); });
     Test.add_func ("/sync-engine/switch-mid-reindex", () => { new SwitchMidReindexCase ().execute (); });
+    Test.add_func ("/sync-engine/flush-timecodes", () => { new FlushTimecodesCase ().execute (); });
+    Test.add_func ("/sync-engine/flush-timecodes-logged-out", () => { new FlushTimecodesLoggedOutCase ().execute (); });
+    Test.add_func ("/sync-engine/drain-quiescent-active", () => { new DrainQuiescentActiveCase ().execute (); });
+    Test.add_func ("/sync-engine/drain-quiescent-scheduled", () => { new DrainQuiescentScheduledCase ().execute (); });
     return Test.run ();
 }

@@ -412,6 +412,53 @@ private void test_advance_push_watermark () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_iter_pushable () {
+    var directory = StoreTest.make_directory ();
+    var positions = new Kitsune.WatchPositions (
+        StoreTest.data_file (directory, "watch_positions.json"));
+    try {
+        positions.save_position (42, 1.0, 240.25, "e-dirty");
+        positions.save_position (42, 2.0, 100.0, null);
+        positions.mark_completed (42, 3.0, "e-watched");
+        var index = new Kitsune.EpisodeIndexStore (
+            StoreTest.data_file (directory, "episode_index.json"));
+        index.save (new Kitsune.EpisodeIndexSnapshot.empty ().with_entry (
+            "e-pulled", new Kitsune.EpisodeIndexEntry (42, 4.0)));
+        positions.apply_server_entry ("e-pulled", 50.0, false, 1.0, index);
+        positions.advance_push_watermark (2.0);
+        var pushable = positions.iter_pushable ();
+        assert (pushable.length == 2);
+        assert (pushable[0].release_id == 42);
+        assert (pushable[0].ordinal == 1.0);
+        assert (pushable[0].entry.episode_id == "e-dirty");
+        assert (pushable[1].entry.episode_id == "e-watched");
+        assert (pushable[1].entry.position == -1.0);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_iter_pushable_last_underscore_and_malformed () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "watch_positions.json");
+    StoreTest.write_file (target,
+        "{\"version\":2,\"entries\":{" +
+        "\"42_1.5_extra\":{\"pos\":10,\"episode_id\":\"bad\",\"updated_at\":1}," +
+        "\"bad_2.0\":{\"pos\":10,\"episode_id\":\"bad\",\"updated_at\":1}," +
+        "\"7_2.5\":{\"pos\":10,\"episode_id\":\"good\",\"updated_at\":1}}}");
+    var positions = new Kitsune.WatchPositions (target);
+    GLib.Test.expect_message (null, GLib.LogLevelFlags.LEVEL_WARNING,
+        "*Skipping malformed watch_positions key*");
+    GLib.Test.expect_message (null, GLib.LogLevelFlags.LEVEL_WARNING,
+        "*Skipping malformed watch_positions key*");
+    var pushable = positions.iter_pushable ();
+    assert (pushable.length == 1);
+    assert (pushable[0].release_id == 7);
+    assert (pushable[0].ordinal == 2.5);
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/watch-positions-mutations/save-rules", test_save_position_rules);
@@ -425,5 +472,7 @@ public int main (string[] args) {
     Test.add_func ("/watch-positions-mutations/apply-server-entries-index-fallback", test_apply_server_entries_index_fallback);
     Test.add_func ("/watch-positions-mutations/apply-server-entries-blocked", test_apply_server_entries_blocked_failed_save);
     Test.add_func ("/watch-positions-mutations/advance-push-watermark", test_advance_push_watermark);
+    Test.add_func ("/watch-positions/iter-pushable", test_iter_pushable);
+    Test.add_func ("/watch-positions/iter-pushable-malformed", test_iter_pushable_last_underscore_and_malformed);
     return Test.run ();
 }

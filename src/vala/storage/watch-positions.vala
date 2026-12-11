@@ -44,6 +44,16 @@ namespace Kitsune {
         }
     }
 
+    public class PushablePosition : Object {
+        public int release_id { get; construct; }
+        public double ordinal { get; construct; }
+        public WatchPositionEntry entry { get; construct; }
+
+        public PushablePosition (int release_id, double ordinal, WatchPositionEntry entry) {
+            Object (release_id: release_id, ordinal: ordinal, entry: entry);
+        }
+    }
+
     public class WatchPositions : Object {
         private GLib.File target;
         private WatchPositionsStore store;
@@ -338,6 +348,37 @@ namespace Kitsune {
             }
             persist (with_watermark (snapshot, pushed_at));
             return true;
+        }
+
+        public PushablePosition[] iter_pushable () {
+            PushablePosition[] result = {};
+            var snap = snapshot ();
+            if (snap == null) {
+                return result;
+            }
+            foreach (var key in snap.keys) {
+                var entry = snap.get_entry (key);
+                if (entry == null || entry.episode_id == null || entry.episode_id.length == 0) {
+                    continue;
+                }
+                if (entry.updated_at <= snap.last_push_at) {
+                    continue;
+                }
+                int split = key.last_index_of ("_");
+                if (split <= 0 || split == key.length - 1) {
+                    GLib.warning ("Skipping malformed watch_positions key %s in iter_pushable", key);
+                    continue;
+                }
+                int release_id = 0;
+                double ordinal = 0.0;
+                if (!int.try_parse (key.substring (0, split), out release_id) ||
+                    !double.try_parse (key.substring (split + 1), out ordinal)) {
+                    GLib.warning ("Skipping malformed watch_positions key %s in iter_pushable", key);
+                    continue;
+                }
+                result += new PushablePosition (release_id, ordinal, entry);
+            }
+            return result;
         }
 
         public double get_position (int release_id, double ordinal) {
