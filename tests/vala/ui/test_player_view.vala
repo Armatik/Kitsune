@@ -68,6 +68,27 @@ private static Gtk.Button? find_button_by_icon (Gtk.Widget root, string icon) {
     return null;
 }
 
+private static Gtk.Button? find_button_by_tooltip (Gtk.Widget root, string tooltip) {
+    if (root is Gtk.Button && ((Gtk.Button) root).tooltip_text == tooltip) {
+        return (Gtk.Button) root;
+    }
+    for (var c = root.get_first_child (); c != null; c = c.get_next_sibling ()) {
+        var found = find_button_by_tooltip (c, tooltip);
+        if (found != null) { return found; }
+    }
+    return null;
+}
+
+private static int count_calls (FakeBackend backend, string expected) {
+    int count = 0;
+    foreach (var call in backend.calls) {
+        if (call == expected || call.has_prefix (expected + ":")) {
+            count++;
+        }
+    }
+    return count;
+}
+
 private static Gtk.Overlay? find_overlay_nth (Gtk.Widget root, int n) {
     int seen = 0;
     for (var c = root; c != null; c = c.get_next_sibling ()) {
@@ -218,6 +239,99 @@ int main (string[] args) {
             window.destroy ();
         } catch (GLib.Error e) {
             GLib.Test.fail_printf ("auto-hide fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/remap-does-not-restart", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "play_uri") == 1);
+            window.hide ();
+            window.present ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "play_uri") == 1);
+            assert (count_calls (backend, "cleanup") == 1);
+            window.destroy ();
+            assert (count_calls (backend, "cleanup") == 1);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("remap fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/error-clears-spinner", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            backend.emit_error ("boom");
+            var play_button = find_button_by_tooltip (view, "Play / Pause");
+            assert (!play_button.sensitive);
+            assert (play_button.icon_name == "net.armatik.Kitsune.media-playback-start-symbolic");
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("error fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/close-cleans-up", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_boolean ("player-show-close-button", true);
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            find_button_by_icon (view, "net.armatik.Kitsune.window-close-symbolic").clicked ();
+            GLib.Timeout.add (100, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "cleanup") == 1);
+            window.destroy ();
+            assert (count_calls (backend, "cleanup") == 1);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("close fixture error: %s", e.message);
         }
     });
 

@@ -86,6 +86,8 @@ namespace Kitsune {
         private double? restore_position = null;
         private bool buffering = false;
         private uint start_idle = 0;
+        private bool playback_started = false;
+        private bool player_cleaned_up = false;
         private Adw.Spinner spinner;
         private double[] speeds = { 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5 };
         private string[] available_qualities = {};
@@ -175,7 +177,7 @@ namespace Kitsune {
         }
 
         private void on_first_map () {
-            if (start_idle != 0) {
+            if (playback_started || start_idle != 0) {
                 return;
             }
             start_idle = GLib.Idle.add (() => {
@@ -186,7 +188,12 @@ namespace Kitsune {
         }
 
         private void start_playback () {
-            if (!get_mapped ()) {
+            if (playback_started || !get_mapped ()) {
+                return;
+            }
+            playback_started = true;
+            if (player == null) {
+                on_error (null, "Player backend unavailable");
                 return;
             }
             buffering = true;
@@ -194,8 +201,6 @@ namespace Kitsune {
             string quality = settings.get_string ("preferred-quality");
             string? url = episode.hls_url (quality);
             if (url == null) {
-                buffering = false;
-                play_btn.set_icon_name ("net.armatik.Kitsune.media-playback-start-symbolic");
                 on_error (player, "No playable stream for this episode");
                 return;
             }
@@ -333,6 +338,9 @@ namespace Kitsune {
         }
 
         private void on_error (PlayerBackend? source, string message) {
+            buffering = false;
+            play_btn.set_icon_name ("net.armatik.Kitsune.media-playback-start-symbolic");
+            play_btn.sensitive = false;
             toast_requested (new Adw.Toast ("Playback error: %s".printf (
                 GLib.Markup.escape_text (message))));
         }
@@ -366,6 +374,13 @@ namespace Kitsune {
             save_watch_position ();
         }
 
+        private void cleanup_player () {
+            if (!player_cleaned_up && player != null) {
+                player_cleaned_up = true;
+                player.cleanup ();
+            }
+        }
+
         private void do_back () {
             save_watch_position ();
             if (fullscreen) {
@@ -374,9 +389,7 @@ namespace Kitsune {
             if (rotator != null && rotator.is_rotated) {
                 rotator.restore (null);
             }
-            if (player != null) {
-                player.cleanup ();
-            }
+            cleanup_player ();
             var nav = get_ancestor (typeof (Adw.NavigationView)) as Adw.NavigationView;
             if (nav != null) {
                 nav.pop ();
@@ -386,6 +399,8 @@ namespace Kitsune {
         [GtkCallback] private void on_back (Gtk.Button button) { do_back (); }
         [GtkCallback] private void on_fullscreen (Gtk.Button button) { toggle_fullscreen (); }
         [GtkCallback] private void on_close (Gtk.Button button) {
+            save_watch_position ();
+            cleanup_player ();
             var root = get_root () as Gtk.Window;
             if (root != null) {
                 root.close ();
@@ -417,6 +432,7 @@ namespace Kitsune {
             if (sync != null) {
                 sync.flush_timecodes (release.id);
             }
+            cleanup_player ();
             base.unmap ();
         }
 
