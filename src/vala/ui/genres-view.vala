@@ -37,6 +37,10 @@ namespace Kitsune {
 
         public override void dispose () {
             cancel_fetch ();
+            if (nested != null) {
+                nested.cancel_fetch ();
+                nested = null;
+            }
             base.dispose ();
         }
 
@@ -101,8 +105,16 @@ namespace Kitsune {
             return ((Genre) item).name;
         }
 
+        private NestedReleasesView? nested = null;
+
         protected override void show_item_releases (Object item) {
-            show_releases (item, new GenreReleasesView ((Genre) item, client, image_loader));
+            nested = new GenreReleasesView ((Genre) item, client, image_loader);
+            show_releases (item, nested);
+        }
+
+        // Read accessor so hosts and tests can inspect the swapped-in nested view.
+        public NestedReleasesView? nested_releases_view () {
+            return nested;
         }
 
         private void cancel_fetch () {

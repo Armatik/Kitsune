@@ -21,6 +21,7 @@ private class GenresEndpoints : Object {
     internal bool catalog_paused = false;
 
     private Soup.ServerMessage? delayed_message;
+    private string delayed_body = "";
 
     internal GenresEndpoints () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Test");
@@ -37,9 +38,11 @@ private class GenresEndpoints : Object {
     internal void release_delayed () {
         if (delayed_message != null) {
             var message = delayed_message;
+            var body = delayed_body;
             delayed_message = null;
+            delayed_body = "";
             message.set_status (200, null);
-            message.set_response ("application/json", Soup.MemoryUse.COPY, genres_response.data);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             message.unpause ();
         }
     }
@@ -52,6 +55,7 @@ private class GenresEndpoints : Object {
                 delay_genres = false;
                 genres_arrived = true;
                 delayed_message = message;
+                delayed_body = genres_response;
                 message.pause ();
                 return;
             }
@@ -65,6 +69,7 @@ private class GenresEndpoints : Object {
                 pause_catalog = false;
                 catalog_paused = true;
                 delayed_message = message;
+                delayed_body = catalog_body;
                 message.pause ();
                 return;
             }
@@ -319,11 +324,37 @@ private void run_test_stale_ttl_refreshes () {
     var view = genres_view (endpoints, stale_library);
     var window = show_view (view);
 
+    // The stale cards render immediately and stay while the refresh is
+    // still outstanding.
     assert (spin_until (() => card_count (grid_of (view)) == 2));
     assert (endpoints.genre_requests == 1);
-    // The stale cards stay rendered while the refresh is in flight.
+
+    // The refresh request stays outstanding: the stale cards must remain
+    // rendered until its reply lands.
+    endpoints.delay_genres = true;
+    endpoints.genres_response = genres_json ({
+        make_genre (4, "Фэнтези", 2), make_genre (6, "Драма", 1),
+    });
+    view.refresh ();
+    assert (spin_until (() => endpoints.genres_arrived));
     spin_for (100);
     assert (card_count (grid_of (view)) == 2);
+    assert (find_button (view, "Retry") == null);
+
+    // Releasing the paused refresh replaces the stale cards with the fresh
+    // payload.
+    endpoints.release_delayed ();
+    spin_for (300);
+    assert (spin_until (() => card_count (grid_of (view)) == 2
+                         && endpoints.genre_requests == 2));
+    var flowbox = flowbox_of (grid_of (view));
+    string[] names = {};
+    for (var child = flowbox.get_first_child (); child != null;
+         child = child.get_next_sibling ()) {
+        names += ((Kitsune.GenreCard) child).genre.name;
+    }
+    assert (names[0] == "Драма");
+    assert (names[1] == "Фэнтези");
     window.destroy ();
 }
 
@@ -734,7 +765,7 @@ private void run_test_delayed_page_refresh_discards () {
 
     // A paused page-2 request is superseded by leaving and re-entering the
     // genre: the fresh nested view renders the new page-1 content while the
-    // paused generation must not append to it.
+    // paused generation must not append to the detached old grid.
     endpoints.pause_catalog = true;
     GLib.Signal.emit_by_name (releases_grid, "scroll-near-end");
     assert (spin_until (() => endpoints.catalog_paused));
@@ -752,6 +783,8 @@ private void run_test_delayed_page_refresh_discards () {
     endpoints.release_delayed ();
     spin_for (100);
     assert (card_count (fresh_grid) == 3);
+    // The detached old grid must not receive the stale page-2 cards.
+    assert (card_count (releases_grid) == 20);
     var flowbox = flowbox_of (fresh_grid);
     string[] aliases = {};
     for (var child = flowbox.get_first_child (); child != null;
@@ -781,10 +814,12 @@ private void run_test_releases_dispose_cancels_fetch () {
     endpoints.pause_catalog = true;
     GLib.Signal.emit_by_name (releases_grid, "scroll-near-end");
     assert (spin_until (() => endpoints.catalog_paused));
+    assert (endpoints.catalog_queries.length == 2);
     window.set_child (null);
     view.dispose ();
     endpoints.release_delayed ();
     spin_for (100);
+    assert (endpoints.catalog_queries.length == 2);
     assert (card_count (releases_grid) == 20);
     window.destroy ();
 }

@@ -20,6 +20,9 @@ namespace Kitsune {
 
         public virtual void set_narrow (bool narrow) {
         }
+
+        public virtual void cancel_fetch () {
+        }
     }
 
     public abstract class ItemsGridView : Gtk.Box, RefreshableView {
