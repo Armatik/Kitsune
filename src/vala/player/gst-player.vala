@@ -70,11 +70,26 @@ namespace Kitsune {
             sink.get_property ("paintable", ref value);
             paintable_value = (Gdk.Paintable?) value.get_object ();
             var gl_sink = Gst.ElementFactory.make ("glsinkbin", "glsink");
-            if (gl_sink != null) {
+            if (gl_sink != null && gl_context_usable ()) {
                 gl_sink.set_property ("sink", sink);
                 playbin.set_property ("video-sink", gl_sink);
             } else {
                 playbin.set_property ("video-sink", sink);
+            }
+        }
+
+        private bool gl_context_usable () {
+            var display = Gdk.Display.get_default ();
+            if (display == null) {
+                return false;
+            }
+            try {
+                var context = display.create_gl_context ();
+                context.realize ();
+                return true;
+            } catch (GLib.Error e) {
+                GLib.debug ("GL context unusable, using gtk4paintablesink: %s", e.message);
+                return false;
             }
         }
 
