@@ -2,6 +2,7 @@ subdir('widgets')
 
 kitsune_ui_sources = files(
   'accent-color-extractor.vala',
+  'adult-content-policy.vala',
   'auth-dialog.vala',
   'catalog-view.vala',
   'create-tag-dialog.vala',

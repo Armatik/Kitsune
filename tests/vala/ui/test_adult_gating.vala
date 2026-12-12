@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+[CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
+private extern GLib.SettingsBackend new_memory_settings_backend ();
+
+private GLib.Settings memory_settings () {
+    return new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        new_memory_settings_backend ());
+}
+
+private Kitsune.Release make_release (int id, bool adult) {
+    var release = new Kitsune.Release ();
+    release.id = id;
+    release.name = new Kitsune.ReleaseName ();
+    release.is_adult = adult;
+    return release;
+}
+
+private Gtk.Window make_window () {
+    var window = new Gtk.Window ();
+    window.set_default_size (640, 480);
+    window.present ();
+    return window;
+}
+
+// Test-side dialog helpers use public GTK API only. Every root and widget is
+// visited once so a dialog reachable through both lists is counted only once.
+private bool contains_widget (GLib.GenericArray<Gtk.Widget> widgets,
+    Gtk.Widget widget) {
+    for (int i = 0; i < widgets.length; i++) {
+        if (widgets.get (i) == widget) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private void collect_dialogs_from (Gtk.Widget root,
+    GLib.GenericArray<Adw.AlertDialog> dialogs,
+    GLib.GenericArray<Gtk.Widget> visited) {
+    if (contains_widget (visited, root)) {
+        return;
+    }
+    visited.add (root);
+    var dialog = root as Adw.AlertDialog;
+    if (dialog != null && dialog.get_visible ()) {
+        dialogs.add (dialog);
+    }
+    for (var child = root.get_first_child (); child != null;
+        child = child.get_next_sibling ()) {
+        collect_dialogs_from (child, dialogs, visited);
+    }
+}
+
+private GLib.GenericArray<Adw.AlertDialog> find_dialogs (Gtk.Window window) {
+    var dialogs = new GLib.GenericArray<Adw.AlertDialog> ();
+    var visited = new GLib.GenericArray<Gtk.Widget> ();
+    collect_dialogs_from (window, dialogs, visited);
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        collect_dialogs_from (toplevel, dialogs, visited);
+    }
+    return dialogs;
+}
+
+private Adw.AlertDialog? find_dialog (Gtk.Window window) {
+    var dialogs = find_dialogs (window);
+    return dialogs.length == 1 ? dialogs.get (0) : null;
+}
+
+private void answer_dialog (Adw.AlertDialog dialog, string response,
+    bool check_active = false) {
+    var check = dialog.get_extra_child () as Gtk.CheckButton;
+    if (check != null && check_active) {
+        check.active = true;
+    }
+    GLib.Signal.emit_by_name (dialog, "response", response);
+}
+
+private int spin_until_dialog (Gtk.Window window, int timeout_ms = 2000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (find_dialog (window) == null) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return -1;
+        }
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    return 0;
+}
+
+private Gtk.Picture make_picture () {
+    return new Gtk.Picture ();
+}
+
+private bool has_class (Gtk.Widget widget, string name) {
+    var classes = widget.get_css_classes ();
+    foreach (var class_name in classes) {
+        if (class_name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private class AccessCallbackState : GLib.Object {
+    public static int finalized = 0;
+    public static int calls = 0;
+    public static int calls_at_finalize = -1;
+
+    ~AccessCallbackState () {
+        calls_at_finalize = calls;
+        finalized++;
+    }
+
+    public void record_call () {
+        calls++;
+    }
+}
+
+private void register_owned_callback (
+    Kitsune.AdultContentPolicy policy, Kitsune.Release release) {
+    var state = new AccessCallbackState ();
+    policy.with_release_access (release, () => state.record_call ());
+}
+
+private void test_non_adult_bypasses () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (1, false);
+
+    assert (!policy.should_blur (release));
+    assert (!policy.is_accepted (release.id));
+
+    int calls = 0;
+    Kitsune.Release? seen = null;
+    policy.with_release_access (release, () => {
+        calls++;
+        seen = release;
+    });
+    assert (calls == 1);
+    assert (seen == release);
+    assert (find_dialog (window) == null);
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_warning_disabled_bypasses () {
+    var settings = memory_settings ();
+    settings.set_boolean ("adult-warning-disabled", true);
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (2, true);
+
+    assert (!policy.should_blur (release));
+    int calls = 0;
+    policy.with_release_access (release, () => calls++);
+    assert (calls == 1);
+    assert (find_dialog (window) == null);
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_cancel_invokes_no_callbacks () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (3, true);
+
+    int calls = 0;
+    policy.with_release_access (release, () => calls++);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "cancel");
+
+    assert (calls == 0);
+    assert (!policy.is_accepted (release.id));
+    assert (policy.should_blur (release));
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_accept_runs_callback_once_and_remembers () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (4, true);
+
+    int calls = 0;
+    Kitsune.Release? seen = null;
+    int changed = 0;
+    policy.changed.connect (() => changed++);
+    policy.with_release_access (release, () => {
+        calls++;
+        seen = release;
+    });
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "continue");
+
+    assert (calls == 1);
+    assert (seen == release);
+    assert (policy.is_accepted (release.id));
+    assert (policy.should_blur (release));
+    assert (changed == 1);
+
+    // Back/re-entry must not reprompt.
+    assert (find_dialogs (window).length == 0);
+    policy.with_release_access (release, () => calls++);
+    assert (calls == 2);
+    assert (find_dialogs (window).length == 0);
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_coalescing_single_dialog () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var first = make_release (5, true);
+    var second = make_release (6, true);
+
+    int first_calls = 0;
+    int second_calls = 0;
+    policy.with_release_access (first, () => first_calls++);
+    policy.with_release_access (second, () => second_calls++);
+    assert (spin_until_dialog (window) == 0);
+    var dialogs = find_dialogs (window);
+    assert (dialogs.length == 1);
+    answer_dialog (dialogs.get (0), "continue");
+    assert (first_calls == 1);
+    assert (second_calls == 1);
+    assert (policy.is_accepted (first.id));
+    assert (policy.is_accepted (second.id));
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_checkbox_persists_and_blur_clears () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (7, true);
+    var picture = make_picture ();
+
+    int changed = 0;
+    int calls = 0;
+    policy.changed.connect (() => changed++);
+    policy.apply_poster (picture, release);
+    assert (has_class (picture, "adult-blur"));
+
+    policy.with_release_access (release, () => {
+        calls++;
+        assert (settings.get_boolean ("adult-warning-disabled"));
+        assert (changed == 1);
+    });
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    var check = dialog.get_extra_child () as Gtk.CheckButton;
+    assert_nonnull (check);
+    check.active = true;
+
+    assert (settings.get_boolean ("adult-warning-disabled"));
+    assert (changed == 1);
+    assert (calls == 0);
+    assert (!policy.should_blur (release));
+    answer_dialog (dialog, "continue");
+
+    assert (calls == 1);
+    assert (changed == 2);
+
+    var other = make_picture ();
+    policy.apply_poster (other, release);
+    assert (!has_class (other, "adult-blur"));
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_picture_only_css () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (8, true);
+
+    var picture = make_picture ();
+    var label = new Gtk.Label ("Adult title");
+    var overlay = new Gtk.Overlay ();
+    var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+    content.append (picture);
+    content.append (label);
+    content.append (overlay);
+    window.set_child (content);
+    policy.apply_poster (picture, release);
+    policy.apply_poster (picture, release);
+
+    assert (has_class (picture, "adult-blur"));
+    assert (!has_class (label, "adult-blur"));
+    assert (!has_class (overlay, "adult-blur"));
+
+    // Non-adult releases never blur.
+    var plain = make_release (9, false);
+    var plain_picture = make_picture ();
+    content.append (plain_picture);
+    policy.apply_poster (plain_picture, plain);
+    assert (!has_class (plain_picture, "adult-blur"));
+
+    // Removing blur again when policy state flips.
+    settings.set_boolean ("adult-warning-disabled", true);
+    policy.apply_poster (picture, release);
+    assert (!has_class (picture, "adult-blur"));
+    assert (!has_class (label, "adult-blur"));
+    assert (!has_class (overlay, "adult-blur"));
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_callback_closure_is_owned_until_completion () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (10, true);
+    AccessCallbackState.finalized = 0;
+    AccessCallbackState.calls = 0;
+    AccessCallbackState.calls_at_finalize = -1;
+    register_owned_callback (policy, release);
+
+    assert (AccessCallbackState.finalized == 0);
+    assert (AccessCallbackState.calls == 0);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "continue");
+
+    assert (AccessCallbackState.calls == 1);
+    assert (AccessCallbackState.finalized == 1);
+    assert (AccessCallbackState.calls_at_finalize == 1);
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_dispose_in_callback_stops_remaining_callbacks_and_changed () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var first = make_release (11, true);
+    var second = make_release (12, true);
+    int first_calls = 0;
+    int second_calls = 0;
+    int changed = 0;
+    policy.changed.connect (() => changed++);
+
+    policy.with_release_access (first, () => {
+        first_calls++;
+        policy.dispose ();
+    });
+    policy.with_release_access (second, () => second_calls++);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "continue");
+
+    assert (first_calls == 1);
+    assert (second_calls == 0);
+    assert (changed == 0);
+    assert (!policy.is_accepted (second.id));
+    window.destroy ();
+}
+
+private void test_disposal_clears_pending_and_dialog () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (10, true);
+
+    int calls = 0;
+    policy.with_release_access (release, () => calls++);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    policy.dispose ();
+
+    var after = find_dialog (window);
+    assert (after == null || !after.get_visible ());
+    assert (calls == 0);
+    GLib.Signal.emit_by_name (dialog, "response", "continue");
+    assert (calls == 0);
+    assert (!policy.is_accepted (release.id));
+
+    // Requests after disposal are ignored, not queued forever.
+    policy.with_release_access (release, () => calls++);
+    assert (calls == 0);
+    assert (find_dialog (window) == null || !find_dialog (window).get_visible ());
+    policy.dispose ();
+    window.destroy ();
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    Gtk.init ();
+    Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
+
+    Test.add_func ("/adult-gating/non-adult-bypass", test_non_adult_bypasses);
+    Test.add_func ("/adult-gating/warning-disabled-bypass", test_warning_disabled_bypasses);
+    Test.add_func ("/adult-gating/cancel-no-callbacks", test_cancel_invokes_no_callbacks);
+    Test.add_func ("/adult-gating/accept-once-and-remember", test_accept_runs_callback_once_and_remembers);
+    Test.add_func ("/adult-gating/coalescing", test_coalescing_single_dialog);
+    Test.add_func ("/adult-gating/checkbox-persistence", test_checkbox_persists_and_blur_clears);
+    Test.add_func ("/adult-gating/picture-only-css", test_picture_only_css);
+    Test.add_func ("/adult-gating/callback-closure-ownership", test_callback_closure_is_owned_until_completion);
+    Test.add_func ("/adult-gating/dispose-in-callback", test_dispose_in_callback_stops_remaining_callbacks_and_changed);
+    Test.add_func ("/adult-gating/disposal", test_disposal_clears_pending_and_dialog);
+    return Test.run ();
+}

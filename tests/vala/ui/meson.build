@@ -334,3 +334,17 @@ test('vala_preferences_window', vala_preferences_window_tests,
   timeout: 120,
   is_parallel: false,
 )
+
+vala_adult_gating_tests = executable('vala-adult-gating-tests',
+  'test_adult_gating.vala',
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_adult_gating', vala_adult_gating_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)
