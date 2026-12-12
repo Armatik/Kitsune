@@ -185,10 +185,15 @@ namespace Kitsune {
                     Gdk.InterpType.BILINEAR);
             }
             throw_if_cancelled (cancellable);
-            var pixels = pixels_from_pixbuf (small, cancellable);
-            var colors = extract_from_pixels (pixels, count);
+            var colors = extract_pixbuf (small, count, cancellable);
             throw_if_cancelled (cancellable);
             return colors;
+        }
+
+        public static RgbPoint[] extract_pixbuf (Gdk.Pixbuf pixbuf, int count,
+                                                 GLib.Cancellable? cancellable = null) throws GLib.Error {
+            var pixels = pixels_from_pixbuf (pixbuf, cancellable);
+            return extract_from_pixels (pixels, count);
         }
 
         private static async Gdk.Pixbuf decode_texture (Gdk.Texture texture,
@@ -283,12 +288,22 @@ namespace Kitsune {
                     cx, cy, point.r, point.g, point.b, alpha, radius,
                     point.r, point.g, point.b);
             }
+            string[] blend_modes = {};
+            string[] sizes = {};
+            if (glass) {
+                blend_modes += "normal";
+                sizes += "64px 64px";
+            }
+            for (int index = 0; index < chosen_count; index++) {
+                blend_modes += "overlay";
+                sizes += "cover";
+            }
             var css = new StringBuilder ();
             css.append ("background-image: ");
             css.append_printf ("%s;", string.joinv (", ", layers));
             if (glass) {
-                css.append (" background-blend-mode: normal, overlay;");
-                css.append (" background-size: 64px 64px, cover;");
+                css.append_printf (" background-blend-mode: %s;", string.joinv (", ", blend_modes));
+                css.append_printf (" background-size: %s;", string.joinv (", ", sizes));
             }
             return css.str;
         }

@@ -562,6 +562,48 @@ private void test_gradient_css_stability_and_glass () {
     assert (clamped == plain);
     var empty = Kitsune.AccentColorExtractor.gradient_css ({}, 3, false);
     assert (empty.contains ("rgba(80,80,120"));
+    assert_gradient_glass_layer_counts (3);
+    assert_gradient_glass_layer_counts (6);
+}
+
+private void assert_gradient_glass_layer_counts (int points) {
+    var colors = new Kitsune.RgbPoint[points];
+    for (int index = 0; index < points; index++) {
+        colors[index] = rgb ((uint8) (40 + index * 30), (uint8) (200 - index * 20), (uint8) (60 + index * 10));
+    }
+    var css = Kitsune.AccentColorExtractor.gradient_css (colors, points, true);
+    int image_start = css.index_of ("background-image: ") + "background-image: ".length;
+    int blend_start = css.index_of ("background-blend-mode: ") + "background-blend-mode: ".length;
+    int size_marker = css.index_of (" background-size: ");
+    int size_start = size_marker + " background-size: ".length;
+    assert (blend_start > 0 && size_marker > blend_start);
+    string blend_section = css.substring (blend_start, size_marker - blend_start - 1);
+    string size_section = css.substring (size_start, css.length - size_start - 1);
+    string[] blend_modes = blend_section.split (", ");
+    string[] sizes = size_section.split (", ");
+    assert (blend_modes.length == points + 1);
+    assert (sizes.length == points + 1);
+    assert (blend_modes[0] == "normal");
+    assert (sizes[0] == "64px 64px");
+    string image_section = css.substring (image_start, blend_start - image_start - 2);
+    for (int index = 1; index <= points; index++) {
+        assert (blend_modes[index] == "overlay");
+        assert (sizes[index] == "cover");
+    }
+    assert (image_section.has_prefix ("url(\"data:image/png;base64,"));
+    int noise_end = image_section.index_of ("\")");
+    assert (noise_end > 0);
+    int position = noise_end + 4;
+    for (int index = 0; index < points; index++) {
+        string layer = image_section.substring (position);
+        print ("P[%d]=[%s]\n", position, layer.substring (0, 40));
+        int next = layer.index_of (", radial-gradient(");
+        if (next >= 0) layer = layer.substring (0, next);
+        assert (layer.has_prefix ("radial-gradient("));
+        assert (layer.contains (
+            "rgba(%u,%u,%u,".printf (colors[index].r, colors[index].g, colors[index].b)));
+        position += layer.length + 2;
+    }
 }
 
 private uint8[] pixbuf_png (Gdk.Pixbuf pixbuf) {
@@ -670,7 +712,8 @@ private void test_async_extract_rgba_rowstride () {
     rgba[4] = 20; rgba[5] = 30; rgba[6] = 210; rgba[7] = 255;
     var pixbuf = new Gdk.Pixbuf.with_unowned_data (
         rgba, Gdk.Colorspace.RGB, true, 8, 2, 1, 12, () => { rgba = null; });
-    var result = run_extract (pixbuf_texture (pixbuf), 2);
+    assert (pixbuf.get_rowstride () > 8);
+    var result = Kitsune.AccentColorExtractor.extract_pixbuf (pixbuf, 2);
     assert (result.length == 2);
     bool found_red = false;
     bool found_blue = false;
