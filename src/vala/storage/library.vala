@@ -635,10 +635,14 @@ namespace Kitsune {
         }
 
         // Queue-aware destructive clears for the preferences window. Both
-        // load a FRESH store state before touching any writer: read-only,
-        // corrupt and unknown-version states fail with storage_warning and
-        // leave store and queue byte-identical with zero writer calls. An
-        // empty state is a safe no-op without writer or network operations.
+        // load a FRESH store state before touching any writer:
+        // - read-only and unknown-version states fail with storage_warning
+        //   and leave store and queue byte-identical with zero writer calls;
+        // - corrupt states also fail, but the corrupt live file may be
+        //   quarantined or removed as part of recovery;
+        // - empty positions are a no-op without any writer call;
+        // - empty tags still restore builtin defaults and may call the
+        //   writer with an empty batch.
         public bool clear_all_positions () {
             var state = positions.load ();
             if (!state.can_write) {
@@ -663,6 +667,9 @@ namespace Kitsune {
             }
             // One bulk writer call before the local clear; skipped entirely
             // when no valid key produced a mutation.
+            if (mutations.length == 0) {
+                return true;
+            }
             if (!writer.timecodes_saved (mutations)) {
                 return false;
             }

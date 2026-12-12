@@ -7,6 +7,9 @@
 [CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
 private extern GLib.SettingsBackend new_memory_settings_backend ();
 
+[CCode (cheader_filename = "sys/stat.h")]
+private extern int chmod (string path, uint mode);
+
 private GLib.Settings make_settings () {
     return new GLib.Settings.with_backend ("net.armatik.Kitsune",
         new_memory_settings_backend ());
@@ -144,7 +147,9 @@ private class ClearRecordingWriter : Object, Kitsune.LibraryWriter {
     public int bulk_timecode_calls = 0;
     public int bulk_membership_calls = 0;
     public string[] last_membership_kinds = {};
-
+    // Optional hook fired after a successful base timecodes_saved batch,
+    // used to make the subsequent local positions write fail.
+    public Func<void>? after_timecodes_saved = null;
     private bool enqueue_one (string kind, int release_id, Json.Node payload) {
         if (!accept) {
             return false;
@@ -207,6 +212,9 @@ private class ClearRecordingWriter : Object, Kitsune.LibraryWriter {
             queue.enqueue_many (inputs, 7);
         } catch (GLib.Error error) {
             return false;
+        }
+        if (after_timecodes_saved != null) {
+            after_timecodes_saved (null);
         }
         return true;
     }
@@ -496,8 +504,8 @@ private void test_clear_positions_blocked_states () {
         library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
     remove_tree (directory);
 
-    // Corrupt: blocked with quarantine, corrupt bytes preserved in the
-    // quarantine file, live path gone, queue byte-identical.
+    // Corrupt: blocked with quarantine; the corrupt live file is removed
+    // and its bytes preserved in the quarantine file, queue byte-identical.
     directory = temp_directory ("kitsune-p1b-pos-corrupt");
     writer = new ClearRecordingWriter ();
     ops = new ClearCountingOperations ();
@@ -524,7 +532,8 @@ private void test_clear_positions_blocked_states () {
     remove_tree (directory);
 
     // Read-only: non-directory store path makes the load fail with an IO
-    // error; store and queue stay byte-identical, zero writer calls.
+    // error; nothing is quarantined, store and queue stay byte-identical,
+    // zero writer calls.
     directory = temp_directory ("kitsune-p1b-pos-readonly");
     writer = new ClearRecordingWriter ();
     ops = new ClearCountingOperations ();
@@ -629,6 +638,48 @@ private void test_clear_positions_malformed_keys () {
     // The local clear deletes the whole store file.
     assert (!positions_file.query_exists ());
     remove_tree (directory);
+
+    // Snapshot nonempty but no valid mutation (every entry malformed):
+    // the writer is skipped entirely.
+    directory = temp_directory ("kitsune-p1b-pos-malformed-only");
+    writer = new ClearRecordingWriter ();
+    ops = new ClearCountingOperations ();
+    library = make_clear_library (directory, writer, ops);
+    queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    contents = read_file_or_sentinel (positions_file);
+    parser = new Json.Parser ();
+    parser.load_from_data (contents, -1);
+    root = parser.get_root ();
+    root_object = root.get_object ();
+    entries_object = new Json.Object ();
+    root_object.get_object_member ("entries").foreach_member ((obj, key, node) => {
+        entries_object.set_object_member (key, node.get_object ());
+    });
+    malformed = new Json.Object ();
+    malformed.set_double_member ("pos", 12.0);
+    malformed.set_string_member ("episode_id", "orphan");
+    malformed.set_double_member ("updated_at", 1.0);
+    entries_object.set_object_member ("0_9.0", malformed);
+    // Drop the valid entries too, leaving only the malformed key.
+    entries_object.remove_member ("42_1.0");
+    entries_object.remove_member ("42_2.0");
+    entries_object.remove_member ("7_1.0");
+    entries_object.remove_member ("7_3.0");
+    root_object.set_object_member ("entries", entries_object);
+    write_file (positions_file, Json.to_string (root, false));
+    assert (library.positions.load ().snapshot.keys.length == 1);
+
+    // Writer skipped entirely: no bulk call and no new writer calls
+    // beyond the seed operations.
+    int seed_calls = writer.calls.length;
+    assert (library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 0);
+    assert (writer.calls.length == seed_calls);
+    assert (queue.size == 4);
+    remove_tree (directory);
 }
 
 private void test_clear_positions_local_failure () {
@@ -639,23 +690,28 @@ private void test_clear_positions_local_failure () {
     var queue = make_clear_queue (library);
     writer.queue = queue;
     seed_positions (library);
-    // Fresh-load preflight passes on the healthy store; the injected write
-    // failure then fails the local clear after the writer accepted, so the
-    // bulk writer call happened once, no success signal fired and a warning
-    // was emitted.
-    ops.fail_positions = true;
+    // Real local failure: the writer persists the queue first (the hook
+    // fires after the base timecodes_saved body returns), then the
+    // positions parent directory is made read-only so the subsequent
+    // positions.clear_all() fails for real. Permissions are restored for
+    // cleanup; pending_ops and the preflight are untouched.
+    var data_dir = library.paths.data_dir.get_path ();
+    writer.after_timecodes_saved = () => {
+        chmod (data_dir, 0x0444);
+    };
     int position_signals = 0;
     library.positions_changed.connect ((release_id) => { position_signals++; });
     int warnings = 0;
     library.storage_warning.connect ((w) => { warnings++; });
 
-    // The injected failure hits the queue persist inside the writer's
-    // enqueue_many, so the bulk writer call happened once but the queue
-    // never landed: no success signal, no warning, store untouched.
     assert (!library.clear_all_positions ());
     assert (writer.bulk_timecode_calls == 1);
+    // The queue landed before the local failure.
+    assert (queue.size == 7);
     assert (position_signals == 0);
-    assert (warnings == 0);
+    assert (warnings >= 1);
+    assert (library.positions.get_position (42, 1.0) > 0.0);
+    chmod (data_dir, 0x0755);
     assert (library.paths.data_dir.get_child ("watch_positions.json").query_exists ());
     remove_tree (directory);
 }
@@ -743,8 +799,9 @@ private void test_clear_tags_cancelled_no_byte_change () {
 }
 
 private void test_clear_tags_blocked_states () {
-    // Corrupt tags file: blocked with quarantine, corrupt bytes preserved,
-    // live path gone, queue byte-identical, zero writer calls.
+    // Corrupt tags file: blocked with quarantine; the corrupt live file is
+    // removed and its bytes preserved in the quarantine file,
+    // queue byte-identical, zero writer calls.
     string directory = temp_directory ("kitsune-p1b-tags-corrupt");
     var writer = new ClearRecordingWriter ();
     var ops = new ClearCountingOperations ();
@@ -772,7 +829,8 @@ private void test_clear_tags_blocked_states () {
     remove_tree (directory);
 
     // Read-only: non-directory store path makes the load fail with an IO
-    // error; store and queue stay byte-identical, zero writer calls.
+    // error; the corrupt live file is quarantined, store and queue stay
+    // byte-identical, zero writer calls.
     directory = temp_directory ("kitsune-p1b-tags-readonly");
     writer = new ClearRecordingWriter ();
     ops = new ClearCountingOperations ();
