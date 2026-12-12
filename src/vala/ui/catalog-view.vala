@@ -72,6 +72,9 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
             return;
         }
         grid.clear_error ();
+        if (page >= last_page) {
+            last_page = page + 1;
+        }
         loading = false;
         reached_end = false;
         failed = false;
