@@ -100,10 +100,15 @@ namespace Kitsune {
         }
 
         // Delete only regular files directly inside the named cache
-        // directory; never recursive, never user data.
+        // directory; never recursive, never user data. Returns false when
+        // enumeration or a delete fails; a missing directory is a no-op
+        // success.
         public static bool clear_directory (GLib.File directory) {
             GLib.File[] files = {};
-            foreach_file (directory, (file, info) => { files += file; });
+            bool ok = foreach_file (directory, (file, info) => { files += file; });
+            if (!ok) {
+                return false;
+            }
             foreach (var file in files) {
                 try {
                     file.delete ();
@@ -116,7 +121,21 @@ namespace Kitsune {
 
         public delegate void FileVisitor (GLib.File file, GLib.FileInfo info);
 
-        private static void foreach_file (GLib.File directory, FileVisitor visitor) {
+        // Returns false on enumeration failure or when the path is not a
+        // directory (GLib yields an empty enumerator for regular files);
+        // a missing directory is not an error and yields true with no visits.
+        private static bool foreach_file (GLib.File directory, FileVisitor visitor) {
+            try {
+                var info = directory.query_info (GLib.FileAttribute.STANDARD_TYPE,
+                    GLib.FileQueryInfoFlags.NONE);
+                if (info.get_file_type () != GLib.FileType.DIRECTORY) {
+                    return false;
+                }
+            } catch (GLib.Error error) {
+                if (directory.query_exists ()) {
+                    return false;
+                }
+            }
             try {
                 var enumerator = directory.enumerate_children (
                     GLib.FileAttribute.STANDARD_NAME + "," +
@@ -131,8 +150,11 @@ namespace Kitsune {
                     visitor (directory.get_child (info.get_name ()), info);
                 }
             } catch (GLib.Error error) {
-                // Missing/unreadable directory: nothing to count or clear.
+                if (directory.query_exists ()) {
+                    return false;
+                }
             }
+            return true;
         }
 
         // Upstream 1.0.0 preferences rows, in display order.

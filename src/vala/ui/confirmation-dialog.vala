@@ -17,8 +17,10 @@ namespace Kitsune {
             dialog.set_response_appearance ("confirm", Adw.ResponseAppearance.DESTRUCTIVE);
             dialog.set_default_response ("cancel");
             dialog.set_close_response ("cancel");
+            bool fired = false;
             dialog.response.connect ((response) => {
-                if (response == "confirm") {
+                if (response == "confirm" && !fired) {
+                    fired = true;
                     callback ();
                 }
             });

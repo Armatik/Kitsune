@@ -69,11 +69,22 @@ private void test_usage_populated () {
     assert (Kitsune.StorageUsage.directory_size (posters) > 0);
     assert (Kitsune.StorageUsage.poster_usage (cache_root).has_prefix ("2 — "));
 
+    // Regular file as "directory": enumeration fails deterministically, so
+    // clear_directory must report false and leave the bytes untouched.
+    var not_a_dir = cache_root.get_child ("not-a-dir");
+    write_file (not_a_dir, "keep-me");
+    assert (!Kitsune.StorageUsage.clear_directory (not_a_dir));
+    assert (not_a_dir.query_exists ());
+    assert (Kitsune.StorageUsage.file_size (not_a_dir) == 7);
+
     // clear_directory removes only regular files directly inside the scope.
     assert (Kitsune.StorageUsage.clear_directory (posters));
     assert (Kitsune.StorageUsage.file_count (posters) == 0);
     assert (Kitsune.StorageUsage.directory_size (posters) == 0);
     assert (posters.query_exists ());
+
+    // Missing directory: no-op success.
+    assert (Kitsune.StorageUsage.clear_directory (cache_root.get_child ("never-existed")));
 }
 
 private void test_scope_names () {
@@ -89,7 +100,9 @@ private void test_confirm_callback_once () {
     dialog.response ("confirm");
     assert (calls == 1);
     dialog.response ("confirm");
-    assert (calls == 2);
+    assert (calls == 1);
+    dialog.response ("cancel");
+    assert (calls == 1);
 }
 
 private void test_cancel_no_callback () {
