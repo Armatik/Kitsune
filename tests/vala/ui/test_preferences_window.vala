@@ -147,8 +147,9 @@ private class ClearRecordingWriter : Object, Kitsune.LibraryWriter {
     public int bulk_timecode_calls = 0;
     public int bulk_membership_calls = 0;
     public string[] last_membership_kinds = {};
-    // Optional hook fired after a successful base timecodes_saved batch,
-    // used to make the subsequent local positions write fail.
+    // Optional hook fired after the queue is successfully persisted and
+    // before the writer returns, used to make the subsequent local
+    // positions write fail.
     public Func<void>? after_timecodes_saved = null;
     private bool enqueue_one (string kind, int release_id, Json.Node payload) {
         if (!accept) {
@@ -532,7 +533,7 @@ private void test_clear_positions_blocked_states () {
     remove_tree (directory);
 
     // Read-only: non-directory store path makes the load fail with an IO
-    // error; nothing is quarantined, store and queue stay byte-identical,
+    // error; nothing is quarantined, the queue stays byte-identical,
     // zero writer calls.
     directory = temp_directory ("kitsune-p1b-pos-readonly");
     writer = new ClearRecordingWriter ();
@@ -691,7 +692,8 @@ private void test_clear_positions_local_failure () {
     writer.queue = queue;
     seed_positions (library);
     // Real local failure: the writer persists the queue first (the hook
-    // fires after the base timecodes_saved body returns), then the
+    // fires after the queue is successfully persisted and before the
+    // writer returns), then the
     // positions parent directory is made read-only so the subsequent
     // positions.clear_all() fails for real. Permissions are restored for
     // cleanup; pending_ops and the preflight are untouched.
@@ -829,7 +831,7 @@ private void test_clear_tags_blocked_states () {
     remove_tree (directory);
 
     // Read-only: non-directory store path makes the load fail with an IO
-    // error; the corrupt live file is quarantined, store and queue stay
+    // error; the corrupt live file is quarantined, the queue stays
     // byte-identical, zero writer calls.
     directory = temp_directory ("kitsune-p1b-tags-readonly");
     writer = new ClearRecordingWriter ();
