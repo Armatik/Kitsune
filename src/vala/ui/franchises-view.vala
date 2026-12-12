@@ -17,6 +17,7 @@ public class Kitsune.FranchisesView : ItemsGridView {
         this.client = client;
         this.library = library;
         this.image_loader = image_loader;
+        load ();
     }
 
     public override void refresh () {
@@ -37,32 +38,34 @@ public class Kitsune.FranchisesView : ItemsGridView {
         uint generation = fetch_generation;
         var cancellable = new GLib.Cancellable ();
         fetch_cancellable = cancellable;
+        var reference = GLib.WeakRef (this);
         client.get_franchises.begin (cancellable, (source, result) => {
-            if (generation != fetch_generation) {
+            var view = (Kitsune.FranchisesView) reference.get ();
+            if (view == null || generation != view.fetch_generation) {
                 return;
             }
-            fetch_cancellable = null;
-            grid.set_spinner_visible (false);
+            view.fetch_cancellable = null;
+            view.grid.set_spinner_visible (false);
             Franchise[] franchises = {};
             try {
                 franchises = client.get_franchises.end (result);
             } catch (GLib.Error error) {
-                items_failed ();
+                view.items_failed ();
                 return;
             }
 
             if (franchises.length > 0) {
                 try {
-                    library.search_index.update_franchises (franchises);
+                    view.library.search_index.update_franchises (franchises);
                 } catch (GLib.Error error) {
                 }
             }
-            items_loaded (franchises);
+            view.items_loaded (franchises);
         });
     }
 
     protected override Gtk.Widget create_card (GLib.Object item) {
-        return new FranchiseCard ((Franchise) item);
+        return new FranchiseCard ((Franchise) item, image_loader);
     }
 
     // ItemsGridView hands the card's own child widget here, so walk up to the
@@ -88,6 +91,11 @@ public class Kitsune.FranchisesView : ItemsGridView {
     // Read accessor so hosts and tests can inspect the swapped-in nested view.
     public NestedReleasesView? franchise_releases_view () {
         return nested;
+    }
+
+    // Read accessor so tests can prove the in-flight list request was cancelled.
+    public GLib.Cancellable? fetch_cancellable_snapshot () {
+        return fetch_cancellable;
     }
 
     private void cancel_fetch () {

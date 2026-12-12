@@ -25,6 +25,7 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
         this.image_loader = image_loader;
         grid = new ContentGrid ();
         grid.child_activated.connect (on_child_activated);
+        grid.retry.connect (() => { retry (); });
         append (grid);
         map.connect (on_map);
         if (franchise.releases.length > 0) {
@@ -35,12 +36,7 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
     }
 
     public override void refresh () {
-        cancel_fetch ();
-        cancel_batch ();
-        batch = {};
-        populated = false;
-        grid.clear ();
-        load_franchise ();
+        retry ();
     }
 
     public override void retry () {
@@ -74,21 +70,25 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
         uint generation = fetch_generation;
         var cancellable = new GLib.Cancellable ();
         fetch_cancellable = cancellable;
+        // The view can be disposed before the reply lands, so the callback
+        // must not touch fields through a captured `this`.
+        var reference = GLib.WeakRef (this);
         client.get_franchise.begin (franchise.id, cancellable, (source, result) => {
-            if (generation != fetch_generation) {
+            var view = (Kitsune.FranchiseReleasesView) reference.get ();
+            if (view == null || generation != view.fetch_generation) {
                 return;
             }
-            fetch_cancellable = null;
-            grid.set_spinner_visible (false);
+            view.fetch_cancellable = null;
+            view.grid.set_spinner_visible (false);
             Franchise detail = null;
             try {
                 detail = client.get_franchise.end (result);
             } catch (GLib.Error error) {
-                grid.show_error ();
+                view.grid.show_error ();
                 return;
             }
-            franchise = detail;
-            populate (detail.releases);
+            view.franchise = detail;
+            view.populate (detail.releases);
         });
     }
 
@@ -156,5 +156,10 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
             GLib.Source.remove (batch_idle);
             batch_idle = 0;
         }
+    }
+
+    // Read accessor so tests can prove the in-flight detail request was cancelled.
+    public GLib.Cancellable? fetch_cancellable_snapshot () {
+        return fetch_cancellable;
     }
 }

@@ -7,6 +7,10 @@
 
 public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
     public Franchise franchise { get; construct; }
+    public ImageLoader image_loader { get; construct; }
+    private GLib.Cancellable? image_cancellable = null;
+    private bool disposed = false;
+    private uint image_updates = 0;
 
     private Gtk.Picture picture;
     private Gtk.Image placeholder;
@@ -18,8 +22,8 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
     }
     private Gtk.Label subtitle_label;
 
-    public FranchiseCard (Franchise franchise) {
-        Object (franchise: franchise);
+    public FranchiseCard (Franchise franchise, ImageLoader image_loader) {
+        Object (franchise: franchise, image_loader: image_loader);
     }
 
     construct {
@@ -103,15 +107,36 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
     }
 
     private async void load_image (string url) {
-        var cache_root = GLib.File.new_build_filename (
-            GLib.Environment.get_user_cache_dir (), "kitsune-devel", "posters");
-        var loader = new ImageLoader (cache_root);
-        var texture = yield loader.load (url);
+        ImageLoader loader = image_loader;
+        image_cancellable = new GLib.Cancellable ();
+        var texture = yield loader.load_with (url, image_cancellable);
+        image_cancellable = null;
+        if (disposed) {
+            return;
+        }
+        image_updates++;
         spinner.visible = false;
         if (texture != null) {
             picture.set_paintable (texture);
         } else {
             placeholder.visible = true;
         }
+    }
+
+    public bool poster_loaded () {
+        return picture.get_paintable () != null;
+    }
+
+    public uint image_update_count () {
+        return image_updates;
+    }
+
+    public override void dispose () {
+        disposed = true;
+        if (image_cancellable != null) {
+            image_cancellable.cancel ();
+            image_cancellable = null;
+        }
+        base.dispose ();
     }
 }
