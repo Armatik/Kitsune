@@ -9,6 +9,7 @@ vala_image_loader_test_source = configure_file(
 
 vala_image_loader_tests = executable('vala-image-loader-tests',
   vala_image_loader_test_source,
+  'image-test-utils.vala',
   dependencies: kitsune_vala_dep,
 )
 
@@ -219,6 +220,7 @@ test('vala_release_actions', vala_release_actions_tests,
 
 vala_episode_flows_tests = executable('vala-episode-flows-tests',
   'test_episode_flows.vala',
+  'image-test-utils.vala',
   dependencies: kitsune_vala_dep,
 )
 
