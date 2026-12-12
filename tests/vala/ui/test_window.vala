@@ -95,6 +95,24 @@ private class WindowEndpoints : Object {
             message.set_response ("application/json", Soup.MemoryUse.COPY, "[]".data);
             return;
         }
+        if (path == "/anime/genres") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                "[{\"id\":7,\"name\":\"Драма\",\"total_releases\":3}]".data);
+            return;
+        }
+        if (path == "/anime/franchises") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                "[{\"id\":\"fr-1\",\"name\":\"Fixture Franchise\"}]".data);
+            return;
+        }
+        if (path.has_prefix ("/anime/franchises/")) {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                "{\"id\":\"fr-1\",\"name\":\"Fixture Franchise\",\"franchise_releases\":[{\"release\":{\"id\":5,\"alias\":\"release-5\",\"name\":{\"main\":\"Franchise Release\"}}}]}".data);
+            return;
+        }
         if (method != "GET" && fail_mutations) {
             message.set_status (500, null);
             message.set_response (null, Soup.MemoryUse.COPY, null);
@@ -508,6 +526,30 @@ private Gtk.Button? button_by_tooltip (Gtk.Widget root, string tooltip) {
         }
     }
     return null;
+}
+
+private GLib.List<Gtk.Button> buttons_by_tooltip (Gtk.Widget root, string tooltip) {
+    var result = new GLib.List<Gtk.Button> ();
+    var button = root as Gtk.Button;
+    if (button != null && button.tooltip_text == tooltip) {
+        result.append (button);
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        foreach (var found in buttons_by_tooltip (child, tooltip)) {
+            result.append (found);
+        }
+    }
+    return result;
+}
+
+private int visible_count (GLib.List<Gtk.Button> buttons) {
+    var count = 0;
+    foreach (var button in buttons) {
+        if (button.visible) {
+            count++;
+        }
+    }
+    return count;
 }
 
 private Gtk.Button? button_by_label (Gtk.Widget root, string label) {
@@ -1540,6 +1582,196 @@ private void test_auth_dialog_does_not_stack () {
     window.destroy ();
 }
 
+// --- Phase 6A Task 4C: discovery tab integration ---
+
+private void test_genres_tab_lazy_view_and_release_route () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-genres-XXXXXX");
+    var library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    var stack = content_stack (window);
+    var sidebar = sidebar_list (window);
+
+    // Lazy: no concrete view exists before the first switch.
+    assert (find_descendant (window, typeof (Kitsune.GenresView)) == null);
+    sidebar.select_row (sidebar_row (sidebar, "Genres"));
+    assert (spin_until (() => stack.visible_child_name == "genres"));
+    var genres = find_descendant (window, typeof (Kitsune.GenresView)) as Kitsune.GenresView;
+    assert (genres != null);
+    assert (stack.get_child_by_name ("genres") == genres);
+    var grid = find_descendant (genres, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => grid.get_first_child () != null));
+    assert (find_label (genres, "Драма") != null);
+    assert (button_by_tooltip (window, "Refresh").visible);
+
+    // Drill-down updates the headers, Back restores the grid.
+    GLib.Signal.emit_by_name (grid, "child-activated", grid.get_first_child ());
+    assert (spin_until (() => genres.in_releases));
+    var back = button_by_tooltip (window, "Back");
+    assert (back != null && back.visible);
+    var all_backs = buttons_by_tooltip (window, "Back");
+    assert (visible_count (all_backs) >= 2);
+    var inner_back = button_by_tooltip (genres, "Back");
+    assert (inner_back != null);
+    back.clicked ();
+    assert (spin_until (() => !genres.in_releases));
+    // The view's inner Back button stays visible=true inside the header
+    // that go_back() hides, so the window header buttons must be the ones
+    // that disappear: exactly the inner button remains visible.
+    assert (spin_until (() => visible_count (all_backs) == 1));
+    assert (inner_back.visible);
+
+    // Release activation routes into the existing ReleaseView page.
+    var nav = navigation_view (window);
+    GLib.Signal.emit_by_name (grid, "child-activated", grid.get_first_child ());
+    assert (spin_until (() => genres.in_releases));
+    // The drill-down swaps the grid for a nested releases view; inspect it
+    // through the view accessor so the nested grid is found, not the outer.
+    var nested = genres.nested_releases_view ();
+    assert (nested != null);
+    var nested_grid = find_descendant (nested, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => nested_grid.get_first_child () != null));
+    GLib.Signal.emit_by_name (nested_grid, "child-activated", nested_grid.get_first_child ());
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
+    var release_view = nav.visible_page as Kitsune.ReleaseView;
+    assert (release_view.release.id == 1);
+    // Header still shows the drill-down title while the release page is up.
+    nav.pop ();
+    assert (spin_until (() => nav.visible_page.tag == "main"));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_franchises_tab_lazy_view_and_release_route () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-franchises-XXXXXX");
+    var library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    var stack = content_stack (window);
+    var sidebar = sidebar_list (window);
+
+    assert (find_descendant (window, typeof (Kitsune.FranchisesView)) == null);
+    sidebar.select_row (sidebar_row (sidebar, "Franchises"));
+    assert (spin_until (() => stack.visible_child_name == "franchises"));
+    var franchises = find_descendant (window, typeof (Kitsune.FranchisesView)) as Kitsune.FranchisesView;
+    assert (franchises != null);
+    assert (stack.get_child_by_name ("franchises") == franchises);
+    var grid = find_descendant (franchises, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (grid != null);
+    assert (spin_until (() => grid.get_first_child () != null));
+    assert (find_label (franchises, "Fixture Franchise") != null);
+
+    GLib.Signal.emit_by_name (grid, "child-activated", grid.get_first_child ());
+    assert (spin_until (() => franchises.in_releases));
+    var nested = franchises.franchise_releases_view ();
+    assert (nested != null);
+    var nested_grid = find_descendant (nested, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => nested_grid.get_first_child () != null));
+    var nav = navigation_view (window);
+    GLib.Signal.emit_by_name (nested_grid, "child-activated", nested_grid.get_first_child ());
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
+    assert ((nav.visible_page as Kitsune.ReleaseView).release.id == 5);
+    nav.pop ();
+    assert (spin_until (() => nav.visible_page.tag == "main"));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_discovery_tab_reset_and_refresh_owner () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-discovery-reset-XXXXXX");
+    var library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    var stack = content_stack (window);
+    var sidebar = sidebar_list (window);
+
+    sidebar.select_row (sidebar_row (sidebar, "Genres"));
+    var genres = find_descendant (window, typeof (Kitsune.GenresView)) as Kitsune.GenresView;
+    assert (genres != null);
+    var grid = find_descendant (genres, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => grid.get_first_child () != null));
+    GLib.Signal.emit_by_name (grid, "child-activated", grid.get_first_child ());
+    assert (spin_until (() => genres.in_releases));
+    var nested_grid = find_descendant (genres.nested_releases_view (), typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (nested_grid != null);
+    assert (spin_until (() => nested_grid.get_first_child () != null));
+    // Leaving the tab while drilled down resets the drill-down state.
+    sidebar.select_row (sidebar_row (sidebar, "Catalog"));
+    assert (spin_until (() => stack.visible_child_name == "catalog" && !genres.in_releases));
+
+    // Refresh on the visible tab refreshes that owner, not the catalog.
+    sidebar.select_row (sidebar_row (sidebar, "Franchises"));
+    var franchises = find_descendant (window, typeof (Kitsune.FranchisesView)) as Kitsune.FranchisesView;
+    assert (franchises != null);
+    int before = endpoints.count_path ("GET", "/anime/franchises");
+    int catalog_before = endpoints.catalog_requests;
+    var refresh = button_by_tooltip (window, "Refresh");
+    assert (refresh != null && refresh.visible);
+    refresh.clicked ();
+    assert (spin_until (() => endpoints.count_path ("GET", "/anime/franchises") > before));
+    assert (endpoints.catalog_requests == catalog_before);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_discovery_views_follow_narrow_state () {
+    critical_count = 0;
+    string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
+    GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-discovery-narrow-XXXXXX");
+    var library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    if (previous_width == null) {
+        GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
+    } else {
+        GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", previous_width, true);
+    }
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    assert (spin_until (() => collect_nav_buttons (window).length == 3));
+    Gtk.Button? genres_button = null;
+    Gtk.Button? franchises_button = null;
+    foreach (var button in collect_nav_buttons (window)) {
+        var label = nav_button_label (button);
+        if (label == "Genres") {
+            genres_button = button;
+        } else if (label == "Franchises") {
+            franchises_button = button;
+        }
+    }
+    assert (genres_button != null);
+    assert (franchises_button != null);
+    genres_button.clicked ();
+    var genres = find_descendant (window, typeof (Kitsune.GenresView)) as Kitsune.GenresView;
+    assert (genres != null);
+    var grid = find_descendant (genres, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => grid.get_first_child () != null));
+    assert (grid.get_max_children_per_line () == 1);
+
+    franchises_button.clicked ();
+    var franchises = find_descendant (window, typeof (Kitsune.FranchisesView)) as Kitsune.FranchisesView;
+    assert (franchises != null);
+    var franchises_grid = find_descendant (franchises, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => franchises_grid.get_first_child () != null));
+    assert (franchises_grid.get_max_children_per_line () == 1);
+
+    // Layout changes propagate to both concrete discovery views.
+    window.set_default_size (1000, 700);
+    assert (spin_until (() => multi.layout_name == "wide"));
+    assert (spin_until (() => grid.get_max_children_per_line () == 6
+        && franchises_grid.get_max_children_per_line () == 6));
+    window.set_default_size (480, 700);
+    assert (spin_until (() => multi.layout_name == "narrow"
+        && grid.get_max_children_per_line () == 1
+        && franchises_grid.get_max_children_per_line () == 1));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -1589,5 +1821,9 @@ public int main (string[] args) {
     Test.add_func ("/window/narrow-sheet-single-dialog", test_narrow_sheet_single_dialog_per_click);
     Test.add_func ("/window/auth-dialog-no-stacking", test_auth_dialog_does_not_stack);
     Test.add_func ("/window/backoff-sync-no-drain-loop", test_backoff_sync_does_not_loop_drain);
+    Test.add_func ("/window/genres-tab", test_genres_tab_lazy_view_and_release_route);
+    Test.add_func ("/window/franchises-tab", test_franchises_tab_lazy_view_and_release_route);
+    Test.add_func ("/window/discovery-reset-refresh", test_discovery_tab_reset_and_refresh_owner);
+    Test.add_func ("/window/discovery-narrow", test_discovery_views_follow_narrow_state);
     return Test.run ();
 }
