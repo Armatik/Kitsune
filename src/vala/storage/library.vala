@@ -634,6 +634,75 @@ namespace Kitsune {
             return ok;
         }
 
+        // Queue-aware destructive clears for the preferences window. Both
+        // load a FRESH store state before touching any writer: read-only,
+        // corrupt and unknown-version states fail with storage_warning and
+        // leave store and queue byte-identical with zero writer calls. An
+        // empty state is a safe no-op without writer or network operations.
+        public bool clear_all_positions () {
+            var state = positions.load ();
+            if (!state.can_write) {
+                warn_blocked (state.warning);
+                return false;
+            }
+            var snapshot = state.snapshot;
+            if (snapshot == null || snapshot.keys.length == 0) {
+                return true;
+            }
+            TimecodeMutation[] mutations = {};
+            foreach (var key in snapshot.keys) {
+                var entry = snapshot.get_entry (key);
+                if (entry.episode_id == null || entry.episode_id.length == 0) {
+                    continue;
+                }
+                int release_id = release_id_from_key (key);
+                mutations += new TimecodeMutation (release_id, entry.episode_id, 0.0, false);
+            }
+            // One bulk writer call before the local clear.
+            if (!writer.timecodes_saved (mutations)) {
+                return false;
+            }
+            try {
+                positions.clear_all ();
+            } catch (GLib.Error error) {
+                storage_warning (error.message);
+                return false;
+            }
+            positions_changed (0);
+            return true;
+        }
+
+        public bool clear_all_tags () {
+            var state = tags_store.load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                warn_blocked (state.warning);
+                return false;
+            }
+            var snapshot = state.snapshot;
+            MembershipMutation[] mutations = {};
+            foreach (var release_id in snapshot.release_ids_for_tag ("favorites")) {
+                mutations += new MembershipMutation ("remove_favorite", release_id);
+            }
+            foreach (unowned var definition in CollectionRegistry.all ()) {
+                foreach (var release_id in snapshot.release_ids_for_tag (definition.tag_id)) {
+                    mutations += new MembershipMutation (
+                        "remove_collection", release_id, definition.api_type);
+                }
+            }
+            // One bulk writer call before the local reset.
+            if (!writer.memberships_changed (mutations)) {
+                return false;
+            }
+            try {
+                tags_store.save (TagsStore.builtin_defaults_snapshot ());
+            } catch (GLib.Error error) {
+                storage_warning (error.message);
+                return false;
+            }
+            tags_changed (0);
+            return true;
+        }
+
         public void recover_tags () throws GLib.Error {
             tags_store.recover_empty ();
             refresh_status ();

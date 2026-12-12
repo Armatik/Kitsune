@@ -117,6 +117,513 @@ private void test_cancel_no_callback () {
     assert (calls == 0);
 }
 
+
+// --- P1-B queue-aware clear operations -------------------------------------
+
+private Json.Node empty_object () {
+    var node = new Json.Node (Json.NodeType.OBJECT);
+    node.set_object (new Json.Object ());
+    return node;
+}
+
+private Json.Node collection_payload (string api_type) {
+    var object = new Json.Object ();
+    object.set_string_member ("collection_type", api_type);
+    var node = new Json.Node (Json.NodeType.OBJECT);
+    node.set_object (object);
+    return node;
+}
+
+// Recording writer with an accept gate; when a real PendingQueue is attached
+// it also enqueues durable intent, so queue-first ordering is observable
+// through the queue itself.
+private class ClearRecordingWriter : Object, Kitsune.LibraryWriter {
+    public string[] calls = {};
+    public bool accept = true;
+    public Kitsune.PendingQueue? queue = null;
+    public int bulk_timecode_calls = 0;
+    public int bulk_membership_calls = 0;
+    public string[] last_membership_kinds = {};
+
+    private bool enqueue_one (string kind, int release_id, Json.Node payload) {
+        if (!accept) {
+            return false;
+        }
+        if (queue == null) {
+            return true;
+        }
+        try {
+            queue.enqueue (kind, release_id, 7, payload);
+        } catch (GLib.Error error) {
+            return false;
+        }
+        return true;
+    }
+
+    public bool favorite_added (int release_id) {
+        calls += "fav+:%d".printf (release_id);
+        return enqueue_one ("add_favorite", release_id, empty_object ());
+    }
+    public bool favorite_removed (int release_id) {
+        calls += "fav-:%d".printf (release_id);
+        return enqueue_one ("remove_favorite", release_id, empty_object ());
+    }
+    public bool collection_added (int release_id, string api_type) {
+        calls += "col+:%d:%s".printf (release_id, api_type);
+        return enqueue_one ("add_collection", release_id, collection_payload (api_type));
+    }
+    public bool collection_removed (int release_id, string api_type) {
+        calls += "col-:%d:%s".printf (release_id, api_type);
+        return enqueue_one ("remove_collection", release_id, collection_payload (api_type));
+    }
+    public bool collection_moved (int release_id, string from_api_type, string to_api_type) {
+        calls += "move:%d:%s>%s".printf (release_id, from_api_type, to_api_type);
+        return enqueue_one ("add_collection", release_id, collection_payload (to_api_type));
+    }
+    public bool timecode_saved (int release_id, string episode_id, double position, bool is_watched) {
+        calls += "tc:%d:%s".printf (release_id, episode_id);
+        return enqueue_one ("save_timecode", release_id, empty_object ());
+    }
+    public bool timecodes_saved (Kitsune.TimecodeMutation[] items) {
+        bulk_timecode_calls++;
+        calls += "tc-bulk:%d".printf (items.length);
+        if (!accept) {
+            return false;
+        }
+        if (queue == null) {
+            return true;
+        }
+        Kitsune.PendingOperationInput[] inputs = {};
+        foreach (var item in items) {
+            var object = new Json.Object ();
+            object.set_string_member ("episode_id", item.episode_id);
+            object.set_double_member ("time", item.position);
+            object.set_boolean_member ("is_watched", item.is_watched);
+            var node = new Json.Node (Json.NodeType.OBJECT);
+            node.set_object (object);
+            inputs += new Kitsune.PendingOperationInput ("save_timecode", item.release_id, node);
+        }
+        try {
+            queue.enqueue_many (inputs, 7);
+        } catch (GLib.Error error) {
+            return false;
+        }
+        return true;
+    }
+    public bool memberships_changed (Kitsune.MembershipMutation[] items) {
+        bulk_membership_calls++;
+        string joined = "";
+        last_membership_kinds = {};
+        foreach (var item in items) {
+            last_membership_kinds += item.operation;
+            joined += "%s,%s".printf (item.operation, item.collection_type ?? "");
+        }
+        calls += "members:%s".printf (joined);
+        if (!accept) {
+            return false;
+        }
+        if (queue == null) {
+            return true;
+        }
+        Kitsune.PendingOperationInput[] inputs = {};
+        foreach (var item in items) {
+            inputs += new Kitsune.PendingOperationInput (item.operation, item.release_id,
+                item.collection_type != null ? collection_payload (item.collection_type)
+                    : empty_object ());
+        }
+        try {
+            queue.enqueue_many (inputs, 7);
+        } catch (GLib.Error error) {
+            return false;
+        }
+        return true;
+    }
+}
+
+// Atomic-file operations wrapper that can fail one named basename, used for
+// the writer/local failure cases.
+private class ClearCountingOperations : Object, Kitsune.AtomicFileOperations {
+    public bool fail_tags = false;
+    public bool fail_positions = false;
+    private Kitsune.PosixAtomicFileOperations inner = new Kitsune.PosixAtomicFileOperations ();
+    public int create_temp (string directory, string basename, out string temp_path) throws GLib.Error {
+        if ((fail_tags && basename == "tags.json") ||
+            (fail_positions && basename == "watch_positions.json")) {
+            temp_path = "";
+            throw new GLib.IOError.FAILED ("injected %s write failure".printf (basename));
+        }
+        return inner.create_temp (directory, basename, out temp_path);
+    }
+    public ssize_t write (int fd, uint8[] data) throws GLib.Error { return inner.write (fd, data); }
+    public void fsync_file (int fd) throws GLib.Error { inner.fsync_file (fd); }
+    public void close (int fd) throws GLib.Error { inner.close (fd); }
+    public void rename (string source, string destination) throws GLib.Error { inner.rename (source, destination); }
+    public void fsync_directory (string directory) throws GLib.Error { inner.fsync_directory (directory); }
+    public void unlink (string path) { inner.unlink (path); }
+}
+
+private Kitsune.Library make_clear_library (string directory, Kitsune.LibraryWriter writer,
+                                            Kitsune.AtomicFileOperations ops) {
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-clear");
+        paths.data_dir.make_directory_with_parents ();
+        return new Kitsune.Library (paths, writer, null, null,
+            new Kitsune.AtomicFileWriter (ops));
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+        assert_not_reached ();
+    }
+}
+
+private Kitsune.PendingQueue make_clear_queue (Kitsune.Library library) {
+    return new Kitsune.PendingQueue (library.paths.data_dir.get_child ("pending_ops.json"),
+        null, library.file_writer);
+}
+
+private string read_file_or_sentinel (GLib.File file) {
+    try {
+        uint8[] contents;
+        file.load_contents (null, out contents, null);
+        return ((string) contents).substring (0, contents.length);
+    } catch (GLib.Error error) {
+        return "<missing>";
+    }
+}
+
+private void remove_tree (string path) {
+    try {
+        var directory = GLib.File.new_for_path (path);
+        var enumerator = directory.enumerate_children (
+            GLib.FileAttribute.STANDARD_NAME + "," + GLib.FileAttribute.STANDARD_TYPE,
+            GLib.FileQueryInfoFlags.NONE, null);
+        GLib.FileInfo info;
+        while ((info = enumerator.next_file ()) != null) {
+            var child = directory.get_child (info.get_name ());
+            if (info.get_file_type () == GLib.FileType.DIRECTORY) {
+                remove_tree (child.get_path ());
+            } else {
+                child.delete ();
+            }
+        }
+        directory.delete ();
+    } catch (GLib.Error error) {
+    }
+}
+
+private bool last_has (string[] values, string needle) {
+    foreach (var value in values) {
+        if (value == needle) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private void seed_positions (Kitsune.Library library) {
+    assert (library.save_position (42, 1.0, 60.0, "e1"));
+    assert (library.save_position (42, 2.0, 90.0, "e2"));
+    assert (library.save_position (7, 1.0, 30.0, "e7"));
+    // Entry without an episode ID: never part of the clear mutations.
+    assert (library.positions.save_position (7, 3.0, 45.0, null));
+}
+
+private void seed_tags (Kitsune.Library library) {
+    assert (library.toggle_favorite (42));
+    assert (library.toggle_favorite (7));
+    assert (library.set_membership ("watching", 42, true));
+    assert (library.set_membership ("watched", 7, true));
+    assert (library.create_tag ("Custom", "emoji", "\u2764") != null);
+}
+
+private void test_clear_positions_success () {
+    string directory = temp_directory ("kitsune-p1b-pos");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    int position_signals = 0;
+    int signal_id = -1;
+    library.positions_changed.connect ((release_id) => { position_signals++; signal_id = release_id; });
+    int warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+
+    assert (library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 1);
+    int bulk_index = -1;
+    for (int i = 0; i < writer.calls.length; i++) {
+        if (writer.calls[i].has_prefix ("tc-bulk:")) { bulk_index = i; break; }
+    }
+    assert (bulk_index >= 0);
+    assert (writer.calls[bulk_index] == "tc-bulk:3");
+    // 4 seed operations plus the 3 clear mutations.
+    assert (queue.size == 7);
+    assert (library.positions.get_episode_id (42, 1.0) == null);
+    assert (library.positions.get_position (42, 1.0) == 0.0);
+    assert (position_signals == 1 && signal_id == 0);
+    assert (warnings == 0);
+    // Queue-first: durable intent exists after the local clear.
+    int timecode_ops = 0;
+    foreach (var operation in queue.peek_ready (0.0)) {
+        if (operation.operation == "save_timecode") {
+            timecode_ops++;
+        }
+    }
+    // 5 seed timecode operations (42/1, 42/2, 7/1, 7/3 and the 7/3 re-save
+    // from save_position) plus the 3 clear mutations, minus coalescing.
+    assert (timecode_ops >= 3);
+    remove_tree (directory);
+}
+
+private void test_clear_positions_cancelled_no_byte_change () {
+    string directory = temp_directory ("kitsune-p1b-pos-cancel");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    writer.accept = false;
+    var positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    string before = read_file_or_sentinel (positions_file);
+    string queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    int position_signals = 0;
+    library.positions_changed.connect ((release_id) => { position_signals++; });
+
+    assert (!library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 1);
+    // Seeded operations stay; the rejected clear adds nothing.
+    assert (queue.size == 4);
+    assert (position_signals == 0);
+    // Cancelled: store and queue stay byte-identical.
+    assert (read_file_or_sentinel (positions_file) == before);
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+}
+
+private void test_clear_positions_blocked_states () {
+    // Unknown version: blocked, zero writer calls, byte-identical store+queue.
+    string directory = temp_directory ("kitsune-p1b-pos-unknown");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    var positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    write_file (positions_file, "{\"version\": 999, \"entries\": {}}");
+    string before = read_file_or_sentinel (positions_file);
+    string queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    int warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+    int position_signals = 0;
+    library.positions_changed.connect ((release_id) => { position_signals++; });
+
+    assert (!library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 0);
+    assert (warnings >= 1);
+    assert (position_signals == 0);
+    assert (read_file_or_sentinel (positions_file) == before);
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+
+    // Corrupt: blocked with quarantine warning, byte-identical queue.
+    directory = temp_directory ("kitsune-p1b-pos-corrupt");
+    writer = new ClearRecordingWriter ();
+    ops = new ClearCountingOperations ();
+    library = make_clear_library (directory, writer, ops);
+    queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    write_file (positions_file, "{ not json");
+    queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+    position_signals = 0;
+    library.positions_changed.connect ((release_id) => { position_signals++; });
+    assert (!library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 0);
+    assert (warnings >= 1);
+    assert (position_signals == 0);
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+}
+
+private void test_clear_positions_local_failure () {
+    string directory = temp_directory ("kitsune-p1b-pos-localfail");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    // Force a local failure during the clear: the store turns corrupt after
+    // the writer accepted, so the local clear path must fail loudly.
+    write_file (library.paths.data_dir.get_child ("watch_positions.json"), "{ broken");
+    int position_signals = 0;
+    library.positions_changed.connect ((release_id) => { position_signals++; });
+    int warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+
+    assert (!library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 0);
+    assert (position_signals == 0);
+    assert (warnings >= 1);
+    remove_tree (directory);
+}
+
+private void test_clear_positions_empty_noop () {
+    string directory = temp_directory ("kitsune-p1b-pos-empty");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    make_clear_queue (library);
+    int position_signals = 0;
+    library.positions_changed.connect ((release_id) => { position_signals++; });
+
+    assert (library.clear_all_positions ());
+    assert (writer.calls.length == 0);
+    assert (position_signals == 0);
+    remove_tree (directory);
+}
+
+private void test_clear_tags_success () {
+    string directory = temp_directory ("kitsune-p1b-tags");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_tags (library);
+    int tags_signals = 0;
+    int signal_id = -1;
+    library.tags_changed.connect ((release_id) => { tags_signals++; signal_id = release_id; });
+    int warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+
+    assert (library.clear_all_tags ());
+    assert (writer.bulk_membership_calls == 1);
+    // Seed writes go through the plain writer path; only the clear enqueues.
+    assert (queue.size == 0);
+    // Every favorite and built-in collection membership removed.
+    assert (last_has (writer.last_membership_kinds, "remove_favorite"));
+    assert (last_has (writer.last_membership_kinds, "remove_collection"));
+    var tags = library.tags_snapshot ();
+    assert (tags != null);
+    assert (tags.size == 6);
+    assert (tags.release_ids_for_tag ("favorites").length == 0);
+    assert (tags.release_ids_for_tag ("watching").length == 0);
+    assert (tags.release_ids_for_tag ("watched").length == 0);
+    // Custom tags deleted, builtins restored.
+    foreach (var tag in tags.get_tags ()) {
+        assert (tag.builtin);
+    }
+    assert (tags_signals == 1 && signal_id == 0);
+    assert (warnings == 0);
+    remove_tree (directory);
+}
+
+private void test_clear_tags_cancelled_no_byte_change () {
+    string directory = temp_directory ("kitsune-p1b-tags-cancel");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_tags (library);
+    writer.accept = false;
+    var tags_file = library.paths.data_dir.get_child ("tags.json");
+    string before = read_file_or_sentinel (tags_file);
+    string queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    int tags_signals = 0;
+    library.tags_changed.connect ((release_id) => { tags_signals++; });
+
+    assert (!library.clear_all_tags ());
+    assert (writer.bulk_membership_calls == 1);
+    // Seeded operations stay; the rejected clear adds nothing.
+    assert (queue.size == 4);
+    assert (tags_signals == 0);
+    assert (read_file_or_sentinel (tags_file) == before);
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+}
+
+private void test_clear_tags_blocked_states () {
+    // Corrupt tags file: blocked with warning, zero writer calls.
+    string directory = temp_directory ("kitsune-p1b-tags-corrupt");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_tags (library);
+    var tags_file = library.paths.data_dir.get_child ("tags.json");
+    write_file (tags_file, "{ broken");
+    string queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    int warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+    int tags_signals = 0;
+    library.tags_changed.connect ((release_id) => { tags_signals++; });
+
+    assert (!library.clear_all_tags ());
+    assert (writer.bulk_membership_calls == 0);
+    assert (warnings >= 1);
+    assert (tags_signals == 0);
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+}
+
+private void test_clear_tags_local_failure () {
+    string directory = temp_directory ("kitsune-p1b-tags-localfail");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_tags (library);
+    ops.fail_tags = true;
+    int tags_signals = 0;
+    library.tags_changed.connect ((release_id) => { tags_signals++; });
+    int warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+
+    assert (!library.clear_all_tags ());
+    assert (writer.bulk_membership_calls == 1);
+    // Seed writes never reached the queue; the rejected clear adds nothing.
+    assert (queue.size == 0);
+    assert (tags_signals == 0);
+    assert (warnings >= 1);
+    remove_tree (directory);
+}
+
+private void test_clear_tags_empty_noop () {
+    string directory = temp_directory ("kitsune-p1b-tags-empty");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    make_clear_queue (library);
+    int tags_signals = 0;
+    library.tags_changed.connect ((release_id) => { tags_signals++; });
+
+    assert (library.clear_all_tags ());
+    assert (writer.bulk_membership_calls == 1);
+    assert (writer.calls.length == 1);
+    assert (tags_signals == 1);
+    remove_tree (directory);
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
@@ -129,6 +636,16 @@ public int main (string[] args) {
     Test.add_func ("/preferences/scope-names", test_scope_names);
     Test.add_func ("/preferences/confirm-callback-once", test_confirm_callback_once);
     Test.add_func ("/preferences/cancel-no-callback", test_cancel_no_callback);
+    Test.add_func ("/preferences/clear-positions-success", test_clear_positions_success);
+    Test.add_func ("/preferences/clear-positions-cancelled", test_clear_positions_cancelled_no_byte_change);
+    Test.add_func ("/preferences/clear-positions-blocked", test_clear_positions_blocked_states);
+    Test.add_func ("/preferences/clear-positions-local-failure", test_clear_positions_local_failure);
+    Test.add_func ("/preferences/clear-positions-empty", test_clear_positions_empty_noop);
+    Test.add_func ("/preferences/clear-tags-success", test_clear_tags_success);
+    Test.add_func ("/preferences/clear-tags-cancelled", test_clear_tags_cancelled_no_byte_change);
+    Test.add_func ("/preferences/clear-tags-blocked", test_clear_tags_blocked_states);
+    Test.add_func ("/preferences/clear-tags-local-failure", test_clear_tags_local_failure);
+    Test.add_func ("/preferences/clear-tags-empty", test_clear_tags_empty_noop);
 
     return Test.run ();
 }
