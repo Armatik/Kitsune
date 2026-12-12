@@ -283,11 +283,31 @@ int main (string[] args) {
             loop.run ();
             var controls = find_overlay_nth (view, 1);
             backend.emit_state ("playing");
-            GLib.Timeout.add (2300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            // The hide timer is re-armed by any motion event that reveals the
+            // controls, so wait for the condition instead of a fixed sleep.
+            int64 deadline = GLib.get_monotonic_time () + 5 * 1000000;
+            GLib.Timeout.add (50, () => {
+                if (!controls.can_target) { loop.quit (); return GLib.Source.REMOVE; }
+                if (GLib.get_monotonic_time () > deadline) {
+                    GLib.Test.fail_printf ("%s", "controls did not hide within 5s");
+                    loop.quit ();
+                    return GLib.Source.REMOVE;
+                }
+                return GLib.Source.CONTINUE;
+            });
             loop.run ();
             assert (!controls.can_target);
             backend.emit_state ("paused");
-            GLib.Timeout.add (2300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            deadline = GLib.get_monotonic_time () + 5 * 1000000;
+            GLib.Timeout.add (50, () => {
+                if (controls.can_target) { loop.quit (); return GLib.Source.REMOVE; }
+                if (GLib.get_monotonic_time () > deadline) {
+                    GLib.Test.fail_printf ("%s", "controls did not reappear within 5s");
+                    loop.quit ();
+                    return GLib.Source.REMOVE;
+                }
+                return GLib.Source.CONTINUE;
+            });
             loop.run ();
             assert (controls.can_target);
             window.destroy ();

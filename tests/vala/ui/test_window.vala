@@ -267,6 +267,13 @@ private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000)
     return true;
 }
 
+private bool resize_window_and_wait (Gtk.Window window, int width, int height,
+                                      Adw.MultiLayoutView multi) {
+    window.set_default_size (width, height);
+    return spin_until (() => window.get_allocated_width () == width
+        && multi.layout_name == "wide");
+}
+
 private Kitsune.Window show_window (WindowEndpoints endpoints) {
     var transport = new Kitsune.ApiTransport (endpoints.base_url);
     var client = new Kitsune.ApiClient (transport);
@@ -707,8 +714,7 @@ private void test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab () {
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library, settings);
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
-    window.set_default_size (1000, 700);
-    assert (spin_until (() => multi.layout_name == "wide"));
+    assert (resize_window_and_wait (window, 1000, 700, multi));
 
     var stack = content_stack (window);
     var sidebar = sidebar_list (window);
@@ -727,8 +733,7 @@ private void test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab () {
     assert (stack.visible_child_name == "tags");
     var narrow_tabs = nav_buttons[0].get_parent () as Gtk.Box;
 
-    window.set_default_size (1000, 700);
-    assert (spin_until (() => multi.layout_name == "wide"));
+    assert (resize_window_and_wait (window, 1000, 700, multi));
     nav_buttons = collect_nav_buttons (narrow_tabs);
     assert (nav_buttons.length == 2);
     assert (nav_button_label (nav_buttons[0]) == "Catalog");
