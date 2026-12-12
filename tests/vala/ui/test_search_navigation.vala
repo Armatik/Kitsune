@@ -584,6 +584,10 @@ private void test_repeated_shortcut_and_action_reuse_one_focused_dialog () {
     assert (navigation_spin_until (() => navigation_entry_focused (dialog)));
     assert (navigation_presented_dialog () == dialog);
     assert (navigation_dialog_count () == 1);
+    uint generation = f.window.quick_play_generation;
+    navigation_button (dialog, "Cancel").clicked ();
+    assert (navigation_spin_until (() => navigation_presented_dialog () == null));
+    assert (f.window.quick_play_generation == generation + 1);
     f.cleanup ();
 }
 
@@ -730,8 +734,8 @@ private void test_cached_new_episode_uses_exact_ordinal_without_api () {
     assert (navigation_label (dialog, "New episode 2") != null);
     uint generation = f.window.quick_play_generation;
     navigation_quick_play_button (dialog).clicked ();
-    assert (f.window.quick_play_generation == generation + 1);
     assert (navigation_spin_until (() => navigation_page_types (f.window) == "main,ReleaseView,PlayerView"));
+    assert (f.window.quick_play_generation == generation + 2);
     assert (navigation_label (navigation_view (f.window).visible_page, "Fox Anime — Episode 2") != null);
     assert (f.endpoints.full_release_requests == 0);
 
@@ -785,7 +789,6 @@ private void test_failure_stays_retryable_and_null_data_has_no_quick_play () {
     assert (navigation_row (local_dialog, "franchise", "fox-franchise") != null);
     assert (navigation_row (local_dialog, "tag", "fox-tag") == null);
     assert (navigation_quick_play_count (local_dialog) == 0);
-    no_library.cleanup ();
     null_tags.cleanup ();
     f.cleanup ();
 }

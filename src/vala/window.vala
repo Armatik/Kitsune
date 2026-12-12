@@ -1377,9 +1377,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             resolve_quick_play.begin (meta, ordinal);
         });
         search_dialog_handlers += dialog.closed.connect (() => {
-            if (quick_play_cancellable != null) {
-                invalidate_quick_play ();
-            }
+            invalidate_quick_play ();
         });
     }
 
