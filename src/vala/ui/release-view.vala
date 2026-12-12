@@ -217,7 +217,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
         episodes_view_mode = saved;
         if (episodes_view_toggle != null) {
+            // The toggle's active-name handler populates the episodes;
+            // setting it here is the single refresh path.
             episodes_view_toggle.active_name = episodes_view_mode;
+            return;
         }
         populate_episodes ();
     }
@@ -1182,7 +1185,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 activatable = true
             };
             if (episodes_filter_names[index] == watch_filter) {
-                row.add_prefix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic"));
+                row.add_prefix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
+                    visible = true
+                });
             }
             episodes_filter_menu_list.append (row);
         }

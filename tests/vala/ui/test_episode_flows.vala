@@ -816,8 +816,8 @@ private void test_view_mode_persistence_and_fallback () {
     // Invalid persisted value falls back to list mode. The memory backend
     // rejects the enum-invalid value at set time, so seed the invalid value
     // out-of-band through a real keyfile backend instead.
-    var keyfile_path = GLib.Path.build_filename (
-        e3_temp_dir ("kitsune-e3-keyfile-XXXXXX"), "settings.ini");
+    var keyfile_dir = e3_temp_dir ("kitsune-e3-keyfile-XXXXXX");
+    var keyfile_path = GLib.Path.build_filename (keyfile_dir, "settings.ini");
     var seed = new GLib.KeyFile ();
     seed.set_string ("org.gnome.Settings", "episodes-view", "carousel");
     try {
@@ -835,6 +835,7 @@ private void test_view_mode_persistence_and_fallback () {
     assert (e3_find_view_toggle (fallback.view, "list").active);
     fallback.cleanup ();
     fixture.cleanup ();
+    remove_tree (GLib.File.new_for_path (keyfile_dir));
 }
 
 private void test_view_empty_filter_label () {
@@ -940,7 +941,9 @@ private void test_view_positions_and_settings_live_refresh () {
     var first_off = grid_card_for_ordinal (grid_after_off, 1.0);
     assert (first_off != null);
     assert (!card_has_blur (card_picture (first_off)));
-    assert (card_progress_visible (middle));
+    var middle_off = grid_card_for_ordinal (grid_after_off, 2.0);
+    assert (middle_off != null);
+    assert (card_progress_visible (middle_off));
 
     // blur-unwatched-episodes on again: the blur comes back on the same card.
     fixture.settings.set_boolean ("blur-unwatched-episodes", true);
@@ -954,7 +957,9 @@ private void test_view_positions_and_settings_live_refresh () {
     var first_on = grid_card_for_ordinal (grid_after_on, 1.0);
     assert (first_on != null);
     assert (card_has_blur (card_picture (first_on)));
-    assert (card_progress_visible (middle));
+    var middle_on = grid_card_for_ordinal (grid_after_on, 2.0);
+    assert (middle_on != null);
+    assert (card_progress_visible (middle_on));
 
     fixture.cleanup ();
     remove_tree (GLib.File.new_for_path (directory));
@@ -986,7 +991,8 @@ private void test_view_narrow_compact_controls () {
         check_rows = check_rows.get_next_sibling ();
     }
     assert (check_rows != null);
-    var check_image = check_rows.get_first_child () as Gtk.Image;
+    var check_image = find_descendant_type (check_rows, typeof (Gtk.Image)) as Gtk.Image;
+    assert (check_image != null && check_image.get_visible ());
 
     fixture.cleanup ();
 }
