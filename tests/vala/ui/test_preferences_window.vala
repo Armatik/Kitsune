@@ -76,6 +76,9 @@ private void test_usage_populated () {
     assert (!Kitsune.StorageUsage.clear_directory (not_a_dir));
     assert (not_a_dir.query_exists ());
     assert (Kitsune.StorageUsage.file_size (not_a_dir) == 7);
+    // Non-directory: count/size must not report a false success.
+    assert (Kitsune.StorageUsage.file_count (not_a_dir) == 0);
+    assert (Kitsune.StorageUsage.directory_size (not_a_dir) == 0);
 
     // clear_directory removes only regular files directly inside the scope.
     assert (Kitsune.StorageUsage.clear_directory (posters));

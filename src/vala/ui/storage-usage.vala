@@ -132,7 +132,7 @@ namespace Kitsune {
                     return false;
                 }
             } catch (GLib.Error error) {
-                if (directory.query_exists ()) {
+                if (!(error is GLib.IOError.NOT_FOUND)) {
                     return false;
                 }
             }
@@ -150,7 +150,7 @@ namespace Kitsune {
                     visitor (directory.get_child (info.get_name ()), info);
                 }
             } catch (GLib.Error error) {
-                if (directory.query_exists ()) {
+                if (!(error is GLib.IOError.NOT_FOUND)) {
                     return false;
                 }
             }
