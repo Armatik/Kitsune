@@ -215,7 +215,7 @@ private class RecordingLauncher : Object, Kitsune.MagnetLauncher {
     public string[] launched {
         owned get { return _launched; }
     }
-    public bool launch (string uri) {
+    public virtual bool launch (string uri) {
         _launched += uri;
         return true;
     }
@@ -398,6 +398,9 @@ private class FailingColorWriteOperations : Object, Kitsune.AtomicFileOperations
 
 public int main (string[] args) {
     Test.init (ref args);
+    Gtk.init ();
+    Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/release-actions/validation-and-launcher", () => {
         test_validation_and_injection ();
     });
@@ -445,6 +448,30 @@ public int main (string[] args) {
     });
     Test.add_func ("/release-actions/search-index-writer-failure", () => {
         test_search_index_writer_failure ();
+    });
+    Test.add_func ("/release-actions/torrent-row-actions", () => {
+        test_torrent_row_actions ();
+    });
+    Test.add_func ("/release-actions/genre-identity", () => {
+        test_genre_identity ();
+    });
+    Test.add_func ("/release-actions/accent-cached-colors", () => {
+        test_accent_cached_colors ();
+    });
+    Test.add_func ("/release-actions/accent-extracted", () => {
+        test_accent_extracted_lifecycle ();
+    });
+    Test.add_func ("/release-actions/accent-classic-cleanup", () => {
+        test_accent_classic_cleanup ();
+    });
+    Test.add_func ("/release-actions/accent-mobile-toggle", () => {
+        test_accent_mobile_toggle ();
+    });
+    Test.add_func ("/release-actions/accent-fade-glass", () => {
+        test_accent_fade_and_glass ();
+    });
+    Test.add_func ("/release-actions/accent-failure-fallback", () => {
+        test_accent_failure_fallback ();
     });
     return Test.run ();
 }
@@ -825,5 +852,502 @@ private void test_search_index_update_colors () {
         assert (updated.get_release_meta (42).poster_preview != null);
     } catch (GLib.Error error) {
         GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+// --- R3: ReleaseView torrent/genre/accent integration ---------------------
+
+[CCode (cname = "g_memory_settings_backend_new", cheader = "#define G_SETTINGS_ENABLE_BACKEND\n#include <gio/gsettingsbackend.h>\n#undef G_SETTINGS_ENABLE_BACKEND")]
+private extern GLib.SettingsBackend new_memory_settings_backend ();
+
+private const string R3_PNG_RED =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+private const string R3_RELEASE_JSON = """
+{
+  "id": 42,
+  "alias": "r3-release",
+  "name": {"main": "R3 Fixture"},
+  "description": "R3 description",
+  "type": {"value": "TV"},
+  "year": 2024,
+  "genres": [{"id": 7, "name": "Драма"}, {"id": 9, "name": "Комедия"}],
+  "episodes": [{"id": "episode-1", "name": "Beginning", "ordinal": 1, "sort_order": 1, "duration": 125}],
+  "members": [],
+  "torrents": [
+    {"id": 7, "size": 1073741824, "label": "Complete", "quality": {"value": "1080p"},
+     "description": "1-2", "seeders": 5, "magnet": "magnet:?xt=urn:btih:abc123"},
+    {"id": 0, "size": 524288000, "label": "No id", "magnet": "not-a-magnet"}
+  ]
+}
+""";
+
+private class R3Endpoints : Object {
+    internal Soup.Server server;
+    internal string base_url;
+    internal int release_requests = 0;
+    internal string release_json = R3_RELEASE_JSON;
+
+    internal R3Endpoints () {
+        server = new Soup.Server ("server-header", "Kitsune-Test");
+        server.add_handler ("/", handle_request);
+        server.listen_local (0, 0);
+        base_url = "http://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
+    }
+
+    private void handle_request (Soup.Server server, Soup.ServerMessage message,
+                                 string path, GLib.HashTable<string, string>? query) {
+        if (path.has_prefix ("/anime/releases/")) {
+            release_requests++;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                                  release_json.data);
+            return;
+        }
+        if (path == "/anime/torrents/7/file") {
+            message.set_status (200, null);
+            message.get_response_headers ().set_content_type ("application/octet-stream", null);
+            var chunk = new uint8[1024];
+            GLib.Memory.set (chunk, 't', chunk.length);
+            message.get_response_body ().append_bytes (new GLib.Bytes (chunk));
+            message.get_response_body ().complete ();
+            return;
+        }
+        if (path == "/poster.png") {
+            message.set_status (200, null);
+            message.set_response ("image/png", Soup.MemoryUse.COPY,
+                                  GLib.Base64.decode (R3_PNG_RED));
+            return;
+        }
+        message.set_status (404, null);
+    }
+}
+
+private class R3FailingLauncher : RecordingLauncher {
+    public int launches = 0;
+    public override bool launch (string uri) {
+        launches++;
+        return false;
+    }
+}
+
+private class R3Fixture : Object {
+    internal R3Endpoints endpoints;
+    internal Kitsune.ApiClient client;
+    internal string data_dir;
+    internal string cache_dir;
+    internal Kitsune.ImageLoader loader;
+    internal GLib.Settings settings;
+    internal Kitsune.Library library;
+    internal RecordingLauncher launcher;
+    internal Adw.ApplicationWindow window;
+    internal Adw.NavigationView navigation;
+    internal Kitsune.ReleaseView view;
+
+    internal R3Fixture (GLib.Settings? settings = null, bool with_library = true,
+                        Kitsune.MagnetLauncher? launcher = null) {
+        endpoints = new R3Endpoints ();
+        client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        data_dir = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-r3-data-XXXXXX")).get_path ();
+        cache_dir = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-r3-cache-XXXXXX")).get_path ();
+        loader = new Kitsune.ImageLoader (GLib.File.new_for_path (cache_dir));
+        this.settings = settings ?? new GLib.Settings.with_backend ("net.armatik.Kitsune",
+            new_memory_settings_backend ());
+        if (with_library) {
+            try {
+                var paths = Kitsune.StoragePaths.for_profile (data_dir, cache_dir, "kitsune-r3");
+                paths.data_dir.make_directory_with_parents (null);
+                library = new Kitsune.Library (paths);
+            } catch (GLib.Error error) {
+                library = null;
+            }
+        }
+        this.launcher = launcher as RecordingLauncher ?? new RecordingLauncher ();
+        navigation = new Adw.NavigationView ();
+        window = new Adw.ApplicationWindow (null);
+        window.set_content (navigation);
+        window.set_default_size (1200, 900);
+        var actions = new Kitsune.TorrentActions (null, this.launcher);
+        var rel = r3_release ();
+        view = new Kitsune.ReleaseView (rel, client, loader, library,
+            this.settings, loader, null, this.launcher, actions);
+        navigation.push (view);
+        window.present ();
+    }
+
+    internal void cleanup () {
+        window.destroy ();
+        endpoints.server.disconnect ();
+        remove_tree (GLib.File.new_for_path (data_dir));
+        remove_tree (GLib.File.new_for_path (cache_dir));
+    }
+}
+
+private Kitsune.Release r3_release () {
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data (R3_RELEASE_JSON, -1);
+        return new Kitsune.Release.from_json (parser.get_root ());
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void remove_tree (GLib.File file) {
+    try {
+        if (file.query_exists (null)) {
+            file.delete_async.begin (-1, null, null);
+        }
+    } catch (GLib.Error error) {
+    }
+}
+
+private bool r3_spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (!condition ()) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return false;
+        }
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    return true;
+}
+
+private Gtk.Widget? r3_find_by_icon (Gtk.Widget root, string icon) {
+    var button = root as Gtk.Button;
+    if (button != null && button.icon_name == icon) {
+        return button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = r3_find_by_icon (child, icon);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.ListBox? r3_torrents_list (Gtk.Widget root) {
+    var list = root as Gtk.ListBox;
+    if (list != null) {
+        for (var row = list.get_first_child (); row != null; row = row.get_next_sibling ()) {
+            var action = row as Adw.ActionRow;
+            if (action != null && r3_find_by_icon (action, "folder-download-symbolic") != null) {
+                return list;
+            }
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = r3_torrents_list (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Picture? r3_gradient_bg (Gtk.Widget root) {
+    var picture = root as Gtk.Picture;
+    if (picture != null && picture.get_parent () is Gtk.Overlay) {
+        return picture;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = r3_gradient_bg (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void r3_show_torrents (Kitsune.ReleaseView view) {
+    view.shown ();
+    r3_spin_until (() => r3_torrents_list (view) != null &&
+        r3_torrents_list (view).get_first_child () != null);
+}
+
+private void test_torrent_row_actions () {
+    var fixture = new R3Fixture ();
+    try {
+        var list = r3_torrents_list (fixture.view);
+        assert (list != null);
+        r3_show_torrents (fixture.view);
+        list = r3_torrents_list (fixture.view);
+        assert (list.get_first_child () != null);
+
+        Adw.Toast? toast = null;
+        int toast_count = 0;
+        fixture.view.toast_requested.connect ((t) => {
+            toast = t;
+            toast_count++;
+        });
+
+        var download = r3_find_by_icon (list, "folder-download-symbolic") as Gtk.Button;
+        assert (download != null);
+        // The native save dialog cannot complete headless, so the view's
+        // TorrentActions runs window-less; prove the loopback download itself
+        // through the same transport the button uses.
+        var torrent = fixture.view.release.torrents[0];
+        var directory = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-r3-dl-XXXXXX"));
+        var destination = directory.get_child ("torrent.bin");
+        var outcome = run_download (fixture.client.transport,
+            Kitsune.TorrentActions.download_path (torrent), destination);
+        assert (!outcome.failed);
+        assert (bytes_at (destination).length == 1024);
+        destination.delete ();
+        directory.delete ();
+
+        var magnet = r3_find_by_icon (list, "net.armatik.Kitsune.magnet-symbolic") as Gtk.Button;
+        assert (magnet != null);
+        magnet.clicked ();
+        assert (fixture.launcher.launched.length == 1);
+        assert (fixture.launcher.launched[0] == "magnet:?xt=urn:btih:abc123");
+        assert (toast_count == 1);
+        assert (toast != null && toast.get_title () == "Magnet link opened");
+
+        // Invalid magnet: no launch, exactly one failure toast.
+        var rows = list.get_first_child ();
+        var second = rows.get_next_sibling () as Adw.ActionRow;
+        assert (second != null);
+        var second_magnet = r3_find_by_icon (second, "net.armatik.Kitsune.magnet-symbolic") as Gtk.Button;
+        assert (second_magnet != null);
+        second_magnet.clicked ();
+        assert (fixture.launcher.launched.length == 1);
+        assert (toast_count == 2);
+        assert (toast != null && toast.get_title () == "No magnet link");
+
+        // Failing launcher: still exactly one toast per action.
+        var failing = new R3FailingLauncher ();
+        var failing_fixture = new R3Fixture (null, false, failing);
+        try {
+            r3_show_torrents (failing_fixture.view);
+            Adw.Toast? fail_toast = null;
+            int fail_count = 0;
+            failing_fixture.view.toast_requested.connect ((t) => {
+                fail_toast = t;
+                fail_count++;
+            });
+            var failing_list = r3_torrents_list (failing_fixture.view);
+            assert (failing_list != null);
+            var failing_magnet = r3_find_by_icon (failing_list, "net.armatik.Kitsune.magnet-symbolic") as Gtk.Button;
+            assert (failing_magnet != null);
+            failing_magnet.clicked ();
+            assert (failing.launches == 1);
+            assert (fail_count == 1);
+            assert (fail_toast != null && fail_toast.get_title () == "Magnet launch failed");
+        } finally {
+            failing_fixture.cleanup ();
+        }
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_genre_identity () {
+    var fixture = new R3Fixture ();
+    try {
+        Kitsune.Genre? activated = null;
+        int count = 0;
+        fixture.view.genre_activated.connect ((genre) => {
+            activated = genre;
+            count++;
+        });
+        // Genre pills are label buttons inside the info box.
+        var drama = r3_find_button_by_label (fixture.view, "Драма");
+        assert (drama != null);
+        drama.clicked ();
+        assert (count == 1 && activated != null);
+        assert (activated.id == 7 && activated.name == "Драма");
+        var comedy = r3_find_button_by_label (fixture.view, "Комедия");
+        assert (comedy != null);
+        comedy.clicked ();
+        assert (count == 2 && activated != null);
+        assert (activated.id == 9 && activated.name == "Комедия");
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private Gtk.Button? r3_find_button_by_label (Gtk.Widget root, string label) {
+    var button = root as Gtk.Button;
+    if (button != null && button.get_label () == label) {
+        return button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = r3_find_button_by_label (child, label);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_accent_cached_colors () {
+    var fixture = new R3Fixture ();
+    try {
+        fixture.settings.set_string ("release-page-style", "accent");
+        fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
+        var colors = new GLib.GenericArray<Kitsune.IndexedColor> ();
+        var red = new Kitsune.IndexedColor ();
+        red.channels = { 200, 20, 30 };
+        colors.add (red);
+        var blue = new Kitsune.IndexedColor ();
+        blue.channels = { 20, 30, 210 };
+        colors.add (blue);
+        fixture.library.search_index.update_colors (42, colors);
+
+        fixture.view.shown ();
+        var gradient = r3_gradient_bg (fixture.view);
+        assert (gradient != null);
+        assert (r3_spin_until (() => gradient.opacity > 0.0, 3000));
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
+        var style = gradient.get_style_context ();
+        assert (style.has_class ("accent-glass") == false);
+        // Cached colors must be reused: no extraction needed, poster not required.
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_accent_extracted_lifecycle () {
+    var fixture = new R3Fixture ();
+    GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", fixture.endpoints.base_url, true);
+    try {
+        fixture.settings.set_string ("release-page-style", "accent");
+        // Give the release a poster served from loopback.
+        fixture.endpoints.release_json = R3_RELEASE_JSON.replace (
+            "\"description\": \"R3 description\",",
+            "\"description\": \"R3 description\", \"poster\": {\"src\": \"%s/poster.png\"},"
+                .printf (fixture.endpoints.base_url));
+        try {
+            fixture.library.release_cache.save (42, search_json (fixture.endpoints.release_json));
+        } catch (GLib.Error error) {
+            assert_not_reached ();
+        }
+        var release = r3_release ();
+        release.poster = fixture.endpoints.base_url + "/poster.png";
+        var view = new Kitsune.ReleaseView (release, fixture.client, fixture.loader,
+            fixture.library, fixture.settings, fixture.loader, fixture.window,
+            fixture.launcher, new Kitsune.TorrentActions (fixture.window, fixture.launcher));
+        fixture.navigation.push (view);
+        view.shown ();
+        var gradient = r3_gradient_bg (view);
+        assert (gradient != null);
+        assert (r3_spin_until (() => gradient.opacity > 0.0, 5000));
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
+        // Extracted colors are cached for reuse.
+        assert (r3_spin_until (() => {
+            var meta = fixture.library.search_index.get_release_meta (42);
+            return meta != null && meta.colors != null && meta.colors.length >= 2;
+        }, 3000));
+    } finally {
+        GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+        fixture.cleanup ();
+    }
+}
+
+private void test_accent_classic_cleanup () {
+    var fixture = new R3Fixture ();
+    try {
+        fixture.settings.set_string ("release-page-style", "accent");
+        fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
+        var colors = new GLib.GenericArray<Kitsune.IndexedColor> ();
+        var red = new Kitsune.IndexedColor ();
+        red.channels = { 200, 20, 30 };
+        colors.add (red);
+        fixture.library.search_index.update_colors (42, colors);
+        fixture.view.shown ();
+        var gradient = r3_gradient_bg (fixture.view);
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
+        fixture.settings.set_string ("release-page-style", "classic");
+        assert (gradient.opacity == 0);
+        assert (gradient.paintable == null);
+        var style = gradient.get_style_context ();
+        assert (!style.has_class ("accent-glass"));
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_accent_mobile_toggle () {
+    var fixture = new R3Fixture ();
+    try {
+        fixture.settings.set_string ("release-page-style", "accent");
+        fixture.settings.set_boolean ("accent-mobile-enabled", false);
+        fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
+        var colors = new GLib.GenericArray<Kitsune.IndexedColor> ();
+        var red = new Kitsune.IndexedColor ();
+        red.channels = { 200, 20, 30 };
+        colors.add (red);
+        fixture.library.search_index.update_colors (42, colors);
+        fixture.view.shown ();
+        var gradient = r3_gradient_bg (fixture.view);
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
+        // Toggling the mobile setting live re-applies without dropping the accent.
+        fixture.settings.set_boolean ("accent-mobile-enabled", true);
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
+        fixture.settings.set_boolean ("accent-mobile-enabled", false);
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_accent_fade_and_glass () {
+    var fixture = new R3Fixture ();
+    try {
+        fixture.settings.set_string ("release-page-style", "accent");
+        fixture.settings.set_boolean ("accent-glass-effect", true);
+        fixture.settings.set_int ("accent-fade-duration", 100);
+        fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
+        var colors = new GLib.GenericArray<Kitsune.IndexedColor> ();
+        var red = new Kitsune.IndexedColor ();
+        red.channels = { 200, 20, 30 };
+        colors.add (red);
+        fixture.library.search_index.update_colors (42, colors);
+        fixture.view.shown ();
+        var gradient = r3_gradient_bg (fixture.view);
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
+        var style = gradient.get_style_context ();
+        assert (style.has_class ("accent-glass"));
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_accent_failure_fallback () {
+    var fixture = new R3Fixture ();
+    GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", fixture.endpoints.base_url, true);
+    try {
+        fixture.settings.set_string ("release-page-style", "accent");
+        // No cached colors and a poster that fails to load: classic stays usable.
+        fixture.endpoints.release_json = R3_RELEASE_JSON.replace (
+            "\"description\": \"R3 description\",",
+            "\"description\": \"R3 description\", \"poster\": {\"src\": \"%s/missing.png\"},"
+                .printf (fixture.endpoints.base_url));
+        try {
+            fixture.library.release_cache.save (42, search_json (fixture.endpoints.release_json));
+        } catch (GLib.Error error) {
+            assert_not_reached ();
+        }
+        var release = r3_release ();
+        release.poster = fixture.endpoints.base_url + "/missing.png";
+        var view = new Kitsune.ReleaseView (release, fixture.client, fixture.loader,
+            fixture.library, fixture.settings, fixture.loader, fixture.window,
+            fixture.launcher, new Kitsune.TorrentActions (fixture.window, fixture.launcher));
+        fixture.navigation.push (view);
+        view.shown ();
+        var gradient = r3_gradient_bg (view);
+        assert (gradient != null);
+        assert (!r3_spin_until (() => gradient.opacity > 0.0, 1500));
+        assert (gradient.opacity == 0);
+        assert (gradient.paintable == null);
+        // Details remain populated.
+        assert (r3_find_button_by_label (view, "Драма") != null);
+    } finally {
+        GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+        fixture.cleanup ();
     }
 }

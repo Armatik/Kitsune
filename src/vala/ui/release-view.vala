@@ -50,6 +50,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     public signal void tag_pill_clicked (Tag tag);
     public signal void toast_requested (Adw.Toast toast);
     public signal void episode_activated (Release release, Episode episode);
+    public signal void genre_activated (Genre genre);
 
     public Release release { get; construct set; }
     public ApiClient client { get; construct; }
@@ -57,6 +58,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     public Library? library { get; construct; }
     public GLib.Settings settings { get; construct; }
     public ImageLoader preview_image_loader { get; construct; }
+    public Gtk.Window? torrent_window { get; construct; }
+    public MagnetLauncher? magnet_launcher { get; construct; }
+    public TorrentActions? torrent_actions { get; construct; }
     private string episodes_view_mode = "list";
     private TagPopover? tag_popover = null;
     private Adw.WrapBox? tag_pills_wrap = null;
@@ -92,11 +96,27 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private uint poster_generation = 0;
     private uint refresh_timer = 0;
     private bool disposed = false;
+    private ulong accent_style_handler = 0;
+    private ulong accent_points_handler = 0;
+    private ulong accent_glass_handler = 0;
+    private ulong accent_fade_handler = 0;
+    private ulong accent_mobile_handler = 0;
+    private uint accent_generation = 0;
+    private GLib.Cancellable? accent_cancellable = null;
+    private Adw.TimedAnimation? accent_fade_anim = null;
+    private RgbPoint[] accent_colors = {};
+    private bool accent_colors_ready = false;
+    private bool accent_applied = false;
+    private string accent_key = "";
+    private bool accent_poster_pending = false;
 
     public ReleaseView (Release release, ApiClient client, ImageLoader image_loader,
                         Library? library = null,
                         GLib.Settings? settings = null,
-                        ImageLoader? preview_image_loader = null) {
+                        ImageLoader? preview_image_loader = null,
+                        Gtk.Window? torrent_window = null,
+                        MagnetLauncher? magnet_launcher = null,
+                        TorrentActions? torrent_actions = null) {
         Release resolved = release;
         if (library != null) {
             var cached = library.release_cache.get (resolved.id);
@@ -109,7 +129,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
         Object (title: resolved.name.main, release: resolved, client: client,
                 image_loader: image_loader, library: library,
-                settings: settings, preview_image_loader: preview_image_loader);
+                settings: settings, preview_image_loader: preview_image_loader,
+                torrent_window: torrent_window, magnet_launcher: magnet_launcher,
+                torrent_actions: torrent_actions);
     }
 
     construct {
@@ -122,6 +144,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         episodes_view_mode = episodes_view ();
         settings.notify["episodes-view"].connect (on_episodes_view_setting_changed);
         blur_handler = settings.notify["blur-unwatched-episodes"].connect (on_blur_setting_changed);
+        accent_style_handler = settings.changed["release-page-style"].connect (on_accent_style_changed);
+        accent_points_handler = settings.changed["accent-color-points"].connect (on_accent_points_changed);
+        accent_glass_handler = settings.changed["accent-glass-effect"].connect (on_accent_glass_changed);
+        accent_fade_handler = settings.changed["accent-fade-duration"].connect (on_accent_fade_changed);
+        accent_mobile_handler = settings.changed["accent-mobile-enabled"].connect (on_accent_mobile_changed);
         if (library != null) {
             tag_popover = new TagPopover (release.id, library);
             collection_moved_handler = connect_collection_moved (tag_popover, this);
@@ -160,6 +187,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         disposed = true;
         poster_generation++;
         cancel_requests ();
+        cancel_accent ();
         if (refresh_timer != 0) {
             GLib.Source.remove (refresh_timer);
             refresh_timer = 0;
@@ -200,6 +228,26 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             if (blur_handler != 0) {
                 GLib.SignalHandler.disconnect (settings, blur_handler);
                 blur_handler = 0;
+            }
+            if (accent_style_handler != 0) {
+                GLib.SignalHandler.disconnect (settings, accent_style_handler);
+                accent_style_handler = 0;
+            }
+            if (accent_points_handler != 0) {
+                GLib.SignalHandler.disconnect (settings, accent_points_handler);
+                accent_points_handler = 0;
+            }
+            if (accent_glass_handler != 0) {
+                GLib.SignalHandler.disconnect (settings, accent_glass_handler);
+                accent_glass_handler = 0;
+            }
+            if (accent_fade_handler != 0) {
+                GLib.SignalHandler.disconnect (settings, accent_fade_handler);
+                accent_fade_handler = 0;
+            }
+            if (accent_mobile_handler != 0) {
+                GLib.SignalHandler.disconnect (settings, accent_mobile_handler);
+                accent_mobile_handler = 0;
             }
         }
         base.dispose ();
@@ -364,9 +412,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 margin_top = 8
             };
             foreach (var genre in release.genres) {
-                genres.append (new Gtk.Button.with_label (genre.name) {
+                var pill = new Gtk.Button.with_label (genre.name) {
                     css_classes = { "pill", "release-chip" }
-                });
+                };
+                connect_genre_button (pill, this, genre);
+                genres.append (pill);
             }
             info_box.append (genres);
         }
@@ -398,6 +448,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             meta_box.append (meta_row ("Release day", release.publish_day));
         }
         info_box.append (meta_box);
+    }
+
+    private static void connect_genre_button (Gtk.Button button, ReleaseView view, Genre genre) {
+        var weak_view = GLib.WeakRef (view);
+        button.clicked.connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null) {
+                target.genre_activated (genre);
+            }
+        });
     }
 
     private static Gtk.Box meta_row (string label, string value) {
@@ -570,12 +630,47 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             if (torrent.is_hardsub) {
                 subtitle_parts += "Hardsub";
             }
-            torrents_list.append (new Adw.ActionRow () {
+            var row = new Adw.ActionRow () {
                 title = title_parts.length > 0 ? string.joinv ("  ", title_parts) : torrent.label,
                 subtitle = string.joinv (" • ", subtitle_parts),
                 use_markup = false
-            });
+            };
+            var download_button = new Gtk.Button.from_icon_name ("folder-download-symbolic") {
+                valign = Gtk.Align.CENTER,
+                css_classes = { "flat" },
+                tooltip_text = "Download torrent"
+            };
+            connect_torrent_download_button (download_button, this, torrent);
+            row.add_suffix (download_button);
+            var magnet_button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.magnet-symbolic") {
+                valign = Gtk.Align.CENTER,
+                css_classes = { "flat" },
+                tooltip_text = "Open magnet link"
+            };
+            connect_torrent_magnet_button (magnet_button, this, torrent);
+            row.add_suffix (magnet_button);
+            torrents_list.append (row);
         }
+    }
+
+    private static void connect_torrent_download_button (Gtk.Button button, ReleaseView view, Torrent torrent) {
+        var weak_view = GLib.WeakRef (view);
+        button.clicked.connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null) {
+                target.on_torrent_download (torrent);
+            }
+        });
+    }
+
+    private static void connect_torrent_magnet_button (Gtk.Button button, ReleaseView view, Torrent torrent) {
+        var weak_view = GLib.WeakRef (view);
+        button.clicked.connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null) {
+                target.on_torrent_magnet (torrent);
+            }
+        });
     }
 
     private void populate_related (Franchise franchise) {
@@ -706,6 +801,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             bg_poster.paintable = texture;
             bg_wrapper.opacity = 0.15;
             bg_wrapper.queue_draw ();
+            accent_poster_pending = true;
+            refresh_accent ();
         }
     }
 
@@ -714,8 +811,246 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         poster.paintable = null;
         bg_poster.paintable = null;
         bg_wrapper.opacity = 0;
+        accent_poster_pending = false;
         if (release.poster != null && release.poster.length > 0) {
             load_poster.begin (release.poster);
+        } else {
+            refresh_accent ();
+        }
+    }
+
+    // --- Torrent actions ---
+
+    private TorrentActions resolve_torrent_actions () {
+        if (torrent_actions != null) {
+            return torrent_actions;
+        }
+        return new TorrentActions (torrent_window, magnet_launcher);
+    }
+
+    private void on_torrent_download (Torrent torrent) {
+        var actions = resolve_torrent_actions ();
+        var transport = client.transport;
+        actions.download.begin (torrent, transport, null, (source, result) => {
+            try {
+                bool saved = actions.download.end (result);
+                if (saved) {
+                    toast_requested (new Adw.Toast ("Torrent saved") { timeout = 4 });
+                }
+            } catch (GLib.Error error) {
+                toast_requested (new Adw.Toast ("Download failed") { timeout = 4 });
+            }
+        });
+    }
+
+    private void on_torrent_magnet (Torrent torrent) {
+        var actions = resolve_torrent_actions ();
+        if (!TorrentActions.valid_magnet (torrent.magnet)) {
+            toast_requested (new Adw.Toast ("No magnet link") { timeout = 4 });
+            return;
+        }
+        if (actions.launch_magnet (torrent.magnet)) {
+            toast_requested (new Adw.Toast ("Magnet link opened") { timeout = 4 });
+        } else {
+            toast_requested (new Adw.Toast ("Magnet launch failed") { timeout = 4 });
+        }
+    }
+
+    // --- Accent lifecycle ---
+
+    private bool accent_enabled () {
+        return settings.get_string ("release-page-style") == "accent";
+    }
+
+    private bool accent_visible () {
+        if (!accent_enabled ()) {
+            return false;
+        }
+        return !narrow_mode || settings.get_boolean ("accent-mobile-enabled");
+    }
+
+    private int accent_points () {
+        int points = settings.get_int ("accent-color-points");
+        return points >= 2 && points <= 6 ? points : 4;
+    }
+
+    private void cancel_accent () {
+        accent_generation++;
+        if (accent_cancellable != null) {
+            accent_cancellable.cancel ();
+            accent_cancellable = null;
+        }
+        if (accent_fade_anim != null) {
+            accent_fade_anim.skip ();
+            accent_fade_anim = null;
+        }
+    }
+
+    private void reset_accent () {
+        cancel_accent ();
+        accent_applied = false;
+        accent_colors_ready = false;
+        accent_colors = {};
+        accent_key = "";
+        accent_poster_pending = false;
+        gradient_bg.remove_css_class ("accent-glass");
+        gradient_bg.paintable = null;
+        gradient_bg.opacity = 0;
+    }
+
+    private void refresh_accent () {
+        if (disposed) {
+            return;
+        }
+        if (!accent_enabled ()) {
+            reset_accent ();
+            return;
+        }
+        string poster_url = release.poster ?? "";
+        string key = "%d|%s".printf (release.id, poster_url);
+        if (key != accent_key) {
+            cancel_accent ();
+            accent_colors_ready = false;
+            accent_colors = {};
+            accent_applied = false;
+            accent_key = key;
+        }
+        if (accent_colors_ready) {
+            apply_accent ();
+            return;
+        }
+        var meta = library != null ? library.search_index.get_release_meta (release.id) : null;
+        if (meta != null && meta.colors != null && meta.colors.length > 0) {
+            accent_colors = colors_from_indexed (meta.colors);
+            accent_colors_ready = true;
+            apply_accent ();
+            return;
+        }
+        if (!accent_poster_pending) {
+            return;
+        }
+        extract_accent ();
+    }
+
+    private static RgbPoint[] colors_from_indexed (GLib.GenericArray<IndexedColor> indexed) {
+        RgbPoint[] colors = {};
+        foreach (var color in indexed) {
+            if (color.channels.length >= 3) {
+                var point = RgbPoint ();
+                point.r = (uint8) color.channels[0];
+                point.g = (uint8) color.channels[1];
+                point.b = (uint8) color.channels[2];
+                colors += point;
+            }
+        }
+        return colors;
+    }
+
+    private void extract_accent () {
+        uint generation = accent_generation;
+        var cancellable = new GLib.Cancellable ();
+        accent_cancellable = cancellable;
+        int points = accent_points ();
+        var texture = bg_poster.paintable as Gdk.Texture;
+        if (texture == null) {
+            return;
+        }
+        new AccentColorExtractor ().extract.begin (texture, points, cancellable,
+            (source, result) => {
+                if (disposed || generation != accent_generation) {
+                    return;
+                }
+                accent_cancellable = null;
+                try {
+                    var colors = new AccentColorExtractor ().extract.end (result);
+                    accent_colors = colors;
+                    accent_colors_ready = true;
+                    store_accent_colors (colors);
+                    apply_accent ();
+                } catch (GLib.Error error) {
+                    // Failure leaves the classic page usable.
+                }
+            });
+    }
+
+    private void store_accent_colors (RgbPoint[] colors) {
+        if (library == null || colors.length == 0) {
+            return;
+        }
+        var indexed = new GLib.GenericArray<IndexedColor> ();
+        foreach (var point in colors) {
+            var color = new IndexedColor ();
+            color.channels = { (int) point.r, (int) point.g, (int) point.b };
+            indexed.add (color);
+        }
+        try {
+            library.search_index.update_colors (release.id, indexed);
+        } catch (GLib.Error error) {
+        }
+    }
+
+    private void apply_accent () {
+        bool glass = settings.get_boolean ("accent-glass-effect");
+        gradient_bg.remove_css_class ("accent-glass");
+        gradient_bg.paintable = null;
+        if (accent_visible ()) {
+            var provider = new Gtk.CssProvider ();
+            string css = AccentColorExtractor.gradient_css (accent_colors, accent_points (), glass);
+            try {
+                provider.load_from_string ("picture { %s }".printf (css));
+                gradient_bg.get_style_context ().add_provider (provider,
+                    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+            } catch (GLib.Error error) {
+            }
+            if (glass) {
+                gradient_bg.add_css_class ("accent-glass");
+            }
+            accent_applied = true;
+            start_accent_fade ();
+        } else {
+            accent_applied = false;
+            gradient_bg.opacity = 0;
+        }
+    }
+
+    private void start_accent_fade () {
+        if (accent_fade_anim != null) {
+            accent_fade_anim.skip ();
+            accent_fade_anim = null;
+        }
+        int duration = settings.get_int ("accent-fade-duration");
+        if (duration < 100) duration = 100;
+        if (duration > 3000) duration = 3000;
+        var target = new Adw.PropertyAnimationTarget (gradient_bg, "opacity");
+        accent_fade_anim = new Adw.TimedAnimation (gradient_bg, 0, 0.3, duration, target);
+        accent_fade_anim.play ();
+    }
+
+    private void on_accent_style_changed () {
+        refresh_accent ();
+    }
+
+    private void on_accent_points_changed () {
+        if (accent_applied || accent_colors_ready) {
+            apply_accent ();
+        }
+    }
+
+    private void on_accent_glass_changed () {
+        if (accent_applied || accent_colors_ready) {
+            apply_accent ();
+        }
+    }
+
+    private void on_accent_fade_changed () {
+        if (accent_fade_anim != null && accent_visible ()) {
+            start_accent_fade ();
+        }
+    }
+
+    private void on_accent_mobile_changed () {
+        if (accent_applied || accent_colors_ready) {
+            apply_accent ();
         }
     }
 
@@ -929,6 +1264,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         episodes_controls.halign = Gtk.Align.CENTER;
         update_tag_pills ();
         update_toolbar ();
+        if (accent_applied || accent_colors_ready) {
+            apply_accent ();
+        }
     }
 
     [GtkCallback]
@@ -944,6 +1282,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         episodes_controls.halign = Gtk.Align.FILL;
         update_tag_pills ();
         update_toolbar ();
+        if (accent_applied || accent_colors_ready) {
+            apply_accent ();
+        }
     }
 
     private void update_toolbar () {
