@@ -69,6 +69,14 @@ namespace Kitsune {
 
         public abstract void refresh ();
 
+        public void refresh_visible () {
+            if (in_releases && releases_view != null) {
+                releases_view.refresh ();
+                return;
+            }
+            refresh ();
+        }
+
         protected abstract void load_items ();
         protected abstract Gtk.Widget create_card (Object item);
         protected abstract Object? item_from_card (Gtk.Widget card);

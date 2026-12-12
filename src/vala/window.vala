@@ -1036,8 +1036,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             return;
         }
         var visible = content_stack.visible_child;
-        if (visible == catalog_view || visible == tags_view
-            || visible == genres_view || visible == franchises_view) {
+        var discovery = visible as ItemsGridView;
+        if (discovery != null) {
+            discovery.refresh_visible ();
+            return;
+        }
+        if (visible == catalog_view || visible == tags_view) {
             var root = visible as RefreshableView;
             if (root != null) {
                 root.refresh ();

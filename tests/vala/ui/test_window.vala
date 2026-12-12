@@ -1679,6 +1679,38 @@ private void test_franchises_tab_lazy_view_and_release_route () {
     window.destroy ();
 }
 
+private void test_genres_drilldown_refresh_targets_nested_releases () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-genres-nested-refresh-XXXXXX");
+    var library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    var sidebar = sidebar_list (window);
+
+    sidebar.select_row (sidebar_row (sidebar, "Genres"));
+    var genres = find_descendant (window, typeof (Kitsune.GenresView)) as Kitsune.GenresView;
+    assert (genres != null);
+    var grid = find_descendant (genres, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => grid.get_first_child () != null));
+    GLib.Signal.emit_by_name (grid, "child-activated", grid.get_first_child ());
+    assert (spin_until (() => genres.in_releases));
+    var nested_grid = find_descendant (genres.nested_releases_view (), typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (nested_grid != null);
+    assert (spin_until (() => nested_grid.get_first_child () != null));
+
+    int catalog_before = endpoints.catalog_requests;
+    int genres_before = endpoints.count_path ("GET", "/anime/genres");
+    var refresh = button_by_tooltip (window, "Refresh");
+    assert (refresh != null && refresh.visible);
+    refresh.clicked ();
+    assert (spin_until (() => endpoints.catalog_requests > catalog_before
+        || endpoints.count_path ("GET", "/anime/genres") > genres_before));
+    assert (endpoints.catalog_requests == catalog_before + 1);
+    assert (endpoints.count_path ("GET", "/anime/genres") == genres_before);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_discovery_tab_reset_and_refresh_owner () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-discovery-reset-XXXXXX");
@@ -1823,6 +1855,7 @@ public int main (string[] args) {
     Test.add_func ("/window/backoff-sync-no-drain-loop", test_backoff_sync_does_not_loop_drain);
     Test.add_func ("/window/genres-tab", test_genres_tab_lazy_view_and_release_route);
     Test.add_func ("/window/franchises-tab", test_franchises_tab_lazy_view_and_release_route);
+    Test.add_func ("/window/genres-nested-refresh", test_genres_drilldown_refresh_targets_nested_releases);
     Test.add_func ("/window/discovery-reset-refresh", test_discovery_tab_reset_and_refresh_owner);
     Test.add_func ("/window/discovery-narrow", test_discovery_views_follow_narrow_state);
     return Test.run ();
