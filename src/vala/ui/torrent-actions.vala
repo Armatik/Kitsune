@@ -2,16 +2,12 @@
 
 namespace Kitsune {
     public interface MagnetLauncher : GLib.Object {
-        public abstract bool launch (string uri);
+        public abstract async bool launch (string uri) throws GLib.Error;
     }
 
     public class GtkMagnetLauncher : Object, MagnetLauncher {
-        public bool launch (string uri) {
-            try {
-                new Gtk.UriLauncher (uri).launch.begin (null, null, null);
-            } catch (GLib.Error error) {
-                return false;
-            }
+        public async bool launch (string uri) throws GLib.Error {
+            yield new Gtk.UriLauncher (uri).launch (null, null);
             return true;
         }
     }
@@ -40,8 +36,16 @@ namespace Kitsune {
             }
         }
 
-        public bool launch_magnet (string uri) {
-            return valid_magnet (uri) && launcher.launch (uri);
+        public async bool launch_magnet (string uri) throws GLib.Error {
+            if (!valid_magnet (uri)) {
+                throw new GLib.IOError.INVALID_ARGUMENT ("Not a magnet URI");
+            }
+            try {
+                var result = yield launcher.launch (uri);
+                return result;
+            } catch (GLib.Error error) {
+                throw new GLib.IOError.FAILED ("Magnet launch failed: %s", error.message);
+            }
         }
 
         public async bool download (Torrent torrent, ApiTransport transport,

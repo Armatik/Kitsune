@@ -165,7 +165,11 @@ private DownloadOutcome run_download (Kitsune.ApiTransport transport, string pat
         }
     });
     var context = GLib.MainContext.default ();
-    while (!outcome.completed && !outcome.failed) context.iteration (true);
+    var deadline = GLib.get_monotonic_time () + 10 * 1000 * 1000;
+    while (!outcome.completed && !outcome.failed &&
+           GLib.get_monotonic_time () < deadline) {
+        context.iteration (true);
+    }
     return outcome;
 }
 
@@ -215,7 +219,7 @@ private class RecordingLauncher : Object, Kitsune.MagnetLauncher {
     public string[] launched {
         owned get { return _launched; }
     }
-    public virtual bool launch (string uri) {
+    public virtual async bool launch (string uri) throws GLib.Error {
         _launched += uri;
         return true;
     }
@@ -233,8 +237,32 @@ private void test_validation_and_injection () {
 
     var launcher = new RecordingLauncher ();
     var actions = new Kitsune.TorrentActions (null, launcher);
-    actions.launch_magnet ("magnet:?xt=urn:btih:abc");
-    actions.launch_magnet ("https://example.invalid/torrent");
+    bool ok = false;
+    bool bad_threw = false;
+    var loop = new GLib.MainLoop (null, false);
+    actions.launch_magnet.begin ("magnet:?xt=urn:btih:abc", (source, result) => {
+        try {
+            ok = actions.launch_magnet.end (result);
+        } catch (GLib.Error error) {
+            ok = false;
+        }
+        loop.quit ();
+    });
+    GLib.Timeout.add_seconds (5, () => { loop.quit (); return GLib.Source.REMOVE; });
+    loop.run ();
+    assert (ok);
+    var loop2 = new GLib.MainLoop (null, false);
+    actions.launch_magnet.begin ("not-a-magnet", (source, result) => {
+        try {
+            actions.launch_magnet.end (result);
+        } catch (GLib.Error error) {
+            bad_threw = true;
+        }
+        loop2.quit ();
+    });
+    GLib.Timeout.add_seconds (5, () => { loop2.quit (); return GLib.Source.REMOVE; });
+    loop2.run ();
+    assert (bad_threw);
     assert (launcher.launched.length == 1);
     assert (launcher.launched[0] == "magnet:?xt=urn:btih:abc");
 }
@@ -400,6 +428,7 @@ public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
     Adw.init ();
+    GLib.Intl.setlocale (GLib.LocaleCategory.ALL, "C");
     Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/release-actions/validation-and-launcher", () => {
         test_validation_and_injection ();
@@ -460,6 +489,9 @@ public int main (string[] args) {
     });
     Test.add_func ("/release-actions/accent-extracted", () => {
         test_accent_extracted_lifecycle ();
+    });
+    Test.add_func ("/release-actions/accent-invalid-cached-channels", () => {
+        test_accent_invalid_cached_channels ();
     });
     Test.add_func ("/release-actions/accent-classic-cleanup", () => {
         test_accent_classic_cleanup ();
@@ -667,7 +699,11 @@ private DownloadOutcome run_extract_outcome (Gdk.Texture texture, int count,
         }
     });
     var context = GLib.MainContext.default ();
-    while (!outcome.completed && !outcome.failed) context.iteration (true);
+    var deadline = GLib.get_monotonic_time () + 10 * 1000 * 1000;
+    while (!outcome.completed && !outcome.failed &&
+           GLib.get_monotonic_time () < deadline) {
+        context.iteration (true);
+    }
     return outcome;
 }
 
@@ -923,11 +959,11 @@ private class R3Endpoints : Object {
     }
 }
 
-private class R3FailingLauncher : RecordingLauncher {
+private class R3FailingLauncher : Object, Kitsune.MagnetLauncher {
     public int launches = 0;
-    public override bool launch (string uri) {
+    public async bool launch (string uri) throws GLib.Error {
         launches++;
-        return false;
+        throw new GLib.IOError.FAILED ("Injected launcher failure");
     }
 }
 
@@ -939,7 +975,7 @@ private class R3Fixture : Object {
     internal Kitsune.ImageLoader loader;
     internal GLib.Settings settings;
     internal Kitsune.Library library;
-    internal RecordingLauncher launcher;
+    internal Kitsune.MagnetLauncher launcher;
     internal Adw.ApplicationWindow window;
     internal Adw.NavigationView navigation;
     internal Kitsune.ReleaseView view;
@@ -962,7 +998,7 @@ private class R3Fixture : Object {
                 library = null;
             }
         }
-        this.launcher = launcher as RecordingLauncher ?? new RecordingLauncher ();
+        this.launcher = launcher ?? new RecordingLauncher ();
         navigation = new Adw.NavigationView ();
         window = new Adw.ApplicationWindow (null);
         window.set_content (navigation);
@@ -1062,6 +1098,20 @@ private Gtk.Picture? r3_gradient_bg (Gtk.Widget root) {
     return null;
 }
 
+private Gtk.Overlay? r3_bg_wrapper (Gtk.Widget root) {
+    var picture = root as Gtk.Picture;
+    if (picture != null && picture.get_parent () is Gtk.Overlay) {
+        return picture.get_parent () as Gtk.Overlay;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = r3_bg_wrapper (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private void r3_show_torrents (Kitsune.ReleaseView view) {
     view.shown ();
     r3_spin_until (() => r3_torrents_list (view) != null &&
@@ -1070,6 +1120,8 @@ private void r3_show_torrents (Kitsune.ReleaseView view) {
 
 private void test_torrent_row_actions () {
     var fixture = new R3Fixture ();
+    var recording = fixture.launcher as RecordingLauncher;
+    assert (recording != null);
     try {
         var list = r3_torrents_list (fixture.view);
         assert (list != null);
@@ -1102,8 +1154,9 @@ private void test_torrent_row_actions () {
         var magnet = r3_find_by_icon (list, "net.armatik.Kitsune.magnet-symbolic") as Gtk.Button;
         assert (magnet != null);
         magnet.clicked ();
-        assert (fixture.launcher.launched.length == 1);
-        assert (fixture.launcher.launched[0] == "magnet:?xt=urn:btih:abc123");
+        assert (r3_spin_until (() => recording.launched.length == 1 && toast_count == 1));
+        assert (recording.launched.length == 1);
+        assert (recording.launched[0] == "magnet:?xt=urn:btih:abc123");
         assert (toast_count == 1);
         assert (toast != null && toast.get_title () == "Magnet link opened");
 
@@ -1114,7 +1167,8 @@ private void test_torrent_row_actions () {
         var second_magnet = r3_find_by_icon (second, "net.armatik.Kitsune.magnet-symbolic") as Gtk.Button;
         assert (second_magnet != null);
         second_magnet.clicked ();
-        assert (fixture.launcher.launched.length == 1);
+        assert (r3_spin_until (() => toast_count == 2));
+        assert (recording.launched.length == 1);
         assert (toast_count == 2);
         assert (toast != null && toast.get_title () == "No magnet link");
 
@@ -1134,8 +1188,9 @@ private void test_torrent_row_actions () {
             var failing_magnet = r3_find_by_icon (failing_list, "net.armatik.Kitsune.magnet-symbolic") as Gtk.Button;
             assert (failing_magnet != null);
             failing_magnet.clicked ();
-            assert (failing.launches == 1);
+            assert (r3_spin_until (() => fail_count == 1 && failing.launches == 1));
             assert (fail_count == 1);
+            assert (failing.launches == 1);
             assert (fail_toast != null && fail_toast.get_title () == "Magnet launch failed");
         } finally {
             failing_fixture.cleanup ();
@@ -1186,6 +1241,7 @@ private Gtk.Button? r3_find_button_by_label (Gtk.Widget root, string label) {
 
 private void test_accent_cached_colors () {
     var fixture = new R3Fixture ();
+    fixture.settings.set_int ("accent-fade-duration", 100);
     try {
         fixture.settings.set_string ("release-page-style", "accent");
         fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
@@ -1213,9 +1269,10 @@ private void test_accent_cached_colors () {
 
 private void test_accent_extracted_lifecycle () {
     var fixture = new R3Fixture ();
+    fixture.settings.set_int ("accent-fade-duration", 100);
     GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", fixture.endpoints.base_url, true);
     try {
-        fixture.settings.set_string ("release-page-style", "accent");
+        fixture.settings.set_string ("release-page-style", "classic");
         // Give the release a poster served from loopback.
         fixture.endpoints.release_json = R3_RELEASE_JSON.replace (
             "\"description\": \"R3 description\",",
@@ -1234,7 +1291,11 @@ private void test_accent_extracted_lifecycle () {
         fixture.navigation.push (view);
         view.shown ();
         var gradient = r3_gradient_bg (view);
-        assert (gradient != null);
+        var background = r3_bg_wrapper (view);
+        assert (gradient != null && background != null);
+        assert (r3_spin_until (() => background.opacity >= 0.14, 5000));
+        assert (gradient.opacity == 0);
+        fixture.settings.set_string ("release-page-style", "accent");
         assert (r3_spin_until (() => gradient.opacity > 0.0, 5000));
         assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
         // Extracted colors are cached for reuse.
@@ -1248,8 +1309,40 @@ private void test_accent_extracted_lifecycle () {
     }
 }
 
+private void r3_add_cached_color (GLib.GenericArray<Kitsune.IndexedColor> colors, int[] channels) {
+    var color = new Kitsune.IndexedColor ();
+    color.channels = channels;
+    colors.add (color);
+}
+
+private void test_accent_invalid_cached_channels () {
+    var fixture = new R3Fixture ();
+    try {
+        fixture.settings.set_string ("release-page-style", "accent");
+        fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
+        var colors = new GLib.GenericArray<Kitsune.IndexedColor> ();
+        r3_add_cached_color (colors, { -1, 20, 30 });
+        r3_add_cached_color (colors, { 200, -1, 30 });
+        r3_add_cached_color (colors, { 200, 20, -1 });
+        r3_add_cached_color (colors, { 256, 20, 30 });
+        r3_add_cached_color (colors, { 200, 256, 30 });
+        r3_add_cached_color (colors, { 200, 20, 256 });
+        r3_add_cached_color (colors, { 200, 20 });
+        r3_add_cached_color (colors, { 200, 20, 30, 40 });
+        fixture.library.search_index.update_colors (42, colors);
+        fixture.view.shown ();
+        var gradient = r3_gradient_bg (fixture.view);
+        assert (gradient != null);
+        assert (!r3_spin_until (() => gradient.opacity > 0.0, 300));
+        assert (gradient.opacity == 0);
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
 private void test_accent_classic_cleanup () {
     var fixture = new R3Fixture ();
+    fixture.settings.set_int ("accent-fade-duration", 100);
     try {
         fixture.settings.set_string ("release-page-style", "accent");
         fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
@@ -1273,6 +1366,7 @@ private void test_accent_classic_cleanup () {
 
 private void test_accent_mobile_toggle () {
     var fixture = new R3Fixture ();
+    fixture.settings.set_int ("accent-fade-duration", 100);
     try {
         fixture.settings.set_string ("release-page-style", "accent");
         fixture.settings.set_boolean ("accent-mobile-enabled", false);
@@ -1285,11 +1379,25 @@ private void test_accent_mobile_toggle () {
         fixture.view.shown ();
         var gradient = r3_gradient_bg (fixture.view);
         assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
-        // Toggling the mobile setting live re-applies without dropping the accent.
+        // Wide coverage: toggling the mobile setting live re-applies without
+        // dropping the accent while the window stays wide.
         fixture.settings.set_boolean ("accent-mobile-enabled", true);
         assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
         fixture.settings.set_boolean ("accent-mobile-enabled", false);
         assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
+        // Narrow coverage: resize below the 550px breakpoint.
+        fixture.window.set_default_size (400, 800);
+        assert (r3_spin_until (() => fixture.view.get_allocated_width () > 0 &&
+            fixture.view.get_allocated_width () <= 550, 5000));
+        assert (r3_spin_until (() => gradient.opacity == 0, 5000));
+        fixture.settings.set_boolean ("accent-mobile-enabled", true);
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
+        fixture.settings.set_boolean ("accent-mobile-enabled", false);
+        assert (r3_spin_until (() => gradient.opacity == 0, 5000));
+        // Back to wide: the accent returns regardless of the mobile setting.
+        fixture.window.set_default_size (1200, 900);
+        assert (r3_spin_until (() => fixture.view.get_allocated_width () > 550, 5000));
+        assert (r3_spin_until (() => gradient.opacity >= 0.29, 5000));
     } finally {
         fixture.cleanup ();
     }
@@ -1297,6 +1405,7 @@ private void test_accent_mobile_toggle () {
 
 private void test_accent_fade_and_glass () {
     var fixture = new R3Fixture ();
+    fixture.settings.set_int ("accent-fade-duration", 100);
     try {
         fixture.settings.set_string ("release-page-style", "accent");
         fixture.settings.set_boolean ("accent-glass-effect", true);

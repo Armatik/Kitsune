@@ -109,6 +109,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private bool accent_applied = false;
     private string accent_key = "";
     private bool accent_poster_pending = false;
+    private Gtk.CssProvider? accent_provider = null;
 
     public ReleaseView (Release release, ApiClient client, ImageLoader image_loader,
                         Library? library = null,
@@ -849,11 +850,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             toast_requested (new Adw.Toast ("No magnet link") { timeout = 4 });
             return;
         }
-        if (actions.launch_magnet (torrent.magnet)) {
-            toast_requested (new Adw.Toast ("Magnet link opened") { timeout = 4 });
-        } else {
-            toast_requested (new Adw.Toast ("Magnet launch failed") { timeout = 4 });
-        }
+        actions.launch_magnet.begin (torrent.magnet, (source, result) => {
+            bool opened = false;
+            try {
+                opened = actions.launch_magnet.end (result);
+            } catch (GLib.Error error) {
+                opened = false;
+            }
+            toast_requested (new Adw.Toast (opened ? "Magnet link opened"
+                : "Magnet launch failed") { timeout = 4 });
+        });
     }
 
     // --- Accent lifecycle ---
@@ -889,6 +895,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private void reset_accent () {
         cancel_accent ();
         accent_applied = false;
+        if (accent_provider != null) {
+            gradient_bg.get_style_context ().remove_provider (accent_provider);
+            accent_provider = null;
+        }
         accent_colors_ready = false;
         accent_colors = {};
         accent_key = "";
@@ -922,11 +932,13 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         var meta = library != null ? library.search_index.get_release_meta (release.id) : null;
         if (meta != null && meta.colors != null && meta.colors.length > 0) {
             accent_colors = colors_from_indexed (meta.colors);
-            accent_colors_ready = true;
-            apply_accent ();
-            return;
+            if (accent_colors.length > 0) {
+                accent_colors_ready = true;
+                apply_accent ();
+                return;
+            }
         }
-        if (!accent_poster_pending) {
+        if (!accent_poster_pending && bg_poster.paintable == null) {
             return;
         }
         extract_accent ();
@@ -935,7 +947,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private static RgbPoint[] colors_from_indexed (GLib.GenericArray<IndexedColor> indexed) {
         RgbPoint[] colors = {};
         foreach (var color in indexed) {
-            if (color.channels.length >= 3) {
+            if (color.channels.length == 3 &&
+                color.channels[0] >= 0 && color.channels[0] <= 255 &&
+                color.channels[1] >= 0 && color.channels[1] <= 255 &&
+                color.channels[2] >= 0 && color.channels[2] <= 255) {
                 var point = RgbPoint ();
                 point.r = (uint8) color.channels[0];
                 point.g = (uint8) color.channels[1];
@@ -993,14 +1008,20 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         bool glass = settings.get_boolean ("accent-glass-effect");
         gradient_bg.remove_css_class ("accent-glass");
         gradient_bg.paintable = null;
+        if (accent_provider != null) {
+            gradient_bg.get_style_context ().remove_provider (accent_provider);
+            accent_provider = null;
+        }
         if (accent_visible ()) {
             var provider = new Gtk.CssProvider ();
             string css = AccentColorExtractor.gradient_css (accent_colors, accent_points (), glass);
             try {
                 provider.load_from_string ("picture { %s }".printf (css));
-                gradient_bg.get_style_context ().add_provider (provider,
+                accent_provider = provider;
+                gradient_bg.get_style_context ().add_provider (accent_provider,
                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
             } catch (GLib.Error error) {
+                accent_provider = null;
             }
             if (glass) {
                 gradient_bg.add_css_class ("accent-glass");

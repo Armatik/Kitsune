@@ -851,9 +851,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void show_release (Release release) {
-        var view = new ReleaseView (release, client, image_loader, library);
+        var view = new ReleaseView (release, client, image_loader, library,
+            settings, null, this);
         view.episode_activated.connect (play_episode);
         view.related_activated.connect (show_release);
+        view.genre_activated.connect (show_search_genre);
         view.home_requested.connect (() => {
             nav_view.pop_to_tag ("main");
             update_content_header ();
