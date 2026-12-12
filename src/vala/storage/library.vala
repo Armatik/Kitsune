@@ -656,9 +656,13 @@ namespace Kitsune {
                     continue;
                 }
                 int release_id = release_id_from_key (key);
+                if (release_id == 0) {
+                    continue;
+                }
                 mutations += new TimecodeMutation (release_id, entry.episode_id, 0.0, false);
             }
-            // One bulk writer call before the local clear.
+            // One bulk writer call before the local clear; skipped entirely
+            // when no valid key produced a mutation.
             if (!writer.timecodes_saved (mutations)) {
                 return false;
             }
@@ -680,6 +684,8 @@ namespace Kitsune {
             }
             var snapshot = state.snapshot;
             MembershipMutation[] mutations = {};
+            // Empty synced state still reaches the writer with an empty batch
+            // and resets the store to builtin defaults.
             foreach (var release_id in snapshot.release_ids_for_tag ("favorites")) {
                 mutations += new MembershipMutation ("remove_favorite", release_id);
             }

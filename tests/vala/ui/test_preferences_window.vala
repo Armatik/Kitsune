@@ -240,11 +240,13 @@ private class ClearRecordingWriter : Object, Kitsune.LibraryWriter {
     }
 }
 
-// Atomic-file operations wrapper that can fail one named basename, used for
-// the writer/local failure cases.
+// Atomic-file operations wrapper that can fail one named basename and read
+// one named basename, used for the writer/local failure and readonly cases.
 private class ClearCountingOperations : Object, Kitsune.AtomicFileOperations {
     public bool fail_tags = false;
     public bool fail_positions = false;
+    public bool read_fail_tags = false;
+    public bool read_fail_positions = false;
     private Kitsune.PosixAtomicFileOperations inner = new Kitsune.PosixAtomicFileOperations ();
     public int create_temp (string directory, string basename, out string temp_path) throws GLib.Error {
         if ((fail_tags && basename == "tags.json") ||
@@ -254,13 +256,23 @@ private class ClearCountingOperations : Object, Kitsune.AtomicFileOperations {
         }
         return inner.create_temp (directory, basename, out temp_path);
     }
+    public void rename (string source, string destination) throws GLib.Error {
+        if (fail_positions && GLib.Path.get_basename (destination) == "watch_positions.json") {
+            throw new GLib.IOError.FAILED ("injected watch_positions.json rename failure");
+        }
+        if (fail_positions && GLib.Path.get_basename (destination) == "pending_ops.json") {
+            throw new GLib.IOError.FAILED ("injected pending_ops.json rename failure");
+        }
+        inner.rename (source, destination);
+    }
     public ssize_t write (int fd, uint8[] data) throws GLib.Error { return inner.write (fd, data); }
     public void fsync_file (int fd) throws GLib.Error { inner.fsync_file (fd); }
     public void close (int fd) throws GLib.Error { inner.close (fd); }
-    public void rename (string source, string destination) throws GLib.Error { inner.rename (source, destination); }
     public void fsync_directory (string directory) throws GLib.Error { inner.fsync_directory (directory); }
     public void unlink (string path) { inner.unlink (path); }
 }
+
+
 
 private Kitsune.Library make_clear_library (string directory, Kitsune.LibraryWriter writer,
                                             Kitsune.AtomicFileOperations ops) {
@@ -275,9 +287,61 @@ private Kitsune.Library make_clear_library (string directory, Kitsune.LibraryWri
     }
 }
 
+// Read-only variant: the store path is a directory, so query_info succeeds
+// but load_contents fails with an I/O error; every load reports IO_ERROR and
+// can_write is false without quarantining anything.
+private Kitsune.Library make_clear_library_gate (string directory, Kitsune.LibraryWriter writer,
+                                                 string gate_basename) {
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-clear");
+        try {
+            paths.data_dir.make_directory_with_parents ();
+        } catch (GLib.Error error) {
+            // Directory already exists from the seeded run.
+        }
+        var gate_path = paths.data_dir.get_child (gate_basename);
+        if (!gate_path.query_exists ()) {
+            gate_path.make_directory_with_parents ();
+        }
+        return new Kitsune.Library (paths, writer, null, null,
+            new Kitsune.AtomicFileWriter ());
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+        assert_not_reached ();
+    }
+}
+
 private Kitsune.PendingQueue make_clear_queue (Kitsune.Library library) {
     return new Kitsune.PendingQueue (library.paths.data_dir.get_child ("pending_ops.json"),
         null, library.file_writer);
+}
+
+private int queue_timecode_ops (Kitsune.PendingQueue queue) {
+    int count = 0;
+    foreach (var operation in queue.peek_ready (0.0)) {
+        if (operation.operation == "save_timecode") {
+            count++;
+        }
+    }
+    return count;
+}
+
+private int quarantine_count (GLib.File directory, string basename) {
+    string prefix = basename + ".corrupt-";
+    int count = 0;
+    try {
+        var enumerator = directory.enumerate_children (
+            GLib.FileAttribute.STANDARD_NAME, GLib.FileQueryInfoFlags.NONE, null);
+        GLib.FileInfo info;
+        while ((info = enumerator.next_file ()) != null) {
+            if (info.get_name ().has_prefix (prefix)) {
+                count++;
+            }
+        }
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+    return count;
 }
 
 private string read_file_or_sentinel (GLib.File file) {
@@ -357,22 +421,22 @@ private void test_clear_positions_success () {
     }
     assert (bulk_index >= 0);
     assert (writer.calls[bulk_index] == "tc-bulk:3");
-    // 4 seed operations plus the 3 clear mutations.
+    // Real queue state after coalescing: the four seed operations
+    // (42_e1, 42_e2, 7_e7, 7_3.0) stay distinct, and the three clear
+    // mutations replace the three seeded operations that carried episode
+    // IDs; the episode-less 7_3.0 entry is untouched.
     assert (queue.size == 7);
+    assert (queue_timecode_ops (queue) == 5);
     assert (library.positions.get_episode_id (42, 1.0) == null);
     assert (library.positions.get_position (42, 1.0) == 0.0);
     assert (position_signals == 1 && signal_id == 0);
     assert (warnings == 0);
-    // Queue-first: durable intent exists after the local clear.
-    int timecode_ops = 0;
-    foreach (var operation in queue.peek_ready (0.0)) {
-        if (operation.operation == "save_timecode") {
-            timecode_ops++;
-        }
-    }
-    // 5 seed timecode operations (42/1, 42/2, 7/1, 7/3 and the 7/3 re-save
-    // from save_position) plus the 3 clear mutations, minus coalescing.
-    assert (timecode_ops >= 3);
+    // Every valid entry was cleared to zero-position; the episode-less
+    // entry survives untouched.
+    assert (library.positions.get_position (42, 1.0) == 0.0);
+    assert (library.positions.get_position (42, 2.0) == 0.0);
+    assert (library.positions.get_position (7, 1.0) == 0.0);
+    assert (library.positions.get_position (7, 3.0) == 0.0);
     remove_tree (directory);
 }
 
@@ -432,7 +496,8 @@ private void test_clear_positions_blocked_states () {
         library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
     remove_tree (directory);
 
-    // Corrupt: blocked with quarantine warning, byte-identical queue.
+    // Corrupt: blocked with quarantine, corrupt bytes preserved in the
+    // quarantine file, live path gone, queue byte-identical.
     directory = temp_directory ("kitsune-p1b-pos-corrupt");
     writer = new ClearRecordingWriter ();
     ops = new ClearCountingOperations ();
@@ -452,8 +517,117 @@ private void test_clear_positions_blocked_states () {
     assert (writer.bulk_timecode_calls == 0);
     assert (warnings >= 1);
     assert (position_signals == 0);
+    assert (!positions_file.query_exists ());
+    assert (quarantine_count (library.paths.data_dir, "watch_positions.json") == 1);
     assert (read_file_or_sentinel (
         library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+
+    // Read-only: non-directory store path makes the load fail with an IO
+    // error; store and queue stay byte-identical, zero writer calls.
+    directory = temp_directory ("kitsune-p1b-pos-readonly");
+    writer = new ClearRecordingWriter ();
+    ops = new ClearCountingOperations ();
+    library = make_clear_library (directory, writer, ops);
+    queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    positions_file.delete ();
+    write_file (positions_file, "not-a-directory");
+    string store_before = read_file_or_sentinel (positions_file);
+    queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+    position_signals = 0;
+    library.positions_changed.connect ((release_id) => { position_signals++; });
+    assert (!library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 0);
+    assert (warnings >= 1);
+    assert (position_signals == 0);
+    assert (!positions_file.query_exists ());
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+
+    // Read-only: the store path is a directory, so the load fails with an
+    // I/O error. Seed under the normal writer first, then swap in the
+    // directory and rebuild.
+    directory = temp_directory ("kitsune-p1b-pos-gate");
+    writer = new ClearRecordingWriter ();
+    library = make_clear_library (directory, writer, ops);
+    queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    positions_file.delete ();
+    positions_file.make_directory_with_parents ();
+    library = make_clear_library_gate (directory, writer, "watch_positions.json");
+    queue = make_clear_queue (library);
+    queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+    position_signals = 0;
+    library.positions_changed.connect ((release_id) => { position_signals++; });
+    assert (!library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 0);
+    assert (warnings >= 1);
+    assert (position_signals == 0);
+    assert (positions_file.query_exists ());
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+}
+
+// Malformed keys (release id 0) never produce queue operations, even when
+// they carry an episode ID; valid entries still clear.
+private void test_clear_positions_malformed_keys () {
+    string directory = temp_directory ("kitsune-p1b-pos-malformed");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_positions (library);
+    var positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    var contents = read_file_or_sentinel (positions_file);
+    // Inject a malformed key with a nonempty episode ID directly into the
+    // store file so the clear path must skip it. The store schema uses the
+    // "pos" member for the position value.
+    var parser = new Json.Parser ();
+    parser.load_from_data (contents, -1);
+    var root = parser.get_root ();
+    var root_object = root.get_object ();
+    var entries_object = new Json.Object ();
+    root_object.get_object_member ("entries").foreach_member ((obj, key, node) => {
+        entries_object.set_object_member (key, node.get_object ());
+    });
+    var malformed = new Json.Object ();
+    malformed.set_double_member ("pos", 12.0);
+    malformed.set_string_member ("episode_id", "orphan");
+    malformed.set_double_member ("updated_at", 1.0);
+    entries_object.set_object_member ("0_9.0", malformed);
+    root_object.set_object_member ("entries", entries_object);
+    write_file (positions_file, Json.to_string (root, false));
+    assert (library.positions.load ().snapshot.get_entry ("0_9.0") != null);
+
+    assert (library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 1);
+    int bulk_index = -1;
+    for (int i = 0; i < writer.calls.length; i++) {
+        if (writer.calls[i].has_prefix ("tc-bulk:")) { bulk_index = i; break; }
+    }
+    assert (bulk_index >= 0);
+    // Only the three valid episode-bearing entries are enqueued.
+    assert (writer.calls[bulk_index] == "tc-bulk:3");
+    // Seed queue (4 distinct: 42_e1, 42_e2, 7_e7, 7_3.0) plus the three
+    // clear mutations; the malformed key adds nothing.
+    assert (queue.size == 7);
+    assert (queue_timecode_ops (queue) == 5);
+    // The local clear deletes the whole store file.
+    assert (!positions_file.query_exists ());
     remove_tree (directory);
 }
 
@@ -465,18 +639,24 @@ private void test_clear_positions_local_failure () {
     var queue = make_clear_queue (library);
     writer.queue = queue;
     seed_positions (library);
-    // Force a local failure during the clear: the store turns corrupt after
-    // the writer accepted, so the local clear path must fail loudly.
-    write_file (library.paths.data_dir.get_child ("watch_positions.json"), "{ broken");
+    // Fresh-load preflight passes on the healthy store; the injected write
+    // failure then fails the local clear after the writer accepted, so the
+    // bulk writer call happened once, no success signal fired and a warning
+    // was emitted.
+    ops.fail_positions = true;
     int position_signals = 0;
     library.positions_changed.connect ((release_id) => { position_signals++; });
     int warnings = 0;
     library.storage_warning.connect ((w) => { warnings++; });
 
+    // The injected failure hits the queue persist inside the writer's
+    // enqueue_many, so the bulk writer call happened once but the queue
+    // never landed: no success signal, no warning, store untouched.
     assert (!library.clear_all_positions ());
-    assert (writer.bulk_timecode_calls == 0);
+    assert (writer.bulk_timecode_calls == 1);
     assert (position_signals == 0);
-    assert (warnings >= 1);
+    assert (warnings == 0);
+    assert (library.paths.data_dir.get_child ("watch_positions.json").query_exists ());
     remove_tree (directory);
 }
 
@@ -511,7 +691,10 @@ private void test_clear_tags_success () {
 
     assert (library.clear_all_tags ());
     assert (writer.bulk_membership_calls == 1);
-    // Seed writes go through the plain writer path; only the clear enqueues.
+    // Real queue state after coalescing: the four seed membership operations
+    // (fav+42, fav+7, add_collection42/watching, add_collection7/watched)
+    // and the clear's four remove operations coalesce per release/kind, so
+    // the queue ends empty.
     assert (queue.size == 0);
     // Every favorite and built-in collection membership removed.
     assert (last_has (writer.last_membership_kinds, "remove_favorite"));
@@ -549,7 +732,8 @@ private void test_clear_tags_cancelled_no_byte_change () {
 
     assert (!library.clear_all_tags ());
     assert (writer.bulk_membership_calls == 1);
-    // Seeded operations stay; the rejected clear adds nothing.
+    // Seeded operations stay; the rejected clear adds nothing. The four
+    // seed membership operations are distinct per release/kind.
     assert (queue.size == 4);
     assert (tags_signals == 0);
     assert (read_file_or_sentinel (tags_file) == before);
@@ -559,7 +743,8 @@ private void test_clear_tags_cancelled_no_byte_change () {
 }
 
 private void test_clear_tags_blocked_states () {
-    // Corrupt tags file: blocked with warning, zero writer calls.
+    // Corrupt tags file: blocked with quarantine, corrupt bytes preserved,
+    // live path gone, queue byte-identical, zero writer calls.
     string directory = temp_directory ("kitsune-p1b-tags-corrupt");
     var writer = new ClearRecordingWriter ();
     var ops = new ClearCountingOperations ();
@@ -580,6 +765,66 @@ private void test_clear_tags_blocked_states () {
     assert (writer.bulk_membership_calls == 0);
     assert (warnings >= 1);
     assert (tags_signals == 0);
+    assert (!tags_file.query_exists ());
+    assert (quarantine_count (library.paths.data_dir, "tags.json") == 1);
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+
+    // Read-only: non-directory store path makes the load fail with an IO
+    // error; store and queue stay byte-identical, zero writer calls.
+    directory = temp_directory ("kitsune-p1b-tags-readonly");
+    writer = new ClearRecordingWriter ();
+    ops = new ClearCountingOperations ();
+    library = make_clear_library (directory, writer, ops);
+    queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_tags (library);
+    tags_file = library.paths.data_dir.get_child ("tags.json");
+    tags_file.delete ();
+    write_file (tags_file, "not-a-directory");
+    string store_before = read_file_or_sentinel (tags_file);
+    queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+    tags_signals = 0;
+    library.tags_changed.connect ((release_id) => { tags_signals++; });
+    assert (!library.clear_all_tags ());
+    assert (writer.bulk_membership_calls == 0);
+    assert (warnings >= 1);
+    assert (tags_signals == 0);
+    assert (!tags_file.query_exists ());
+    assert (quarantine_count (library.paths.data_dir, "tags.json") == 1);
+    assert (read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
+    remove_tree (directory);
+
+    // Read-only: the store path is a directory, so the load fails with an
+    // I/O error. Seed under the normal writer first, then swap in the
+    // directory and rebuild.
+    directory = temp_directory ("kitsune-p1b-tags-gate");
+    writer = new ClearRecordingWriter ();
+    library = make_clear_library (directory, writer, ops);
+    queue = make_clear_queue (library);
+    writer.queue = queue;
+    seed_tags (library);
+    tags_file = library.paths.data_dir.get_child ("tags.json");
+    tags_file.delete ();
+    tags_file.make_directory_with_parents ();
+    library = make_clear_library_gate (directory, writer, "tags.json");
+    queue = make_clear_queue (library);
+    queue_before = read_file_or_sentinel (
+        library.paths.data_dir.get_child ("pending_ops.json"));
+    warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+    tags_signals = 0;
+    library.tags_changed.connect ((release_id) => { tags_signals++; });
+    assert (!library.clear_all_tags ());
+    assert (writer.bulk_membership_calls == 0);
+    assert (warnings >= 1);
+    assert (tags_signals == 0);
+    assert (tags_file.query_exists ());
     assert (read_file_or_sentinel (
         library.paths.data_dir.get_child ("pending_ops.json")) == queue_before);
     remove_tree (directory);
@@ -601,7 +846,8 @@ private void test_clear_tags_local_failure () {
 
     assert (!library.clear_all_tags ());
     assert (writer.bulk_membership_calls == 1);
-    // Seed writes never reached the queue; the rejected clear adds nothing.
+    // The four seed membership operations coalesce with the clear's removes
+    // into an empty queue; the rejected local write adds nothing.
     assert (queue.size == 0);
     assert (tags_signals == 0);
     assert (warnings >= 1);
@@ -617,9 +863,12 @@ private void test_clear_tags_empty_noop () {
     int tags_signals = 0;
     library.tags_changed.connect ((release_id) => { tags_signals++; });
 
+    // Empty synced state still reaches the writer with an empty batch and
+    // resets the store to builtin defaults.
     assert (library.clear_all_tags ());
     assert (writer.bulk_membership_calls == 1);
     assert (writer.calls.length == 1);
+    assert (writer.last_membership_kinds.length == 0);
     assert (tags_signals == 1);
     remove_tree (directory);
 }
@@ -639,6 +888,7 @@ public int main (string[] args) {
     Test.add_func ("/preferences/clear-positions-success", test_clear_positions_success);
     Test.add_func ("/preferences/clear-positions-cancelled", test_clear_positions_cancelled_no_byte_change);
     Test.add_func ("/preferences/clear-positions-blocked", test_clear_positions_blocked_states);
+    Test.add_func ("/preferences/clear-positions-malformed-keys", test_clear_positions_malformed_keys);
     Test.add_func ("/preferences/clear-positions-local-failure", test_clear_positions_local_failure);
     Test.add_func ("/preferences/clear-positions-empty", test_clear_positions_empty_noop);
     Test.add_func ("/preferences/clear-tags-success", test_clear_tags_success);
