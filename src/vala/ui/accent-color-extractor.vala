@@ -158,28 +158,54 @@ namespace Kitsune {
             return result;
         }
 
+        private static void throw_if_cancelled (GLib.Cancellable? cancellable) throws GLib.Error {
+            if (cancellable != null && cancellable.is_cancelled ()) {
+                throw new GLib.IOError.CANCELLED ("Accent extraction cancelled");
+            }
+        }
+
+        private static async void yield_to_main_context () {
+            GLib.Idle.add (() => {
+                yield_to_main_context.callback ();
+                return GLib.Source.REMOVE;
+            });
+            yield;
+        }
+
         public async RgbPoint[] extract (Gdk.Texture texture, int count,
                                          GLib.Cancellable? cancellable = null) throws GLib.Error {
+            throw_if_cancelled (cancellable);
             var pixbuf = yield decode_texture (texture, cancellable);
+            throw_if_cancelled (cancellable);
+            yield yield_to_main_context ();
+            throw_if_cancelled (cancellable);
             var small = pixbuf;
             if (pixbuf.get_width () != SAMPLE_SIZE || pixbuf.get_height () != SAMPLE_SIZE) {
                 small = pixbuf.scale_simple (SAMPLE_SIZE, SAMPLE_SIZE,
                     Gdk.InterpType.BILINEAR);
             }
-            return extract_from_pixels (pixels_from_pixbuf (small), count);
+            throw_if_cancelled (cancellable);
+            var pixels = pixels_from_pixbuf (small, cancellable);
+            var colors = extract_from_pixels (pixels, count);
+            throw_if_cancelled (cancellable);
+            return colors;
         }
 
         private static async Gdk.Pixbuf decode_texture (Gdk.Texture texture,
                                                         GLib.Cancellable? cancellable) throws GLib.Error {
+            throw_if_cancelled (cancellable);
             var loader = new Gdk.PixbufLoader ();
+            var loader_ref = new GLib.WeakRef (loader);
             loader.size_prepared.connect (() => {
-                loader.set_size (SAMPLE_SIZE, SAMPLE_SIZE);
+                var active_loader = (Gdk.PixbufLoader?) loader_ref.get ();
+                if (active_loader != null) {
+                    active_loader.set_size (SAMPLE_SIZE, SAMPLE_SIZE);
+                }
             });
-            if (cancellable != null && cancellable.is_cancelled ()) {
-                throw new GLib.IOError.CANCELLED ("Accent extraction cancelled");
-            }
             loader.write_bytes (texture.save_to_png_bytes ());
+            throw_if_cancelled (cancellable);
             loader.close ();
+            throw_if_cancelled (cancellable);
             var pixbuf = loader.get_pixbuf ();
             if (pixbuf == null) {
                 throw new GLib.IOError.FAILED ("Could not decode texture");
@@ -187,12 +213,14 @@ namespace Kitsune {
             return pixbuf;
         }
 
-        private static RgbPoint[] pixels_from_pixbuf (Gdk.Pixbuf pixbuf) {
+        private static RgbPoint[] pixels_from_pixbuf (Gdk.Pixbuf pixbuf,
+                                                       GLib.Cancellable? cancellable) throws GLib.Error {
             RgbPoint[] pixels = {};
             int channels = pixbuf.get_n_channels ();
             int rowstride = pixbuf.get_rowstride ();
             unowned uint8[] data = pixbuf.get_pixels ();
             for (int y = 0; y < pixbuf.get_height (); y++) {
+                throw_if_cancelled (cancellable);
                 for (int x = 0; x < pixbuf.get_width (); x++) {
                     int offset = y * rowstride + x * channels;
                     var point = RgbPoint ();
@@ -202,7 +230,33 @@ namespace Kitsune {
                     pixels += point;
                 }
             }
+            throw_if_cancelled (cancellable);
             return pixels;
+        }
+
+        private static string noise_data_uri () {
+            const int size = 64;
+            var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, true, 8, size, size);
+            unowned uint8[] data = pixbuf.get_pixels ();
+            int rowstride = pixbuf.get_rowstride ();
+            var random = new GLib.Rand.with_seed ((uint32) (CSS_SEED + 1));
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    int offset = y * rowstride + x * 4;
+                    uint8 value = (uint8) random.int_range (0, 256);
+                    data[offset] = value;
+                    data[offset + 1] = value;
+                    data[offset + 2] = value;
+                    data[offset + 3] = (uint8) random.int_range (4, 13);
+                }
+            }
+            try {
+                uint8[] png;
+                pixbuf.save_to_bufferv (out png, "png", {}, {});
+                return "url(\"data:image/png;base64,%s\")".printf (GLib.Base64.encode (png));
+            } catch (GLib.Error error) {
+                return "";
+            }
         }
 
         public static string gradient_css (RgbPoint[] colors, int points, bool glass) {
@@ -216,6 +270,9 @@ namespace Kitsune {
             if (chosen_count > 6) chosen_count = 6;
             var seed = new GLib.Rand.with_seed ((uint32) CSS_SEED);
             string[] layers = {};
+            if (glass) {
+                layers += noise_data_uri ();
+            }
             for (int index = 0; index < chosen_count; index++) {
                 var point = source[index % source.length];
                 double cx = (0.1 + seed.next_double () * 0.8) * 100.0;
@@ -230,8 +287,8 @@ namespace Kitsune {
             css.append ("background-image: ");
             css.append_printf ("%s;", string.joinv (", ", layers));
             if (glass) {
-                css.append (" background-blend-mode: overlay;");
-                css.append (" background-size: cover, cover;");
+                css.append (" background-blend-mode: normal, overlay;");
+                css.append (" background-size: 64px 64px, cover;");
             }
             return css.str;
         }

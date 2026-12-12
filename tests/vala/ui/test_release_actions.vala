@@ -374,6 +374,28 @@ private void test_cancellation_preserves_destination () {
     }
 }
 
+private class FailingColorWriteOperations : Object, Kitsune.AtomicFileOperations {
+    private Kitsune.PosixAtomicFileOperations inner = new Kitsune.PosixAtomicFileOperations ();
+    public bool fail = false;
+
+    public int create_temp (string directory, string basename, out string temp_path) throws GLib.Error {
+        return inner.create_temp (directory, basename, out temp_path);
+    }
+    public ssize_t write (int fd, uint8[] data) throws GLib.Error {
+        if (fail) throw new GLib.IOError.FAILED ("Injected color write failure");
+        return inner.write (fd, data);
+    }
+    public void fsync_file (int fd) throws GLib.Error { inner.fsync_file (fd); }
+    public void close (int fd) throws GLib.Error { inner.close (fd); }
+    public void rename (string source, string destination) throws GLib.Error {
+        inner.rename (source, destination);
+    }
+    public void fsync_directory (string directory) throws GLib.Error {
+        inner.fsync_directory (directory);
+    }
+    public void unlink (string path) { inner.unlink (path); }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/release-actions/validation-and-launcher", () => {
@@ -409,8 +431,20 @@ public int main (string[] args) {
     Test.add_func ("/release-actions/async-extract", () => {
         test_async_extract ();
     });
+    Test.add_func ("/release-actions/async-extract-resamples-32x32", () => {
+        test_async_extract_resamples_32x32 ();
+    });
+    Test.add_func ("/release-actions/async-extract-rgba-rowstride", () => {
+        test_async_extract_rgba_rowstride ();
+    });
+    Test.add_func ("/release-actions/async-extract-cancellation", () => {
+        test_async_extract_cancellation ();
+    });
     Test.add_func ("/release-actions/search-index-update-colors", () => {
         test_search_index_update_colors ();
+    });
+    Test.add_func ("/release-actions/search-index-writer-failure", () => {
+        test_search_index_writer_failure ();
     });
     return Test.run ();
 }
@@ -495,17 +529,42 @@ private void test_gradient_css_stability_and_glass () {
     assert (plain.contains ("radial-gradient"));
     assert (!plain.contains ("background-blend-mode"));
     var glass = Kitsune.AccentColorExtractor.gradient_css (colors, 2, true);
-    assert (glass.contains ("background-blend-mode: overlay"));
-    assert (glass.contains ("background-size: cover, cover"));
+    assert (glass == Kitsune.AccentColorExtractor.gradient_css (colors, 2, true));
+    assert (glass.contains ("background-blend-mode: normal, overlay"));
+    assert (glass.contains ("background-size: 64px 64px, cover"));
+    const string noise_prefix = "url(\"data:image/png;base64,";
+    int noise_start = glass.index_of (noise_prefix);
+    assert (noise_start >= 0);
+    noise_start += noise_prefix.length;
+    int noise_end = glass.index_of ("\")", noise_start);
+    assert (noise_end > noise_start);
+    var noise_bytes = GLib.Base64.decode (glass.substring (noise_start, noise_end - noise_start));
+    var noise_loader = new Gdk.PixbufLoader ();
+    try {
+        noise_loader.write_bytes (new GLib.Bytes (noise_bytes));
+        noise_loader.close ();
+    } catch (GLib.Error error) {
+        GLib.error ("Invalid noise fixture: %s", error.message);
+    }
+    var noise = noise_loader.get_pixbuf ();
+    assert (noise != null && noise.get_width () == 64 && noise.get_height () == 64);
+    assert (noise.get_n_channels () == 4);
+    unowned uint8[] noise_pixels = noise.get_pixels ();
+    for (int y = 0; y < noise.get_height (); y++) {
+        for (int x = 0; x < noise.get_width (); x++) {
+            int offset = y * noise.get_rowstride () + x * 4;
+            assert (noise_pixels[offset] == noise_pixels[offset + 1]);
+            assert (noise_pixels[offset] == noise_pixels[offset + 2]);
+            assert (noise_pixels[offset + 3] >= 4 && noise_pixels[offset + 3] <= 12);
+        }
+    }
     var clamped = Kitsune.AccentColorExtractor.gradient_css (colors, 9, false);
     assert (clamped == plain);
     var empty = Kitsune.AccentColorExtractor.gradient_css ({}, 3, false);
     assert (empty.contains ("rgba(80,80,120"));
 }
 
-private uint8[] fixture_png (uint8 r, uint8 g, uint8 b) {
-    var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 1, 1);
-    pixbuf.fill (((uint32) r << 24) | ((uint32) g << 16) | ((uint32) b << 8));
+private uint8[] pixbuf_png (Gdk.Pixbuf pixbuf) {
     uint8[] png = {};
     try {
         var saved = pixbuf.save_to_bufferv (out png, "png", {}, {});
@@ -516,13 +575,38 @@ private uint8[] fixture_png (uint8 r, uint8 g, uint8 b) {
     return png;
 }
 
-private void test_async_extract () {
+private Gdk.Texture pixbuf_texture (Gdk.Pixbuf pixbuf) {
+    return Gdk.Texture.from_bytes (new GLib.Bytes (pixbuf_png (pixbuf)));
+}
+
+private uint8[] fixture_png (uint8 r, uint8 g, uint8 b) {
+    var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 1, 1);
+    pixbuf.fill (((uint32) r << 24) | ((uint32) g << 16) | ((uint32) b << 8));
+    return pixbuf_png (pixbuf);
+}
+
+private DownloadOutcome run_extract_outcome (Gdk.Texture texture, int count,
+                                             GLib.Cancellable? cancellable = null) {
+    var outcome = new DownloadOutcome ();
+    var extractor = new Kitsune.AccentColorExtractor ();
+    extractor.extract.begin (texture, count, cancellable, (source, async_result) => {
+        try {
+            extractor.extract.end (async_result);
+            outcome.complete ();
+        } catch (GLib.Error error) {
+            outcome.fail (error);
+        }
+    });
+    var context = GLib.MainContext.default ();
+    while (!outcome.completed && !outcome.failed) context.iteration (true);
+    return outcome;
+}
+
+private Kitsune.RgbPoint[] run_extract (Gdk.Texture texture, int count) {
     var outcome = new DownloadOutcome ();
     Kitsune.RgbPoint[] result = {};
-    var texture = Gdk.Texture.from_bytes (
-        new GLib.Bytes (fixture_png (200, 20, 30)));
     var extractor = new Kitsune.AccentColorExtractor ();
-    extractor.extract.begin (texture, 6, null, (source, async_result) => {
+    extractor.extract.begin (texture, count, null, (source, async_result) => {
         try {
             result = extractor.extract.end (async_result);
             outcome.complete ();
@@ -533,8 +617,123 @@ private void test_async_extract () {
     var context = GLib.MainContext.default ();
     while (!outcome.completed && !outcome.failed) context.iteration (true);
     assert (!outcome.failed);
+    return result;
+}
+
+private void test_async_extract () {
+    var texture = Gdk.Texture.from_bytes (
+        new GLib.Bytes (fixture_png (200, 20, 30)));
+    var result = run_extract (texture, 6);
     assert (result.length >= 2 && result.length <= 6);
     assert (result[0].r > 150 && result[0].g < 80);
+}
+
+private void test_async_extract_resamples_32x32 () {
+    var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 64, 64);
+    unowned uint8[] data = pixbuf.get_pixels ();
+    int rowstride = pixbuf.get_rowstride ();
+    Kitsune.RgbPoint[] original_pixels = {};
+    for (int y = 0; y < 64; y++) {
+        for (int x = 0; x < 64; x++) {
+            var point = rgb (
+                (uint8) (30 + (x * 3 + y) % 180),
+                (uint8) (30 + (x * 5 + y * 2) % 180),
+                (uint8) (30 + (x * 7 + y * 3) % 180));
+            int offset = y * rowstride + x * 3;
+            data[offset] = point.r;
+            data[offset + 1] = point.g;
+            data[offset + 2] = point.b;
+            original_pixels += point;
+        }
+    }
+
+    var actual = run_extract (pixbuf_texture (pixbuf), 4);
+    var small = pixbuf.scale_simple (32, 32, Gdk.InterpType.BILINEAR);
+    var expected = run_extract (pixbuf_texture (small), 4);
+    assert (actual.length == expected.length);
+    for (int index = 0; index < actual.length; index++) {
+        assert (actual[index].equal (expected[index]));
+    }
+
+    var unscaled = Kitsune.AccentColorExtractor.extract_from_pixels (original_pixels, 4);
+    bool different = unscaled.length != actual.length;
+    for (int index = 0; !different && index < actual.length; index++) {
+        different = !actual[index].equal (unscaled[index]);
+    }
+    assert (different);
+}
+
+private void test_async_extract_rgba_rowstride () {
+    uint8[] rgba = new uint8[24];
+    GLib.Memory.set (rgba, 137, rgba.length);
+    rgba[0] = 200; rgba[1] = 20; rgba[2] = 30; rgba[3] = 255;
+    rgba[4] = 20; rgba[5] = 30; rgba[6] = 210; rgba[7] = 255;
+    var pixbuf = new Gdk.Pixbuf.with_unowned_data (
+        rgba, Gdk.Colorspace.RGB, true, 8, 2, 1, 12, () => { rgba = null; });
+    var result = run_extract (pixbuf_texture (pixbuf), 2);
+    assert (result.length == 2);
+    bool found_red = false;
+    bool found_blue = false;
+    foreach (var point in result) {
+        if (point.r > 150 && point.g < 80 && point.b < 80) found_red = true;
+        if (point.r < 80 && point.g < 80 && point.b > 150) found_blue = true;
+    }
+    assert (found_red && found_blue);
+}
+
+private void test_async_extract_cancellation () {
+    var texture = Gdk.Texture.from_bytes (new GLib.Bytes (fixture_png (200, 20, 30)));
+    var pre_cancelled = new GLib.Cancellable ();
+    pre_cancelled.cancel ();
+    var pre_outcome = run_extract_outcome (texture, 4, pre_cancelled);
+    assert (pre_outcome.failed && !pre_outcome.completed);
+    assert (pre_outcome.error.matches (GLib.IOError.quark (), GLib.IOError.CANCELLED));
+
+    var mid_operation = new GLib.Cancellable ();
+    GLib.Idle.add (() => {
+        mid_operation.cancel ();
+        return GLib.Source.REMOVE;
+    });
+    var mid_outcome = run_extract_outcome (texture, 4, mid_operation);
+    assert (mid_outcome.failed && !mid_outcome.completed);
+    assert (mid_outcome.error.matches (GLib.IOError.quark (), GLib.IOError.CANCELLED));
+}
+
+private void test_search_index_writer_failure () {
+    try {
+        var directory = GLib.DirUtils.make_tmp ("kitsune-release-actions-index-failure-XXXXXX");
+        var target = GLib.File.new_for_path (directory).get_child ("index.json");
+        var operations = new FailingColorWriteOperations ();
+        var writer = new Kitsune.AtomicFileWriter (operations);
+        var index = new Kitsune.SearchIndex (target, writer, () => 1000000);
+        index.index_release (42, search_json (SEARCH_RELEASE));
+        var persisted_before = bytes_at (target);
+        assert (index.get_release_meta (42).colors == null);
+
+        operations.fail = true;
+        var colors = new GLib.GenericArray<Kitsune.IndexedColor> ();
+        var color = new Kitsune.IndexedColor ();
+        color.channels = { 200, 20, 30 };
+        colors.add (color);
+        bool failed = false;
+        try {
+            index.update_colors (42, colors);
+        } catch (GLib.Error error) {
+            failed = true;
+        }
+        assert (failed);
+        var persisted_after = bytes_at (target);
+        assert (persisted_after.length == persisted_before.length);
+        for (int offset = 0; offset < persisted_before.length; offset++) {
+            assert (persisted_after[offset] == persisted_before[offset]);
+        }
+        var in_memory = index.get_release_meta (42);
+        assert (in_memory.colors == null);
+        assert (in_memory.name.main == "Fixture");
+        assert (in_memory.episodes.length == 2);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
 }
 
 private void test_search_index_update_colors () {

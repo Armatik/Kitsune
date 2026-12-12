@@ -52,8 +52,16 @@ namespace Kitsune {
         }
 
         private static Json.Object clone_object (Json.Object object) {
-            var node = JsonUtils.node_from_object (object);
-            return node.copy ().get_object ();
+            var generator = new Json.Generator ();
+            generator.set_root (JsonUtils.node_from_object (object));
+            var serialized = generator.to_data (null);
+            var parser = new Json.Parser ();
+            try {
+                parser.load_from_data (serialized);
+            } catch (GLib.Error error) {
+                assert_not_reached ();
+            }
+            return parser.get_root ().get_object ();
         }
 
         private static Json.Object empty_cache () {
