@@ -154,19 +154,23 @@ def click(x11, x, y):
     x11.x11.XSetInputFocus(x11.display, window, 1, 0)
     x11.xtst.XTestFakeMotionEvent(x11.display, 0, root_x.value, root_y.value, 0)
     x11.xtst.XTestFakeButtonEvent(x11.display, 1, 1, 0)
+    x11.x11.XFlush(x11.display)
+    # Sidebar rows and tag cards only react to a press-hold-release, not an
+    # instant click.
+    time.sleep(0.2)
     x11.xtst.XTestFakeButtonEvent(x11.display, 1, 0, 0)
     x11.x11.XFlush(x11.display)
 
 
-def drive_until(x11, steps, predicate, requests, timeout=25):
+def drive_until(x11, steps, predicate, requests, timeout=25, settle=0.25):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         for x, y in steps:
             click(x11, x, y)
-            time.sleep(0.25)
+            time.sleep(settle)
         if predicate():
             return
-        time.sleep(0.25)
+        time.sleep(settle)
     raise AssertionError(f"Timed out driving UI; requests={requests()}")
 
 
@@ -205,18 +209,36 @@ def run_mode(binary, fixture_dir, mode, narrow, offline):
                 height = attributes.height
                 if offline:
                     if narrow:
-                        nav_steps = [(width * 3 // 4, height - 114), (width // 2, 200),
-                                     (width // 2, 260), (width // 2, 320)]
+                        # The Tags tab is not a bottom-bar button in narrow mode
+                        # (only 3 fit); it lives in the bottom sheet, opened by
+                        # the drag-handle pill at ~(W/2, 448). The sheet's
+                        # Favorites entry at ~(60, 315) opens the tags view; the
+                        # Favorites tag card at ~(30, 100) opens the tag releases
+                        # view (posters fire here); the release card is at
+                        # ~(85, 100) and the favorite star at ~(300, 28).
+                        nav_steps = [(width // 2, 448), (60, 315), (30, 100)]
                     else:
-                        nav_steps = [(140, 122), (140, 172), (400, 180), (440, 220), (400, 260)]
+                        # Sidebar rows are ~56px tall starting below the
+                        # header: the Tags row sits at ~(200, 220) at the
+                        # default 900x600 window; the first tag card
+                        # (Favorites) is at ~(340, 220) inside the tags view.
+                        nav_steps = [(200, 220), (340, 220)]
                     drive_until(x11, nav_steps,
                                 lambda: any(path == "/poster.png" for _, path in fixture.snapshot()),
-                                fixture.snapshot)
-                    card_steps = [(120, 150), (120, 290), (400, 180), (440, 220),
-                                  (width // 2, 200), (width // 2, 260)]
-                    fav_x = width - 166
-                    drive_until(x11, card_steps + [(fav_x, 28)],
-                                lambda: not favorites_contains(home, 1), fixture.snapshot)
+                                fixture.snapshot, settle=1.0 if narrow else 0.25)
+                    # The release card lives at ~(340, 290) in the wide tag
+                    # releases view and ~(85, 100) in the narrow one; the
+                    # favorite star is at ~(width - 160, 22) wide and
+                    # ~(300, 28) narrow.
+                    if narrow:
+                        card_steps = [(85, 100)]
+                        fav_x = 300
+                    else:
+                        card_steps = [(340, 290)]
+                        fav_x = width - 160
+                    drive_until(x11, card_steps + [(fav_x, 28 if narrow else 22)],
+                                lambda: not favorites_contains(home, 1), fixture.snapshot,
+                                settle=1.0 if narrow else 0.25)
                     assert not any(path.startswith("/anime/") for _, path in fixture.snapshot()), \
                         fixture.snapshot()
                 else:
