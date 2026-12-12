@@ -64,16 +64,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private Adw.ToggleGroup? episodes_view_toggle = null;
     private Gtk.MenuButton? episodes_filter_menu = null;
     private Gtk.ListBox? episodes_filter_menu_list = null;
-    private Gtk.Box? episodes_filter_check_rows = null;
+    private Gtk.Box? episodes_mark_box = null;
     private Gtk.Button? episodes_sort_button = null;
     private ulong episodes_view_handler = 0;
-    private ulong settings_handler = 0;
     private ulong blur_handler = 0;
     private string[] episodes_filter_names = { "all", "watched", "unwatched" };
     private string[] episodes_filter_labels = { "All", "Watched", "Unwatched" };
     private string watch_filter = "all";
     private string search_text = "";
-    public string search_proxy { get; set; default = ""; }
     private bool sort_newest_first = false;
     private ulong tags_handler = 0;
     private ulong positions_handler = 0;
@@ -123,12 +121,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
         episodes_view_mode = episodes_view ();
         settings.notify["episodes-view"].connect (on_episodes_view_setting_changed);
-        settings.notify["blur-unwatched-episodes"].connect (on_blur_setting_changed);
+        blur_handler = settings.notify["blur-unwatched-episodes"].connect (on_blur_setting_changed);
         if (library != null) {
             tag_popover = new TagPopover (release.id, library);
             collection_moved_handler = connect_collection_moved (tag_popover, this);
             tag_split_btn.popover = tag_popover;
-            tag_split_btn.visible = true;
         }
         setup_episodes_controls ();
         episodes_toolbar.visible = true;
@@ -200,7 +197,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
         if (settings != null) {
             settings.notify["episodes-view"].disconnect (on_episodes_view_setting_changed);
-            settings.notify["blur-unwatched-episodes"].disconnect (on_blur_setting_changed);
+            if (blur_handler != 0) {
+                GLib.SignalHandler.disconnect (settings, blur_handler);
+                blur_handler = 0;
+            }
         }
         base.dispose ();
     }
@@ -217,9 +217,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
         episodes_view_mode = saved;
         if (episodes_view_toggle != null) {
-            episodes_view_mode = "list";
-            episodes_view_toggle.active_name = "list";
-            episodes_view_mode = saved;
             episodes_view_toggle.active_name = episodes_view_mode;
         }
         populate_episodes ();
@@ -1048,22 +1045,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private void setup_episodes_controls () {
         episodes_search.visible = true;
         episodes_search.set_text ("");
-        episodes_search.search_changed.connect (() => {
-            search_text = episodes_search.get_text ().strip ();
-            populate_episodes ();
-        });
-        notify["search-proxy"].connect (() => {
-            search_text = search_proxy.strip ();
-            populate_episodes ();
-        });
         episodes_search.notify["text"].connect (() => {
             search_text = episodes_search.get_text ().strip ();
-            populate_episodes ();
-        });
-        episodes_search.bind_property ("text", this, "search-proxy",
-            GLib.BindingFlags.SYNC_CREATE | GLib.BindingFlags.BIDIRECTIONAL);
-        notify["search-proxy"].connect (() => {
-            search_text = search_proxy.strip ();
             populate_episodes ();
         });
         episodes_controls.spacing = 6;
@@ -1084,18 +1067,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             selection_mode = Gtk.SelectionMode.NONE
         };
         episodes_filter_menu_list.add_css_class ("boxed-list");
-        episodes_filter_check_rows = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         episodes_filter_menu_list.row_activated.connect ((row) => {
             int index = row.get_index ();
             if (index < 0 || index >= episodes_filter_names.length) {
                 return;
             }
             string name = episodes_filter_names[index];
-            watch_filter = name;
             episodes_filter.active_name = name;
-            update_filter_menu_checks ();
             episodes_filter_menu.popdown ();
-            populate_episodes ();
         });
         var popover = new Gtk.Popover ();
         popover.set_child (episodes_filter_menu_list);
@@ -1137,6 +1116,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         episodes_controls.append (episodes_view_toggle);
 
         var mark_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { css_classes = { "linked" } };
+        episodes_mark_box = mark_box;
         var mark_all = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
             tooltip_text = "Mark all as watched"
         };
@@ -1148,6 +1128,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         mark_box.append (mark_all);
         mark_box.append (unmark_all);
         episodes_controls.append (mark_box);
+        apply_library_availability ();
+    }
+
+    private void apply_library_availability () {
+        bool has_library = library != null;
+        tag_split_btn.visible = has_library;
+        episodes_mark_box.visible = has_library;
+        for (var child = episodes_mark_box.get_first_child (); child != null; child = child.get_next_sibling ()) {
+            child.sensitive = has_library;
+        }
     }
 
     private static ulong connect_episodes_filter (Adw.ToggleGroup filter, ReleaseView view) {
@@ -1156,6 +1146,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             var target = weak_view.get () as ReleaseView;
             if (target != null) {
                 target.watch_filter = filter.active_name ?? "all";
+                target.update_filter_menu_checks ();
                 target.populate_episodes ();
             }
         });

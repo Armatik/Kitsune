@@ -217,6 +217,21 @@ private bool has_label (Gtk.Widget root, string text) {
     return false;
 }
 
+private Gtk.ListBox? find_episodes_list (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var list = child as Gtk.ListBox;
+        if (list != null && list.get_selection_mode () == Gtk.SelectionMode.NONE &&
+            list.get_parent () is Gtk.Box) {
+            return list;
+        }
+        var found = find_episodes_list (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private Gtk.Label? find_label (Gtk.Widget root, string text) {
     var label = root as Gtk.Label;
     if (label != null && label.get_label () == text) {
@@ -250,7 +265,7 @@ private int count_list_rows (Gtk.Widget root, int expected_index = 0) {
 
 private int count_list_rows_inner (Gtk.Widget root, ref int index, int expected_index) {
     var list = root as Gtk.ListBox;
-    if (list != null) {
+    if (list != null && list.get_parent () is Gtk.Box) {
         if (index == expected_index) {
             int count = 0;
             for (var row = list.get_first_child (); row != null; row = row.get_next_sibling ()) {
@@ -409,7 +424,8 @@ private void test_episode_activation () {
     Kitsune.Release? got_release = null;
     Kitsune.Episode? got_episode = null;
     view.episode_activated.connect ((r, e) => { got_release = r; got_episode = e; });
-    var list = find_descendant (view, typeof (Gtk.ListBox)) as Gtk.ListBox;
+    var list = find_episodes_list (view);
+    assert (list != null);
     var row = list.get_row_at_index (0);
     assert (row.activatable);
     row.activate ();
@@ -654,14 +670,13 @@ private Adw.AlertDialog? find_alert_dialog (Gtk.Widget host) {
 }
 
 private void seed_position (Kitsune.Library library, double ordinal, double pos, string episode_id) {
-    try {
-        if (pos == -1.0) {
-            library.positions.mark_completed (42, ordinal, episode_id);
-        } else {
-            library.positions.save_position (42, ordinal, pos, episode_id);
-        }
-    } catch (GLib.Error error) {
-        GLib.Test.fail_printf ("%s", error.message);
+    // Seed through the emitting Library API so views observe the write via
+    // positions_changed; the raw WatchPositions methods do not emit.
+    bool ok = pos == -1.0
+        ? library.mark_completed (42, ordinal, episode_id)
+        : library.save_position (42, ordinal, pos, episode_id);
+    if (!ok) {
+        GLib.Test.fail_printf ("seed_position (%f, %f) failed", ordinal, pos);
     }
 }
 
@@ -708,7 +723,7 @@ private void test_episode_watch_state_and_filter () {
     var watched_row = episode_row (view, "1. Beginning");
     assert (watched_row.subtitle == "Watched (24 min)");
     assert (find_descendant (watched_row, typeof (Gtk.Image)) != null);
-    var partial_row = episode_row (view, "2. Episode 2");
+    var partial_row = episode_row (view, "Episode 2");
     assert (partial_row.subtitle == "Remaining: 15 min of 25 min");
     var progress = find_descendant (partial_row, typeof (Gtk.ProgressBar)) as Gtk.ProgressBar;
     assert (progress != null);
@@ -718,15 +733,15 @@ private void test_episode_watch_state_and_filter () {
     assert (filter != null);
     assert (library.save_position (42, 2.0, 0.0, "episode-2"));
     assert (spin_until (() => {
-        var row = episode_row (view, "2. Episode 2");
+        var row = episode_row (view, "Episode 2");
         return row != null && find_descendant (row, typeof (Gtk.ProgressBar)) == null;
     }));
     filter.active_name = "watched";
-    assert (spin_until (() => episode_row (view, "2. Episode 2") == null));
+    assert (spin_until (() => episode_row (view, "Episode 2") == null));
     assert (episode_row (view, "1. Beginning") != null);
     filter.active_name = "unwatched";
     assert (spin_until (() => episode_row (view, "1. Beginning") == null));
-    assert (episode_row (view, "2. Episode 2") != null);
+    assert (episode_row (view, "Episode 2") != null);
     window.destroy ();
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
@@ -918,6 +933,7 @@ private void test_collection_move_toast () {
 }
 
 public int main (string[] args) {
+    GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
     Gtk.init ();

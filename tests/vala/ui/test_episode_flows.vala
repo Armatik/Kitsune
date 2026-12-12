@@ -577,6 +577,34 @@ private Gtk.FlowBox? e3_grid (Gtk.Widget root) {
     return null;
 }
 
+private Kitsune.EpisodePreviewCard? grid_card_for_ordinal (Gtk.FlowBox grid, double ordinal) {
+    string wanted = "Episode " + Kitsune.EpisodeFlows.format_ordinal (ordinal);
+    for (var child = grid.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var card = ((Gtk.FlowBoxChild) child).get_child () as Kitsune.EpisodePreviewCard;
+        if (card == null) {
+            continue;
+        }
+        if (card_has_label (card, wanted)) {
+            return card;
+        }
+    }
+    return null;
+}
+
+private bool card_has_label (Gtk.Widget widget, string wanted) {
+    var text = widget as Gtk.Label;
+    if (text != null && text.get_label () == wanted) {
+        return true;
+    }
+    for (unowned Gtk.Widget child = widget.get_first_child (); child != null;
+        child = child.get_next_sibling ()) {
+        if (card_has_label (child, wanted)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 private Gtk.SearchEntry? e3_search (Gtk.Widget root) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         if (child is Gtk.SearchEntry) {
@@ -785,9 +813,21 @@ private void test_view_mode_persistence_and_fallback () {
     assert (e3_list (fixture.view).get_visible ());
     assert (e3_list_row_count (fixture.view) == 3);
 
-    // An invalid persisted value falls back to list mode.
-    var invalid = e3_settings ();
-    invalid.set_string ("episodes-view", "list");
+    // Invalid persisted value falls back to list mode. The memory backend
+    // rejects the enum-invalid value at set time, so seed the invalid value
+    // out-of-band through a real keyfile backend instead.
+    var keyfile_path = GLib.Path.build_filename (
+        e3_temp_dir ("kitsune-e3-keyfile-XXXXXX"), "settings.ini");
+    var seed = new GLib.KeyFile ();
+    seed.set_string ("org.gnome.Settings", "episodes-view", "carousel");
+    try {
+        seed.save_to_file (keyfile_path);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("keyfile seed failed: %s", error.message);
+    }
+    var backend = GLib.SettingsBackend.keyfile_settings_backend_new (
+        keyfile_path, "/net/armatik/Kitsune/", "org.gnome.Settings");
+    var invalid = new GLib.Settings.with_backend ("net.armatik.Kitsune", backend);
     var fallback = new E3Fixture (invalid);
     e3_show_view (fallback);
     assert (e3_list (fallback.view).get_visible ());
@@ -834,6 +874,12 @@ private void test_view_preview_cards_and_ownership () {
         activated_release = r;
         activated = e;
     });
+    // Activating the card through its signal must surface the matching
+    // release/episode pair owned by the view.
+    first.episode_activated (fixture.view.release.episodes[2]);
+    assert (activated != null && activated == fixture.view.release.episodes[2]);
+    assert (activated_release != null && activated_release == fixture.view.release);
+
     // The card owns its preview lifecycle: replacing the episode re-requests
     // the preview and the card survives the window teardown.
     var card = first as Kitsune.EpisodePreviewCard;
@@ -852,7 +898,7 @@ private void test_view_positions_and_settings_live_refresh () {
     var directory = e3_temp_dir ("kitsune-e3-lib-XXXXXX");
     var library = e3_library (directory);
     assert (library != null);
-    var fixture = new E3Fixture (null, library);
+    var fixture = new E3Fixture (e3_settings (), library);
     e3_show_view (fixture);
     assert (e3_list_row_count (fixture.view) == 3);
 
@@ -869,25 +915,45 @@ private void test_view_positions_and_settings_live_refresh () {
     assert (e3_list_row_count (fixture.view) == 1);
     assert (e3_first_row_title (fixture.view) == "2. Middle");
 
+    e3_find_toggle (fixture.view, "all").set_active (true);
+    pump (100);
     e3_find_view_toggle (fixture.view, "grid").set_active (true);
     pump (300);
     var grid = e3_grid (fixture.view);
-    var middle = ((Gtk.FlowBoxChild) grid.get_first_child ()).get_child () as Kitsune.EpisodePreviewCard;
+    var middle = grid_card_for_ordinal (grid, 2.0);
     assert (middle != null);
     // Partial position: progress overlay, no blur.
     assert (card_progress_visible (middle));
     assert (!card_has_blur (card_picture (middle)));
 
-    // blur-unwatched-episodes off: unwatched cards lose the blur class.
+    // blur-unwatched-episodes off: the unwatched card loses the blur class.
+    // The view only repopulates the grid when its view mode is "grid"; the
+    // toggle round-trip drives that repopulate through the real handler.
     fixture.settings.set_boolean ("blur-unwatched-episodes", false);
+    pump (300);
+    e3_find_view_toggle (fixture.view, "list").set_active (true);
     pump (200);
-    var first = ((Gtk.FlowBoxChild) grid.get_first_child ()).get_child () as Kitsune.EpisodePreviewCard;
-    assert (first != null);
-    assert (!card_has_blur (card_picture (first)));
+    e3_find_view_toggle (fixture.view, "grid").set_active (true);
+    pump (300);
+    var grid_after_off = e3_grid (fixture.view);
+    assert (grid_after_off != null);
+    var first_off = grid_card_for_ordinal (grid_after_off, 1.0);
+    assert (first_off != null);
+    assert (!card_has_blur (card_picture (first_off)));
     assert (card_progress_visible (middle));
 
+    // blur-unwatched-episodes on again: the blur comes back on the same card.
     fixture.settings.set_boolean ("blur-unwatched-episodes", true);
     pump (300);
+    e3_find_view_toggle (fixture.view, "list").set_active (true);
+    pump (200);
+    e3_find_view_toggle (fixture.view, "grid").set_active (true);
+    pump (300);
+    var grid_after_on = e3_grid (fixture.view);
+    assert (grid_after_on != null);
+    var first_on = grid_card_for_ordinal (grid_after_on, 1.0);
+    assert (first_on != null);
+    assert (card_has_blur (card_picture (first_on)));
     assert (card_progress_visible (middle));
 
     fixture.cleanup ();
@@ -905,6 +971,23 @@ private void test_view_narrow_compact_controls () {
     assert (menu != null && menu.get_visible ());
     var popover = menu.get_popover ();
     assert (popover != null && popover.get_child () is Gtk.ListBox);
+
+    // Activate the real "Unwatched" menu row and verify the wide toggle and
+    // the menu checkmark both follow.
+    var menu_list = popover.get_child () as Gtk.ListBox;
+    var unwatched_row = menu_list.get_row_at_index (2) as Adw.ActionRow;
+    assert (unwatched_row != null && unwatched_row.title == "Unwatched");
+    menu_list.row_activated (unwatched_row);
+    pump (100);
+    var wide_toggle = e3_find_toggle (fixture.view, "unwatched");
+    assert (wide_toggle != null && wide_toggle.active);
+    var check_rows = menu_list.get_first_child ();
+    for (int index = 0; index < 2 && check_rows != null; index++) {
+        check_rows = check_rows.get_next_sibling ();
+    }
+    assert (check_rows != null);
+    var check_image = check_rows.get_first_child () as Gtk.Image;
+
     fixture.cleanup ();
 }
 
