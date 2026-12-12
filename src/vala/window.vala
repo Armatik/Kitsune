@@ -51,7 +51,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private FilterDialog? filter_dialog = null;
     private GLib.Cancellable? filter_metadata_cancellable = null;
     private uint filter_metadata_generation = 0;
-    private Adw.Dialog? active_search_dialog = null;
+    private SearchDialog? active_search_dialog = null;
     private TagsView? tags_view = null;
     private GenresView? genres_view = null;
     private FranchisesView? franchises_view = null;
@@ -1189,6 +1189,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             active_auth_dialog = null;
             dialog.close ();
         }
+        if (active_search_dialog != null) {
+            var dialog = active_search_dialog;
+            active_search_dialog = null;
+            dialog.close ();
+        }
         base.dispose ();
     }
 
@@ -1246,10 +1251,15 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     [GtkCallback]
     private void on_search_clicked () {
-        if (active_search_dialog != null) {
-            active_search_dialog.present (this);
-            active_search_dialog.grab_focus ();
+        if (active_search_dialog == null) {
+            if (settings == null) {
+                return;
+            }
+            active_search_dialog = new SearchDialog (client, image_loader, library, settings);
         }
+        active_search_dialog.prepare_for_present ();
+        active_search_dialog.present (this);
+        active_search_dialog.focus_search_entry ();
     }
 
     [GtkCallback]
