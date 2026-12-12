@@ -412,6 +412,29 @@ def click(x11, x, y):
     time.sleep(0.25)
 
 
+def hold_click(x11, x, y, hold=0.25):
+    """Press-hold-release click: BottomSheet rows and the drag-handle pill
+    only react to a held button sequence, not an instant click."""
+    window, _ = x11.find_window()
+    root_x = ctypes.c_int()
+    root_y = ctypes.c_int()
+    child = ctypes.c_ulong()
+    if not x11.x11.XTranslateCoordinates(x11.display, window, x11.root, x, y,
+            ctypes.byref(root_x), ctypes.byref(root_y), ctypes.byref(child)):
+        return
+    x11.x11.XRaiseWindow(x11.display, window)
+    x11.x11.XSetInputFocus(x11.display, window, 1, 0)
+    x11.xtst.XTestFakeMotionEvent(x11.display, 0, root_x.value, root_y.value, 0)
+    x11.x11.XFlush(x11.display)
+    time.sleep(0.05)
+    x11.xtst.XTestFakeButtonEvent(x11.display, 1, 1, 0)
+    x11.x11.XFlush(x11.display)
+    time.sleep(hold)
+    x11.xtst.XTestFakeButtonEvent(x11.display, 1, 0, 0)
+    x11.x11.XFlush(x11.display)
+    time.sleep(0.3)
+
+
 def _keysym(x11, name):
     x11.x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
     x11.x11.XStringToKeysym.restype = ctypes.c_ulong
@@ -672,8 +695,13 @@ def scenario_narrow(binary, fixture_dir, x11, root):
                      lambda: fixture.count("GET", "/anime/catalog/releases") >= 1,
                      fixture.snapshot)
             time.sleep(1.0)
-            sheet_open = (width // 2, 545)
-            sheet_row = (width // 2, 563)
+            # f311351 made the narrow content an Adw.BottomSheet opened only
+            # by the drag-handle pill gesture; the sheet carries the tab grid,
+            # the auth row and the preferences/about menu. Drive the real
+            # controls: pill press-hold-release opens the sheet, the auth row
+            # sits in the sheet's first ListBox row.
+            pill = (width // 2, 538)
+            sheet_row = (width // 2, 455)
             sheet_close = (width // 2, 200)
             banner = (width // 2, height - 35)
             catalog_tab = (int(width * 0.25), height - 35)
@@ -691,9 +719,9 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             # below must succeed — a stacked duplicate would leave a stray
             # modal over the profile tab and block that navigation (the release
             # GET would never arrive, timing out drive_until).
-            click(x11, *sheet_open)
-            time.sleep(0.6)
-            click(x11, *sheet_row)
+            hold_click(x11, *pill)
+            time.sleep(0.8)
+            hold_click(x11, *sheet_row)
             time.sleep(0.8)
             credentials_login(x11, geom, narrow=True)
             wait_for(proc, "narrow credentials login",
@@ -767,9 +795,9 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             # Narrow profile/logout remain reachable via the sheet auth row:
             # logged-in row activation switches to the profile tab, then the
             # logout button + confirmation drain a real logout POST.
-            click(x11, *sheet_open)
-            time.sleep(0.6)
-            click(x11, *sheet_row)
+            hold_click(x11, *pill)
+            time.sleep(0.8)
+            hold_click(x11, *sheet_row)
             time.sleep(0.8)
             click(x11, *sheet_close)
             time.sleep(0.6)
