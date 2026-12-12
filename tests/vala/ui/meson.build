@@ -319,3 +319,18 @@ test('vala_search_navigation', vala_search_navigation_tests,
   timeout: 120,
   is_parallel: false,
 )
+
+vala_preferences_window_tests = executable('vala-preferences-window-tests',
+  'test_preferences_window.vala',
+  kitsune_vala_resources,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_preferences_window', vala_preferences_window_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)

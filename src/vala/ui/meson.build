@@ -21,6 +21,8 @@ kitsune_ui_sources = files(
   'refreshable-view.vala',
   'search-results.vala',
   'search-dialog.vala',
+  'storage-usage.vala',
+  'confirmation-dialog.vala',
   'release-view.vala',
   'tag-popover.vala',
   'tag-releases-view.vala',
