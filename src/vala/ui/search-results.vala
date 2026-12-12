@@ -29,7 +29,6 @@ namespace Kitsune {
                 if (word.char_count () < 2) {
                     continue;
                 }
-                // Eligible words always participate, even when no tag matches.
                 var word_ids = new GLib.HashTable<int, bool> (null, null);
                 foreach (var tag in snapshot.get_tags ()) {
                     if (word in tag.name.casefold ()) {
@@ -38,14 +37,16 @@ namespace Kitsune {
                         }
                     }
                 }
-                matched_sets += word_ids;
+                if (word_ids.size () > 0) {
+                    matched_sets += word_ids;
+                }
             }
             var intersection = new GLib.HashTable<int, bool> (null, null);
             if (matched_sets.length == 0) {
                 return;
             }
             foreach (var release_id in matched_sets[0].get_keys ()) {
-                // Eligible words must all match: an empty word set yields empty result.
+                // A release must belong to every matched tag-word set.
                 bool present = true;
                 foreach (var set in matched_sets) {
                     if (!set.contains (release_id)) {
@@ -168,24 +169,12 @@ namespace Kitsune {
                                 order += category;
                             }
                         }
+                        return order;
                     }
                 } catch (GLib.Error error) {
-                    order = new string[0];
                 }
             }
-            foreach (var category in known) {
-                bool present = false;
-                foreach (var existing in order) {
-                    if (existing == category) {
-                        present = true;
-                        break;
-                    }
-                }
-                if (!present) {
-                    order += category;
-                }
-            }
-            return order;
+            return known;
         }
     }
 }

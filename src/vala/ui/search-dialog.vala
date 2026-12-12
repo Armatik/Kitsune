@@ -360,48 +360,6 @@ namespace Kitsune {
             }
         }
 
-        private string[] configured_categories () {
-            var ordered = SearchResults.ordered_categories (settings);
-            try {
-                var parser = new Json.Parser ();
-                parser.load_from_data (settings.get_string ("search-category-order"));
-                var root = parser.get_root ();
-                if (root != null && root.get_node_type () == Json.NodeType.ARRAY) {
-                    string[] configured = {};
-                    foreach (var node in root.get_array ().get_elements ()) {
-                        if (node.get_node_type () != Json.NodeType.VALUE ||
-                            node.get_value ().type () != typeof (string)) {
-                            continue;
-                        }
-                        string category = ((string) node.get_value ()).dup ();
-                        bool known = false;
-                        foreach (var candidate in ordered) {
-                            if (candidate == category) {
-                                known = true;
-                                break;
-                            }
-                        }
-                        if (!known) {
-                            continue;
-                        }
-                        bool duplicate = false;
-                        foreach (var existing in configured) {
-                            if (existing == category) {
-                                duplicate = true;
-                                break;
-                            }
-                        }
-                        if (!duplicate) {
-                            configured += category;
-                        }
-                    }
-                    return configured;
-                }
-            } catch (GLib.Error error) {
-            }
-            return ordered;
-        }
-
         private static string canonical_category (string category) {
             switch (category) {
                 case "anime": return "anime";
@@ -449,7 +407,7 @@ namespace Kitsune {
             clear_rows ();
             int total = 0;
             int index = 0;
-            foreach (var category in configured_categories ()) {
+            foreach (var category in SearchResults.ordered_categories (settings)) {
                 if (category_count (category) == 0) {
                     continue;
                 }
@@ -706,7 +664,6 @@ namespace Kitsune {
             button.add_css_class ("flat");
             button.add_css_class ("search-episode-btn");
             button.clicked.connect (() => {
-                close_for_navigation ();
                 quick_play_requested (meta, decision.ordinal);
             });
             return button;
@@ -845,7 +802,7 @@ namespace Kitsune {
             tab_buttons = {};
             string? first_visible = null;
             bool active_visible = false;
-            foreach (var category in configured_categories ()) {
+            foreach (var category in SearchResults.ordered_categories (settings)) {
                 var button = new Gtk.ToggleButton.with_label (category_label (category));
                 button.add_css_class ("pill");
                 button.add_css_class ("search-tab");
@@ -952,6 +909,16 @@ namespace Kitsune {
                 }
                 if (keyval == Gdk.Key.Right) {
                     switch_tab (1);
+                    return true;
+                }
+                if (keyval == Gdk.Key.BackSpace) {
+                    string text = search_entry.get_text ();
+                    if (text.length > 0) {
+                        int last = text.index_of_nth_char (text.char_count () - 1);
+                        search_entry.set_text (text.substring (0, last));
+                        search_entry.set_position (-1);
+                    }
+                    focus_search_entry ();
                     return true;
                 }
                 if (keyval >= 32 && (state & (Gdk.ModifierType.CONTROL_MASK |

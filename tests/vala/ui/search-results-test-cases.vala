@@ -118,9 +118,9 @@ namespace SearchResultsTests {
         // "с" игнорируется (1 символ), остаётся только тег "Синие" → 7 и 42.
         // Если бы "с" учитывался, он бы тоже матчил "Страшные сны" и не менял бы состав.
 
-        // Every eligible word must match: an unmatched word yields empty enrichment.
+        // Upstream skips eligible words with no matching tag release set.
         var unmatched = Kitsune.SearchResults.local (index, snapshot, "синие nonexistenttag");
-        assert (meta_ids (unmatched.anime) == "");
+        assert (meta_ids (unmatched.anime) == "7,42");
 
         // Null snapshot keeps release/genre/franchise categories and drops tag rows.
         var no_tags = Kitsune.SearchResults.local (index, null, "синие");
@@ -181,8 +181,12 @@ namespace SearchResultsTests {
         assert (schema != null);
         var settings = new GLib.Settings (schema.get_id ());
         settings.set_string ("search-category-order", "[\"tags\",\"mystery\",\"anime\",\"tags\"]");
-        assert (string.joinv (",", Kitsune.SearchResults.ordered_categories (settings)) == "tags,anime,genres,franchises");
+        assert (string.joinv (",", Kitsune.SearchResults.ordered_categories (settings)) == "tags,anime");
+        settings.set_string ("search-category-order", "[]");
+        assert (Kitsune.SearchResults.ordered_categories (settings).length == 0);
         settings.set_string ("search-category-order", "не json");
+        assert (string.joinv (",", Kitsune.SearchResults.ordered_categories (settings)) == "anime,genres,franchises,tags");
+        settings.set_string ("search-category-order", "{\"category\":\"tags\"}");
         assert (string.joinv (",", Kitsune.SearchResults.ordered_categories (settings)) == "anime,genres,franchises,tags");
     }
 

@@ -676,6 +676,15 @@ private void test_arrows_switch_visible_tabs_and_printable_focuses_entry () {
     assert (search_dialog_entry_focused (f.dialog));
     f.dialog.focus_search_entry ();
     assert (search_dialog_entry_focused (f.dialog));
+    list.grab_focus ();
+    assert (search_dialog_key (f.dialog, Gdk.Key.BackSpace));
+    assert (search_dialog_entry (f.dialog).get_text () == "fo");
+    assert (search_dialog_entry_focused (f.dialog));
+    f.dialog.set_query ("ф");
+    list.grab_focus ();
+    assert (search_dialog_key (f.dialog, Gdk.Key.BackSpace));
+    assert (search_dialog_entry (f.dialog).get_text () == "");
+    assert (search_dialog_entry_focused (f.dialog));
 }
 
 private void test_quick_play_decision_navigation_and_error () {
@@ -701,8 +710,10 @@ private void test_quick_play_decision_navigation_and_error () {
         }
     }
     assert (quick_count == 1);
-    assert (f.dialog.consume_navigation_close ());
+    assert (f.dialog.get_mapped ());
+    assert (!f.dialog.consume_navigation_close ());
     assert (search_dialog_entry (f.dialog).get_text () == "fox");
+    assert (search_dialog_row (f.dialog, "anime", "42") != null);
 
     f.dialog.prepare_for_present ();
     f.dialog.show_quick_play_error ();
