@@ -42,6 +42,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkChild] private unowned Adw.SplitButton tag_split_btn;
     [GtkChild] private unowned Gtk.Box episodes_controls;
     [GtkChild] private unowned Gtk.SearchEntry episodes_search;
+    [GtkChild] private unowned Gtk.FlowBox episodes_grid;
+    [GtkChild] private unowned Gtk.Picture gradient_bg;
 
     public signal void related_activated (Release release);
     public signal void home_requested ();
@@ -53,10 +55,26 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     public ApiClient client { get; construct; }
     public ImageLoader image_loader { get; construct; }
     public Library? library { get; construct; }
+    public GLib.Settings settings { get; construct; }
+    public ImageLoader preview_image_loader { get; construct; }
+    private string episodes_view_mode = "list";
     private TagPopover? tag_popover = null;
     private Adw.WrapBox? tag_pills_wrap = null;
     private Adw.ToggleGroup? episodes_filter = null;
+    private Adw.ToggleGroup? episodes_view_toggle = null;
+    private Gtk.MenuButton? episodes_filter_menu = null;
+    private Gtk.ListBox? episodes_filter_menu_list = null;
+    private Gtk.Box? episodes_filter_check_rows = null;
+    private Gtk.Button? episodes_sort_button = null;
+    private ulong episodes_view_handler = 0;
+    private ulong settings_handler = 0;
+    private ulong blur_handler = 0;
+    private string[] episodes_filter_names = { "all", "watched", "unwatched" };
+    private string[] episodes_filter_labels = { "All", "Watched", "Unwatched" };
     private string watch_filter = "all";
+    private string search_text = "";
+    public string search_proxy { get; set; default = ""; }
+    private bool sort_newest_first = false;
     private ulong tags_handler = 0;
     private ulong positions_handler = 0;
     private ulong collection_moved_handler = 0;
@@ -78,7 +96,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private bool disposed = false;
 
     public ReleaseView (Release release, ApiClient client, ImageLoader image_loader,
-                        Library? library = null) {
+                        Library? library = null,
+                        GLib.Settings? settings = null,
+                        ImageLoader? preview_image_loader = null) {
         Release resolved = release;
         if (library != null) {
             var cached = library.release_cache.get (resolved.id);
@@ -90,18 +110,30 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             }
         }
         Object (title: resolved.name.main, release: resolved, client: client,
-                image_loader: image_loader, library: library);
+                image_loader: image_loader, library: library,
+                settings: settings, preview_image_loader: preview_image_loader);
     }
 
     construct {
+        if (settings == null) {
+            settings = new GLib.Settings ("net.armatik.Kitsune");
+        }
+        if (preview_image_loader == null) {
+            preview_image_loader = image_loader;
+        }
+        episodes_view_mode = episodes_view ();
+        settings.notify["episodes-view"].connect (on_episodes_view_setting_changed);
+        settings.notify["blur-unwatched-episodes"].connect (on_blur_setting_changed);
         if (library != null) {
             tag_popover = new TagPopover (release.id, library);
             collection_moved_handler = connect_collection_moved (tag_popover, this);
             tag_split_btn.popover = tag_popover;
             tag_split_btn.visible = true;
-            setup_episodes_controls ();
-            episodes_toolbar.visible = true;
-            update_favorite_icon ();
+        }
+        setup_episodes_controls ();
+        episodes_toolbar.visible = true;
+        update_favorite_icon ();
+        if (library != null) {
             tags_handler = library.tags_changed.connect (on_library_tags_changed);
             positions_handler = library.positions_changed.connect (on_library_positions_changed);
             if (!list_progress_css_registered) {
@@ -111,9 +143,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                     Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
                 list_progress_css_registered = true;
             }
-        } else {
-            tag_split_btn.visible = false;
-            episodes_toolbar.visible = false;
         }
         setup_tabs ();
         populate_release ();
@@ -162,7 +191,44 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             }
             episodes_filter = null;
         }
+        if (episodes_view_toggle != null) {
+            if (episodes_view_handler != 0) {
+                GLib.SignalHandler.disconnect (episodes_view_toggle, episodes_view_handler);
+                episodes_view_handler = 0;
+            }
+            episodes_view_toggle = null;
+        }
+        if (settings != null) {
+            settings.notify["episodes-view"].disconnect (on_episodes_view_setting_changed);
+            settings.notify["blur-unwatched-episodes"].disconnect (on_blur_setting_changed);
+        }
         base.dispose ();
+    }
+
+    private string episodes_view () {
+        string saved = settings.get_string ("episodes-view");
+        return saved == "list" || saved == "grid" ? saved : "list";
+    }
+
+    private void on_episodes_view_setting_changed () {
+        string saved = episodes_view ();
+        if (saved == episodes_view_mode) {
+            return;
+        }
+        episodes_view_mode = saved;
+        if (episodes_view_toggle != null) {
+            episodes_view_mode = "list";
+            episodes_view_toggle.active_name = "list";
+            episodes_view_mode = saved;
+            episodes_view_toggle.active_name = episodes_view_mode;
+        }
+        populate_episodes ();
+    }
+
+    private void on_blur_setting_changed () {
+        if (episodes_view_mode == "grid") {
+            populate_episodes ();
+        }
     }
 
     private void setup_header_status () {
@@ -361,27 +427,32 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
 
     private void populate_episodes () {
         clear_list (episodes_list);
+        clear_grid (episodes_grid);
         var data = watch_data ();
-        bool empty = release.episodes.length == 0;
-        episodes_empty.visible = empty;
-        episodes_list.visible = !empty;
-        foreach (var episode in release.episodes) {
+        var filtered = EpisodeFlows.filter (release.episodes, watch_filter, search_text,
+                                            sort_newest_first, data);
+        update_empty_placeholder (filtered);
+        if (episodes_view_mode == "grid") {
+            foreach (var episode in filtered) {
+                double pos = data.contains (episode.ordinal) ? data.lookup (episode.ordinal) : 0.0;
+                var card = new EpisodePreviewCard (preview_image_loader);
+                card.set_episode (episode, pos, settings.get_boolean ("blur-unwatched-episodes"));
+                var weak_view = GLib.WeakRef (this);
+                card.episode_activated.connect ((activated) => {
+                    var target = weak_view.get () as ReleaseView;
+                    if (target != null) {
+                        target.episode_activated (target.release, activated);
+                    }
+                });
+                episodes_grid.append (card);
+            }
+            return;
+        }
+        foreach (var episode in filtered) {
             double pos = data.contains (episode.ordinal) ? data.lookup (episode.ordinal) : 0.0;
-            if (watch_filter == "watched" && pos == 0.0) {
-                continue;
-            }
-            if (watch_filter == "unwatched" && pos != 0.0) {
-                continue;
-            }
-            string ordinal = episode.ordinal == (int) episode.ordinal
-                ? ((int) episode.ordinal).to_string ()
-                : episode.ordinal.to_string ();
-            string title = episode.name != null && episode.name.length > 0
-                ? "%s. %s".printf (ordinal, episode.name)
-                : library != null ? "%s. Episode %s".printf (ordinal, ordinal) : "Episode %s".printf (ordinal);
             var row = new Adw.ActionRow () {
-                title = title,
-                subtitle = episode_subtitle (episode, pos),
+                title = EpisodeFlows.title (episode),
+                subtitle = EpisodeFlows.subtitle (episode, pos),
                 use_markup = false
             };
             row.activatable = true;
@@ -410,6 +481,23 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
     }
 
+    private void update_empty_placeholder (Episode[] filtered) {
+        bool empty = filtered.length == 0;
+        if (empty) {
+            episodes_empty.label = release.episodes.length == 0
+                ? _("Nothing here yet")
+                : _("No episodes match your search or filter");
+        }
+        episodes_empty.visible = empty;
+        if (episodes_view_mode == "grid") {
+            episodes_grid.visible = !empty;
+            episodes_list.visible = false;
+        } else {
+            episodes_list.visible = !empty;
+            episodes_grid.visible = false;
+        }
+    }
+
     private static void connect_episode_row (Adw.ActionRow row, ReleaseView view, Episode episode) {
         var weak_view = GLib.WeakRef (view);
         row.activated.connect (() => {
@@ -428,33 +516,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             }
         }
         return table;
-    }
-
-    private static string episode_subtitle (Episode episode, double pos) {
-        string[] parts = {};
-        int duration = episode.duration ?? 0;
-        if (WatchPositions.is_completed (pos, duration)) {
-            parts += duration > 0 ? "Watched (%d min)".printf (duration / 60) : "Watched";
-        } else if (pos > 0.0 && duration > 0) {
-            int remaining_min = (int) (duration > pos ? duration - pos : 0.0) / 60;
-            parts += "Remaining: %d min of %d min".printf (remaining_min, duration / 60);
-        } else if (duration > 0) {
-            parts += "%d min".printf (duration / 60);
-        }
-        string[] qualities = {};
-        if (episode.hls_1080 != null) {
-            qualities += "1080p";
-        }
-        if (episode.hls_720 != null) {
-            qualities += "720p";
-        }
-        if (episode.hls_480 != null) {
-            qualities += "480p";
-        }
-        if (qualities.length > 0) {
-            parts += string.joinv (" / ", qualities);
-        }
-        return parts.length > 0 ? string.joinv (" — ", parts) : "";
     }
 
     private void populate_team () {
@@ -858,6 +919,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_apply () {
         narrow_mode = true;
+        if (episodes_filter != null) {
+            episodes_filter.visible = false;
+        }
+        if (episodes_filter_menu != null) {
+            episodes_filter_menu.visible = true;
+        }
+        episodes_toolbar.reorder_child_after (episodes_controls, null);
+        episodes_controls.halign = Gtk.Align.CENTER;
         update_tag_pills ();
         update_toolbar ();
     }
@@ -865,6 +934,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_unapply () {
         narrow_mode = false;
+        if (episodes_filter != null) {
+            episodes_filter.visible = true;
+        }
+        if (episodes_filter_menu != null) {
+            episodes_filter_menu.visible = false;
+        }
+        episodes_toolbar.reorder_child_after (episodes_controls, episodes_search);
+        episodes_controls.halign = Gtk.Align.FILL;
         update_tag_pills ();
         update_toolbar ();
     }
@@ -969,7 +1046,26 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void setup_episodes_controls () {
-        episodes_search.visible = false;
+        episodes_search.visible = true;
+        episodes_search.set_text ("");
+        episodes_search.search_changed.connect (() => {
+            search_text = episodes_search.get_text ().strip ();
+            populate_episodes ();
+        });
+        notify["search-proxy"].connect (() => {
+            search_text = search_proxy.strip ();
+            populate_episodes ();
+        });
+        episodes_search.notify["text"].connect (() => {
+            search_text = episodes_search.get_text ().strip ();
+            populate_episodes ();
+        });
+        episodes_search.bind_property ("text", this, "search-proxy",
+            GLib.BindingFlags.SYNC_CREATE | GLib.BindingFlags.BIDIRECTIONAL);
+        notify["search-proxy"].connect (() => {
+            search_text = search_proxy.strip ();
+            populate_episodes ();
+        });
         episodes_controls.spacing = 6;
         episodes_filter = new Adw.ToggleGroup ();
         episodes_filter.add (new Adw.Toggle () { name = "all", label = "All" });
@@ -978,6 +1074,67 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         episodes_filter.active_name = "all";
         episodes_filter_handler = connect_episodes_filter (episodes_filter, this);
         episodes_controls.append (episodes_filter);
+
+        episodes_filter_menu = new Gtk.MenuButton () {
+            icon_name = "net.armatik.Kitsune.funnel-symbolic",
+            tooltip_text = "Filter episodes",
+            visible = false
+        };
+        episodes_filter_menu_list = new Gtk.ListBox () {
+            selection_mode = Gtk.SelectionMode.NONE
+        };
+        episodes_filter_menu_list.add_css_class ("boxed-list");
+        episodes_filter_check_rows = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        episodes_filter_menu_list.row_activated.connect ((row) => {
+            int index = row.get_index ();
+            if (index < 0 || index >= episodes_filter_names.length) {
+                return;
+            }
+            string name = episodes_filter_names[index];
+            watch_filter = name;
+            episodes_filter.active_name = name;
+            update_filter_menu_checks ();
+            episodes_filter_menu.popdown ();
+            populate_episodes ();
+        });
+        var popover = new Gtk.Popover ();
+        popover.set_child (episodes_filter_menu_list);
+        episodes_filter_menu.set_popover (popover);
+        episodes_controls.append (episodes_filter_menu);
+        update_filter_menu_checks ();
+
+        var sort_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+            css_classes = { "linked" }
+        };
+        episodes_sort_button = new Gtk.Button () {
+            icon_name = "view-sort-descending-symbolic",
+            tooltip_text = "Newest first"
+        };
+        episodes_sort_button.clicked.connect (() => {
+            sort_newest_first = !sort_newest_first;
+            episodes_sort_button.icon_name = sort_newest_first
+                ? "view-sort-ascending-symbolic"
+                : "view-sort-descending-symbolic";
+            episodes_sort_button.tooltip_text = sort_newest_first ? "Oldest first" : "Newest first";
+            populate_episodes ();
+        });
+        sort_box.append (episodes_sort_button);
+        episodes_controls.append (sort_box);
+
+        episodes_view_toggle = new Adw.ToggleGroup ();
+        episodes_view_toggle.add (new Adw.Toggle () {
+            name = "list",
+            icon_name = "net.armatik.Kitsune.view-list-symbolic",
+            tooltip = "List view"
+        });
+        episodes_view_toggle.add (new Adw.Toggle () {
+            name = "grid",
+            icon_name = "net.armatik.Kitsune.view-grid-symbolic",
+            tooltip = "Grid view"
+        });
+        episodes_view_toggle.active_name = episodes_view_mode;
+        episodes_view_handler = connect_episodes_view_toggle (episodes_view_toggle, this);
+        episodes_controls.append (episodes_view_toggle);
 
         var mark_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { css_classes = { "linked" } };
         var mark_all = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
@@ -1002,6 +1159,42 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 target.populate_episodes ();
             }
         });
+    }
+
+    private static ulong connect_episodes_view_toggle (Adw.ToggleGroup toggle, ReleaseView view) {
+        var weak_view = GLib.WeakRef (view);
+        return toggle.notify["active-name"].connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target == null) {
+                return;
+            }
+            string name = toggle.active_name ?? "list";
+            if (name != target.episodes_view_mode) {
+                target.episodes_view_mode = name;
+                target.settings.set_string ("episodes-view", name);
+            }
+            target.populate_episodes ();
+        });
+    }
+
+    private void update_filter_menu_checks () {
+        if (episodes_filter_menu_list == null) {
+            return;
+        }
+        Gtk.Widget? child;
+        while ((child = episodes_filter_menu_list.get_first_child ()) != null) {
+            episodes_filter_menu_list.remove (child);
+        }
+        for (uint index = 0; index < episodes_filter_names.length; index++) {
+            var row = new Adw.ActionRow () {
+                title = episodes_filter_labels[index],
+                activatable = true
+            };
+            if (episodes_filter_names[index] == watch_filter) {
+                row.add_prefix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic"));
+            }
+            episodes_filter_menu_list.append (row);
+        }
     }
 
     private void on_mark_all_watched () {
@@ -1079,6 +1272,13 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         Gtk.Widget? child;
         while ((child = box.get_first_child ()) != null) {
             box.remove (child);
+        }
+    }
+
+    private static void clear_grid (Gtk.FlowBox grid) {
+        Gtk.Widget? child;
+        while ((child = grid.get_first_child ()) != null) {
+            grid.remove (child);
         }
     }
 

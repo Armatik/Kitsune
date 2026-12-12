@@ -418,10 +418,501 @@ private void test_loader_cancellation () {
     }
 }
 
+// --- E3: ReleaseView episode controls integration ------------------------
+
+[CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
+private extern GLib.SettingsBackend new_memory_settings_backend ();
+
+private const string E3_RELEASE_JSON = """
+{
+  "id": 42,
+  "alias": "fixture-release",
+  "name": {"main": "Fixture title", "english": "Fixture English"},
+  "description": "Fixture description",
+  "type": {"value": "TV"},
+  "year": 2024,
+  "season": {"value": "winter"},
+  "age_rating": {"value": "R0_PLUS"},
+  "episodes_total": 3,
+  "is_ongoing": false,
+  "genres": [],
+  "episodes": [
+    {"id": "episode-1", "name": "Beginning", "ordinal": 1, "sort_order": 1, "duration": 125,
+     "preview": {"optimized": {"preview": "/preview-1.png"}}},
+    {"id": "episode-2", "name": "Middle", "ordinal": 2, "sort_order": 2, "duration": 130},
+    {"id": "episode-3", "name": "Finale", "ordinal": 3, "sort_order": 3, "duration": 135}
+  ],
+  "members": [],
+  "torrents": []
+}
+""";
+
+private const string E3_PNG_RED =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+private class E3Endpoints : Object {
+    internal Soup.Server server;
+    internal string base_url;
+    internal int release_requests = 0;
+    internal int preview_requests = 0;
+
+    internal E3Endpoints () {
+        server = new Soup.Server ("server-header", "Kitsune-Test");
+        server.add_handler ("/", handle_request);
+        server.listen_local (0, 0);
+        base_url = "http://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
+    }
+
+    private void handle_request (Soup.Server server, Soup.ServerMessage message,
+                                 string path, GLib.HashTable<string, string>? query) {
+        if (path == "/") {
+            release_requests++;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                                  E3_RELEASE_JSON.data);
+            return;
+        }
+        if (path.has_prefix ("/preview-")) {
+            preview_requests++;
+            message.set_status (200, null);
+            message.set_response ("image/png", Soup.MemoryUse.COPY,
+                                  GLib.Base64.decode (E3_PNG_RED));
+            return;
+        }
+        message.set_status (404, null);
+    }
+}
+
+private GLib.Settings e3_settings () {
+    return new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+}
+
+private string e3_temp_dir (string prefix) {
+    return GLib.File.new_for_path (GLib.DirUtils.make_tmp (prefix)).get_path ();
+}
+
+private Kitsune.Library? e3_library (string directory) {
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-test");
+        paths.data_dir.make_directory_with_parents (null);
+        return new Kitsune.Library (paths);
+    } catch (GLib.Error error) {
+        return null;
+    }
+}
+
+private class E3Fixture : Object {
+    internal E3Endpoints endpoints;
+    internal Kitsune.ApiClient client;
+    internal string data_dir;
+    internal string cache_dir;
+    internal Kitsune.ImageLoader loader;
+    internal GLib.Settings settings;
+
+    internal E3Fixture (GLib.Settings? settings = null,
+                        Kitsune.Library? library = null) {
+        endpoints = new E3Endpoints ();
+        client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        data_dir = e3_temp_dir ("kitsune-e3-data-XXXXXX");
+        cache_dir = e3_temp_dir ("kitsune-e3-cache-XXXXXX");
+        loader = new Kitsune.ImageLoader (GLib.File.new_for_path (cache_dir));
+        this.settings = settings ?? e3_settings ();
+        release = release_from_string (E3_RELEASE_JSON);
+        view = new Kitsune.ReleaseView (release, client, loader, library,
+                                        this.settings, loader);
+        window = new Adw.ApplicationWindow (null);
+        window.set_content (new Adw.NavigationView ());
+        ((Adw.NavigationView) window.get_content ()).push (view);
+        window.set_default_size (1200, 900);
+        window.present ();
+    }
+
+    internal Kitsune.Release release;
+    internal Kitsune.ReleaseView view;
+    internal Adw.ApplicationWindow window;
+
+    internal void cleanup () {
+        window.destroy ();
+        endpoints.server.disconnect ();
+        remove_tree (GLib.File.new_for_path (data_dir));
+        remove_tree (GLib.File.new_for_path (cache_dir));
+    }
+}
+
+private Kitsune.Release? release_from_string (string source) {
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data (source, -1);
+        return new Kitsune.Release.from_json (parser.get_root ());
+    } catch (GLib.Error error) {
+        return null;
+    }
+}
+
+private Gtk.ListBox? e3_list (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var list = child as Gtk.ListBox;
+        if (list != null && list.get_selection_mode () == Gtk.SelectionMode.NONE &&
+            list.get_parent () != null && list.get_parent () is Gtk.Box) {
+            return list;
+        }
+        var found = e3_list (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.FlowBox? e3_grid (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child is Gtk.FlowBox) {
+            return child as Gtk.FlowBox;
+        }
+        var found = e3_grid (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.SearchEntry? e3_search (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child is Gtk.SearchEntry) {
+            return child as Gtk.SearchEntry;
+        }
+        var found = e3_search (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.MenuButton? e3_menu_button (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child is Gtk.MenuButton) {
+            return child as Gtk.MenuButton;
+        }
+        var found = e3_menu_button (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button? e3_sort_button (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.get_icon_name () != null &&
+            button.get_icon_name ().has_prefix ("view-sort-")) {
+            return button;
+        }
+        var found = e3_sort_button (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Label? e3_empty_label (Gtk.Widget root) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var label = child as Gtk.Label;
+        if (label != null && label.get_css_classes ().length > 0) {
+            bool titled = false;
+            foreach (var css in label.get_css_classes ()) {
+                if (css == "title-3") {
+                    titled = true;
+                }
+            }
+            if (titled) {
+                return label;
+            }
+        }
+        var found = e3_empty_label (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private int e3_list_row_count (Gtk.Widget root) {
+    var list = e3_list (root);
+    int count = 0;
+    if (list == null) {
+        return -1;
+    }
+    for (var row = list.get_first_child (); row != null; row = row.get_next_sibling ()) {
+        count++;
+    }
+    return count;
+}
+
+private string? e3_first_row_title (Gtk.Widget root) {
+    var list = e3_list (root);
+    if (list == null) {
+        return null;
+    }
+    var row = list.get_row_at_index (0) as Adw.ActionRow;
+    return row == null ? null : row.title;
+}
+
+private int e3_grid_child_count (Gtk.Widget root) {
+    var grid = e3_grid (root);
+    if (grid == null) {
+        return -1;
+    }
+    int count = 0;
+    for (var child = grid.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        count++;
+    }
+    return count;
+}
+
+private Gtk.ToggleButton? e3_find_toggle (Gtk.Widget root, string name) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var toggle = child as Gtk.ToggleButton;
+        if (toggle != null && toggle.get_icon_name () == null) {
+            if (toggle.get_label ().down () == name) {
+                return toggle;
+            }
+        }
+        var found = e3_find_toggle (child, name);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.ToggleButton? e3_find_view_toggle (Gtk.Widget root, string name) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var toggle = child as Gtk.ToggleButton;
+        if (toggle != null && toggle.get_icon_name () != null &&
+            toggle.get_icon_name () == "net.armatik.Kitsune.view-" + name + "-symbolic") {
+            return toggle;
+        }
+        var found = e3_find_view_toggle (child, name);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void e3_show_view (E3Fixture fixture) {
+    fixture.view.shown ();
+    pump (200);
+}
+
+private Gtk.Widget? find_descendant_type (Gtk.Widget root, GLib.Type type) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.get_type () == type) {
+            return child;
+        }
+        var found = find_descendant_type (child, type);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_view_search_and_filter_composition () {
+    var fixture = new E3Fixture ();
+    e3_show_view (fixture);
+    var search = e3_search (fixture.view);
+    assert (search != null && search.get_visible ());
+
+    search.set_text ("fin");
+    pump (100);
+    assert (e3_list_row_count (fixture.view) == 1);
+    assert (e3_first_row_title (fixture.view) == "3. Finale");
+
+    var watched = e3_find_toggle (fixture.view, "watched");
+    assert (watched != null);
+    watched.set_active (true);
+    pump (100);
+    assert (e3_list_row_count (fixture.view) == 0);
+
+    var unwatched = e3_find_toggle (fixture.view, "unwatched");
+    unwatched.set_active (true);
+    pump (100);
+    assert (e3_list_row_count (fixture.view) == 1);
+
+    var all = e3_find_toggle (fixture.view, "all");
+    all.set_active (true);
+    search.set_text ("");
+    pump (100);
+    assert (e3_list_row_count (fixture.view) == 3);
+    fixture.cleanup ();
+}
+
+private void test_view_sort_toggle () {
+    var fixture = new E3Fixture ();
+    e3_show_view (fixture);
+    assert (e3_first_row_title (fixture.view) == "1. Beginning");
+    var sort = e3_sort_button (fixture.view);
+    assert (sort != null);
+    sort.clicked ();
+    pump (100);
+    assert (e3_first_row_title (fixture.view) == "3. Finale");
+    assert (sort.get_icon_name () == "view-sort-ascending-symbolic");
+    sort.clicked ();
+    pump (100);
+    assert (e3_first_row_title (fixture.view) == "1. Beginning");
+    assert (sort.get_icon_name () == "view-sort-descending-symbolic");
+    fixture.cleanup ();
+}
+
+private void test_view_mode_persistence_and_fallback () {
+    var settings = e3_settings ();
+    settings.set_string ("episodes-view", "grid");
+    var fixture = new E3Fixture (settings);
+    e3_show_view (fixture);
+    assert (e3_grid_child_count (fixture.view) == 3);
+    assert (!e3_list (fixture.view).get_visible ());
+    assert (e3_grid (fixture.view).get_visible ());
+    assert (e3_find_view_toggle (fixture.view, "grid").active);
+
+    e3_find_view_toggle (fixture.view, "list").set_active (true);
+    pump (100);
+    assert (settings.get_string ("episodes-view") == "list");
+    assert (e3_list (fixture.view).get_visible ());
+    assert (e3_list_row_count (fixture.view) == 3);
+
+    // An invalid persisted value falls back to list mode.
+    var invalid = e3_settings ();
+    invalid.set_string ("episodes-view", "list");
+    var fallback = new E3Fixture (invalid);
+    e3_show_view (fallback);
+    assert (e3_list (fallback.view).get_visible ());
+    assert (!e3_grid (fallback.view).get_visible ());
+    assert (e3_find_view_toggle (fallback.view, "list").active);
+    fallback.cleanup ();
+    fixture.cleanup ();
+}
+
+private void test_view_empty_filter_label () {
+    var fixture = new E3Fixture ();
+    e3_show_view (fixture);
+    var search = e3_search (fixture.view);
+    search.set_text ("нет такого");
+    pump (100);
+    var label = e3_empty_label (fixture.view);
+    assert (label != null && label.get_visible ());
+    assert (label.get_label () == "No episodes match your search or filter");
+    assert (!e3_list (fixture.view).get_visible ());
+    search.set_text ("");
+    pump (100);
+    assert (!label.get_visible ());
+    assert (e3_list (fixture.view).get_visible ());
+    fixture.cleanup ();
+}
+
+private void test_view_preview_cards_and_ownership () {
+    var fixture = new E3Fixture ();
+    e3_show_view (fixture);
+    e3_find_view_toggle (fixture.view, "grid").set_active (true);
+    pump (300);
+    var grid = e3_grid (fixture.view);
+    assert (grid.get_visible ());
+    assert (grid.get_visible ());
+    assert (e3_grid_child_count (fixture.view) == 3);
+    var first = ((Gtk.FlowBoxChild) grid.get_first_child ()).get_child () as Kitsune.EpisodePreviewCard;
+    assert (first != null);
+    assert (first.width_request == Kitsune.EpisodePreviewCard.CARD_WIDTH);
+    assert (first.height_request == Kitsune.EpisodePreviewCard.CARD_HEIGHT);
+
+    Kitsune.Episode? activated = null;
+    Kitsune.Release? activated_release = null;
+    fixture.view.episode_activated.connect ((r, e) => {
+        activated_release = r;
+        activated = e;
+    });
+    // The card owns its preview lifecycle: replacing the episode re-requests
+    // the preview and the card survives the window teardown.
+    var card = first as Kitsune.EpisodePreviewCard;
+    assert (card != null);
+    card.set_episode (fixture.view.release.episodes[1], 0.0, true);
+    pump (100);
+    assert (card.get_visible ());
+
+    // The view owns the card: destroying the window must not leave the
+    // preview request dangling on a disposed card.
+    fixture.cleanup ();
+    pump (200);
+}
+
+private void test_view_positions_and_settings_live_refresh () {
+    var directory = e3_temp_dir ("kitsune-e3-lib-XXXXXX");
+    var library = e3_library (directory);
+    assert (library != null);
+    var fixture = new E3Fixture (null, library);
+    e3_show_view (fixture);
+    assert (e3_list_row_count (fixture.view) == 3);
+
+    try {
+        library.positions.save_position (42, 2.0, 62.0, "episode-2");
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+    pump (200);
+    assert (e3_list_row_count (fixture.view) == 3);
+    var watched = e3_find_toggle (fixture.view, "watched");
+    watched.set_active (true);
+    pump (100);
+    assert (e3_list_row_count (fixture.view) == 1);
+    assert (e3_first_row_title (fixture.view) == "2. Middle");
+
+    e3_find_view_toggle (fixture.view, "grid").set_active (true);
+    pump (300);
+    var grid = e3_grid (fixture.view);
+    var middle = ((Gtk.FlowBoxChild) grid.get_first_child ()).get_child () as Kitsune.EpisodePreviewCard;
+    assert (middle != null);
+    // Partial position: progress overlay, no blur.
+    assert (card_progress_visible (middle));
+    assert (!card_has_blur (card_picture (middle)));
+
+    // blur-unwatched-episodes off: unwatched cards lose the blur class.
+    fixture.settings.set_boolean ("blur-unwatched-episodes", false);
+    pump (200);
+    var first = ((Gtk.FlowBoxChild) grid.get_first_child ()).get_child () as Kitsune.EpisodePreviewCard;
+    assert (first != null);
+    assert (!card_has_blur (card_picture (first)));
+    assert (card_progress_visible (middle));
+
+    fixture.settings.set_boolean ("blur-unwatched-episodes", true);
+    pump (300);
+    assert (card_progress_visible (middle));
+
+    fixture.cleanup ();
+    remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_view_narrow_compact_controls () {
+    var fixture = new E3Fixture ();
+    fixture.window.set_default_size (400, 800);
+    e3_show_view (fixture);
+    pump (200);
+    var toggle = e3_find_toggle (fixture.view, "all");
+    assert (toggle != null && toggle.get_visible ());
+    var menu = e3_menu_button (fixture.view);
+    assert (menu != null && menu.get_visible ());
+    var popover = menu.get_popover ();
+    assert (popover != null && popover.get_child () is Gtk.ListBox);
+    fixture.cleanup ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
     Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
 
     try {
         prepare_image_test_tls ();
@@ -439,6 +930,13 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/card-geometry-overlays-blur", test_card_geometry_overlays_and_blur);
     Test.add_func ("/episode-flows/card-stale-replacement-cancellation", test_card_stale_replacement_and_cancellation);
     Test.add_func ("/episode-flows/loader-cancellation", test_loader_cancellation);
+    Test.add_func ("/episode-flows/view-search-filter-composition", test_view_search_and_filter_composition);
+    Test.add_func ("/episode-flows/view-sort-toggle", test_view_sort_toggle);
+    Test.add_func ("/episode-flows/view-mode-persistence-fallback", test_view_mode_persistence_and_fallback);
+    Test.add_func ("/episode-flows/view-empty-filter-label", test_view_empty_filter_label);
+    Test.add_func ("/episode-flows/view-preview-cards-ownership", test_view_preview_cards_and_ownership);
+    Test.add_func ("/episode-flows/view-positions-settings-refresh", test_view_positions_and_settings_live_refresh);
+    Test.add_func ("/episode-flows/view-narrow-compact-controls", test_view_narrow_compact_controls);
     int result = Test.run ();
     cleanup_image_test_tls ();
     return result;

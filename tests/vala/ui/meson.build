@@ -221,6 +221,9 @@ test('vala_release_actions', vala_release_actions_tests,
 vala_episode_flows_tests = executable('vala-episode-flows-tests',
   'test_episode_flows.vala',
   'image-test-utils.vala',
+  kitsune_vala_resources,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
   dependencies: kitsune_vala_dep,
 )
 
