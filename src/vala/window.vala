@@ -52,6 +52,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private GLib.Cancellable? filter_metadata_cancellable = null;
     private uint filter_metadata_generation = 0;
     private SearchDialog? active_search_dialog = null;
+    private ulong[] search_dialog_handlers = {};
+    private uint _quick_play_generation = 0;
+    private GLib.Cancellable? quick_play_cancellable = null;
+    public uint quick_play_generation { get { return _quick_play_generation; } }
     private TagsView? tags_view = null;
     private GenresView? genres_view = null;
     private FranchisesView? franchises_view = null;
@@ -175,6 +179,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         nav_view.popped.connect ((page) => {
             if (page == active_player_view) {
                 stop_active_player ();
+            }
+            var dialog = active_search_dialog;
+            if (dialog != null && nav_view.visible_page.tag == "main" &&
+                dialog.consume_navigation_close ()) {
+                present_search_dialog (dialog);
             }
         });
         if (library != null) {
@@ -854,6 +863,104 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         nav_view.push (view);
     }
 
+    public void show_release_and_play (Release release, Episode episode) {
+        show_release (release);
+        play_episode (release, episode);
+    }
+
+    private void show_search_release (ReleaseMeta meta) {
+        var release = new Release ();
+        release.id = meta.id;
+        release.name = meta.name;
+        release.description = meta.description;
+        release.poster_preview = meta.poster_preview;
+        release.type = meta.type;
+        release.year = meta.year;
+        release.is_adult = meta.is_adult;
+        release.episodes_total = meta.episodes_total;
+        release.is_ongoing = meta.is_ongoing;
+        show_release (release);
+    }
+
+    private void show_search_genre (Genre genre) {
+        var view = new GenreReleasesView (genre, client, image_loader);
+        view.release_activated.connect (show_release);
+        view.set_narrow (narrow);
+        nav_view.push (new Adw.NavigationPage (view, genre.name));
+    }
+
+    private void show_search_franchise (Franchise franchise) {
+        var view = new FranchiseReleasesView (franchise, client, image_loader);
+        view.release_activated.connect (show_release);
+        view.set_narrow (narrow);
+        nav_view.push (new Adw.NavigationPage (view, franchise.name));
+    }
+
+    private void invalidate_quick_play () {
+        _quick_play_generation++;
+        if (quick_play_cancellable != null) {
+            quick_play_cancellable.cancel ();
+            quick_play_cancellable = null;
+        }
+    }
+
+    private async void resolve_quick_play (ReleaseMeta meta, double ordinal) {
+        invalidate_quick_play ();
+        uint generation = _quick_play_generation;
+        var cancellable = new GLib.Cancellable ();
+        quick_play_cancellable = cancellable;
+        var dialog = active_search_dialog;
+        if (library == null) {
+            if (dialog != null) {
+                dialog.show_quick_play_error ();
+            }
+            return;
+        }
+
+        try {
+            var raw = library.release_cache.get (meta.id);
+            if (raw == null) {
+                raw = yield client.get_release_raw (meta.id.to_string (), cancellable);
+                if (generation != _quick_play_generation || cancellable.is_cancelled ()) {
+                    return;
+                }
+                library.release_cache.save (meta.id, raw);
+            }
+            var release = new Release.from_json (raw);
+            Episode? selected = null;
+            foreach (var episode in release.episodes) {
+                if (episode.ordinal == ordinal) {
+                    selected = episode;
+                    break;
+                }
+            }
+            if (generation != _quick_play_generation || cancellable.is_cancelled ()) {
+                return;
+            }
+            quick_play_cancellable = null;
+            if (selected == null || dialog == null || dialog != active_search_dialog) {
+                if (dialog != null && dialog == active_search_dialog) {
+                    dialog.show_quick_play_error ();
+                }
+                return;
+            }
+            dialog.close_for_navigation ();
+            show_release_and_play (release, selected);
+        } catch (GLib.Error error) {
+            if (generation != _quick_play_generation || cancellable.is_cancelled () ||
+                (error is ApiError && error.code == ApiError.CANCELLED) ||
+                error.matches (GLib.IOError.quark (), GLib.IOError.CANCELLED)) {
+                return;
+            }
+            if (quick_play_cancellable == cancellable) {
+                quick_play_cancellable = null;
+            }
+            if (dialog != null && dialog == active_search_dialog) {
+                dialog.show_quick_play_error ();
+            }
+        }
+    }
+
     private void navigate_to_tag (Tag tag) {
         if (library == null) {
             return;
@@ -1189,9 +1296,14 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             active_auth_dialog = null;
             dialog.close ();
         }
+        invalidate_quick_play ();
         if (active_search_dialog != null) {
             var dialog = active_search_dialog;
             active_search_dialog = null;
+            foreach (var handler in search_dialog_handlers) {
+                GLib.SignalHandler.disconnect (dialog, handler);
+            }
+            search_dialog_handlers = {};
             dialog.close ();
         }
         base.dispose ();
@@ -1249,6 +1361,28 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         catalog_view.apply_filters (filters);
     }
 
+    private void present_search_dialog (SearchDialog dialog) {
+        dialog.prepare_for_present ();
+        dialog.present (this);
+        dialog.focus_search_entry ();
+    }
+
+    private void connect_search_dialog (SearchDialog dialog) {
+        search_dialog_handlers += dialog.request_invalidated.connect (invalidate_quick_play);
+        search_dialog_handlers += dialog.release_activated.connect (show_search_release);
+        search_dialog_handlers += dialog.genre_activated.connect (show_search_genre);
+        search_dialog_handlers += dialog.franchise_activated.connect (show_search_franchise);
+        search_dialog_handlers += dialog.tag_activated.connect (navigate_to_tag);
+        search_dialog_handlers += dialog.quick_play_requested.connect ((meta, ordinal) => {
+            resolve_quick_play.begin (meta, ordinal);
+        });
+        search_dialog_handlers += dialog.closed.connect (() => {
+            if (quick_play_cancellable != null) {
+                invalidate_quick_play ();
+            }
+        });
+    }
+
     [GtkCallback]
     private void on_search_clicked () {
         if (active_search_dialog == null) {
@@ -1256,10 +1390,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 return;
             }
             active_search_dialog = new SearchDialog (client, image_loader, library, settings);
+            connect_search_dialog (active_search_dialog);
         }
-        active_search_dialog.prepare_for_present ();
-        active_search_dialog.present (this);
-        active_search_dialog.focus_search_entry ();
+        present_search_dialog (active_search_dialog);
     }
 
     [GtkCallback]

@@ -299,3 +299,20 @@ test('vala_search_dialog', vala_search_dialog_tests,
   timeout: 120,
   is_parallel: false,
 )
+
+vala_search_navigation_tests = executable('vala-search-navigation-tests',
+  'test_search_navigation.vala',
+  vala_catalog_test_server,
+  store_test_utils_mirror,
+  kitsune_vala_resources,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_search_navigation', vala_search_navigation_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)
