@@ -48,6 +48,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     public GLib.Settings? settings { get; construct; }
     public SessionManager? session { get; construct; }
     public SyncEngine? sync { get; construct; }
+    public PeriodicSyncScheduler periodic_sync_scheduler { get; construct; }
 
     private CatalogView catalog_view;
     private FilterDialog? filter_dialog = null;
@@ -84,6 +85,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private bool restored_started = false;
     // One-shot guard for the post-initial-sync drain kick.
     private bool merge_drain_pending = false;
+    private bool periodic_sync_active = false;
+    private uint periodic_sync_generation = 0;
+    private bool periodic_sync_disposed = false;
     private string[] sidebar_tab_ids = {};
     private string[] narrow_tab_ids = {};
     private Gtk.Button[] narrow_tab_buttons = {};
@@ -111,10 +115,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                    Library? library = null, GLib.Settings? settings = null,
                    SessionManager? session = null, SyncEngine? sync = null,
                    ImageLoader? preview_image_loader = null,
-                   PlayerBackend? player_backend = null) {
+                   PlayerBackend? player_backend = null,
+                   PeriodicSyncScheduler? periodic_scheduler = null) {
         Object (client: client, image_loader: image_loader, library: library, settings: settings,
                 session: session, sync: sync, preview_image_loader: preview_image_loader,
-                player_backend: player_backend);
+                player_backend: player_backend,
+                periodic_sync_scheduler: periodic_scheduler ?? new TimeoutPeriodicSyncScheduler ());
     }
 
     construct {
@@ -242,6 +248,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             restore_session ();
         }
         close_handler = close_request.connect (() => {
+            stop_periodic_sync ();
             invalidate_merge_choice ();
             if (close_flush_running) {
                 return true;
@@ -548,7 +555,38 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         });
     }
 
+    private void start_periodic_sync () {
+        if (periodic_sync_active || periodic_sync_disposed || session == null || sync == null ||
+            !session.is_logged_in) {
+            return;
+        }
+        periodic_sync_active = true;
+        uint generation = ++periodic_sync_generation;
+        periodic_sync_scheduler.start (() => {
+            if (periodic_sync_disposed || generation != periodic_sync_generation ||
+                session == null || !session.is_logged_in) {
+                return GLib.Source.REMOVE;
+            }
+            if (!sync.is_syncing) {
+                sync.initial_sync.begin (MergeStrategy.PREFER_SERVER, null, (obj, res) => {
+                    sync.initial_sync.end (res);
+                });
+            }
+            return GLib.Source.CONTINUE;
+        });
+    }
+
+    private void stop_periodic_sync () {
+        periodic_sync_generation++;
+        if (!periodic_sync_active) {
+            return;
+        }
+        periodic_sync_active = false;
+        periodic_sync_scheduler.stop ();
+    }
+
     private void on_logged_out () {
+        stop_periodic_sync ();
         invalidate_merge_choice ();
         merge_drain_pending = false;
         session_expired_banner.revealed = false;
@@ -566,6 +604,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void on_sync_complete (bool success) {
+        start_periodic_sync ();
         update_auth_sidebar ();
         if (success && tags_view != null) {
             tags_view.refresh ();
@@ -1405,6 +1444,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     public override void dispose () {
+        periodic_sync_disposed = true;
+        stop_periodic_sync ();
         stop_active_player ();
         if (adult_settings_idle != 0) {
             GLib.Source.remove (adult_settings_idle);

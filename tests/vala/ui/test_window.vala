@@ -952,6 +952,33 @@ private class FakeTokenStore : Object, Kitsune.TokenStore {
     }
 }
 
+private class ManualPeriodicSyncScheduler : Object, Kitsune.PeriodicSyncScheduler {
+    private Kitsune.PeriodicSyncCallback? callback = null;
+    private Kitsune.PeriodicSyncCallback? stopped_callback = null;
+    internal int starts = 0;
+    internal int stops = 0;
+
+    public void start (owned Kitsune.PeriodicSyncCallback callback) {
+        this.callback = (owned) callback;
+        starts++;
+    }
+
+    public void stop () {
+        if (callback != null) {
+            stopped_callback = (owned) callback;
+        }
+        stops++;
+    }
+
+    internal bool fire () {
+        return callback != null ? callback () : false;
+    }
+
+    internal bool fire_late () {
+        return stopped_callback != null ? stopped_callback () : false;
+    }
+}
+
 private class WindowSessionFixture : Object {
     public string directory;
     public WindowEndpoints endpoints;
@@ -999,10 +1026,10 @@ private class WindowSessionFixture : Object {
         engine.close ();
     }
 
-    public Kitsune.Window show_window () {
+    public Kitsune.Window show_window (Kitsune.PeriodicSyncScheduler? periodic_scheduler = null) {
         var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
         var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
-            library, settings, session, engine);
+            library, settings, session, engine, null, null, periodic_scheduler);
         window.present ();
         return window;
     }
@@ -1326,12 +1353,14 @@ private void test_restored_token_validates_with_quiet_prefer_server () {
     f.initialize_session ();
     assert (f.session.is_logged_in);
     assert (f.session.user == null);
-    var window = f.show_window ();
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
     assert (auth_row (window).title == "...");
     assert (auth_row (window).subtitle == "Not synced yet");
     var loading_avatar = find_descendant (auth_row (window), typeof (Adw.Avatar)) as Adw.Avatar;
     assert (loading_avatar != null && loading_avatar.text == "...");
     assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/profile") >= 1));
+    assert (spin_until (() => scheduler.starts == 1));
     assert (auth_row (window).title == "Fox");
     // Quiet PREFER_SERVER pull: server membership replaces local, no writes.
     assert (spin_until (() => {
@@ -1342,6 +1371,68 @@ private void test_restored_token_validates_with_quiet_prefer_server () {
     assert (content_stack (window).visible_child_name != "profile");
     assert (critical_count == 0);
     window.destroy ();
+}
+
+private void test_periodic_sync_prefers_server_and_skips_overlap () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.endpoints.favorites_status = 500;
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
+    assert (scheduler.starts == 0);
+    f.login_direct ();
+    assert (spin_until (() => scheduler.starts == 1));
+    assert (Kitsune.TimeoutPeriodicSyncScheduler.INTERVAL_SECONDS == 300);
+    int baseline = f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids");
+
+    assert (scheduler.fire ());
+    assert (scheduler.fire ());
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == baseline + 1));
+    assert (spin_until (() => !f.engine.is_syncing));
+    assert (f.endpoints.non_get_count () == 1);
+
+    assert (scheduler.fire ());
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == baseline + 2));
+    assert (f.endpoints.non_get_count () == 1);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_periodic_sync_logout_removes_timer_and_blocks_late_tick () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
+    assert (spin_until (() => scheduler.starts == 1));
+    int baseline = f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids");
+
+    f.session.logout.begin ();
+    assert (spin_until (() => !f.session.is_logged_in));
+    assert (scheduler.stops == 1);
+    assert (!scheduler.fire_late ());
+    spin_until (() => false, 50);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == baseline);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_periodic_sync_dispose_blocks_late_tick () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.login_direct ();
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
+    assert (spin_until (() => scheduler.starts == 1));
+    int baseline = f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids");
+
+    window.destroy ();
+    window.dispose ();
+    assert (scheduler.stops == 1);
+    assert (!scheduler.fire_late ());
+    spin_until (() => false, 50);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == baseline);
+    assert (critical_count == 0);
 }
 
 private void test_401_reveals_expired_banner_and_pauses_sync () {
@@ -2110,6 +2201,9 @@ public int main (string[] args) {
     Test.add_func ("/window/login-merge-count-failure", test_login_merge_count_failure_falls_back_to_merge);
     Test.add_func ("/window/login-merge-late-response", test_login_merge_response_after_logout_or_close_is_inert);
     Test.add_func ("/window/restored-prefer-server", test_restored_token_validates_with_quiet_prefer_server);
+    Test.add_func ("/window/periodic-prefer-server-no-overlap", test_periodic_sync_prefers_server_and_skips_overlap);
+    Test.add_func ("/window/periodic-logout-late-tick", test_periodic_sync_logout_removes_timer_and_blocks_late_tick);
+    Test.add_func ("/window/periodic-dispose-late-tick", test_periodic_sync_dispose_blocks_late_tick);
     Test.add_func ("/window/expired-banner-pause", test_401_reveals_expired_banner_and_pauses_sync);
     Test.add_func ("/window/banner-relogin-restores", test_banner_login_same_user_restores_and_resumes);
     Test.add_func ("/window/logout-catalog-empty", test_logout_returns_to_catalog_and_empties_synced_state);
