@@ -1683,15 +1683,31 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         var cancellable = new GLib.Cancellable ();
         filter_metadata_cancellable = cancellable;
         var dialog = filter_dialog;
-        client.get_genres.begin (cancellable, (obj, result) => {
-            if (generation != filter_metadata_generation || dialog != filter_dialog) {
-                return;
+        Genre[]? cached_genres = null;
+        if (library != null) {
+            cached_genres = library.search_index.get_genres (false);
+            if (cached_genres != null) {
+                dialog.update_genres (cached_genres);
             }
-            try {
-                dialog.update_genres (client.get_genres.end (result));
-            } catch (ApiError error) {
-            }
-        });
+        }
+        if (cached_genres == null || library.search_index.get_genres () == null) {
+            client.get_genres.begin (cancellable, (obj, result) => {
+                if (generation != filter_metadata_generation || dialog != filter_dialog) {
+                    return;
+                }
+                try {
+                    var genres = client.get_genres.end (result);
+                    if (library != null) {
+                        try {
+                            library.search_index.update_genres (genres);
+                        } catch (GLib.Error error) {
+                        }
+                    }
+                    dialog.update_genres (genres);
+                } catch (ApiError error) {
+                }
+            });
+        }
         client.get_year_range.begin (cancellable, (obj, result) => {
             if (generation != filter_metadata_generation || dialog != filter_dialog) {
                 return;

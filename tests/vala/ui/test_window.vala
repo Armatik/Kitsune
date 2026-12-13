@@ -405,7 +405,9 @@ private void test_width_override_applies_narrow_layout () {
 private Kitsune.Library make_window_library (string directory) {
     try {
         var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-devel");
-        paths.data_dir.make_directory_with_parents ();
+        if (!paths.data_dir.query_exists ()) {
+            paths.data_dir.make_directory_with_parents ();
+        }
         if (!paths.cache_dir.query_exists ()) {
             paths.cache_dir.make_directory_with_parents ();
         }
@@ -2798,6 +2800,138 @@ private void test_tags_list_mini_card_uses_adult_gated_release_route () {
     window.destroy ();
 }
 
+private Gtk.ToggleButton? filter_chip_by_label (Gtk.Widget root, string label) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.ToggleButton;
+        if (button != null && button.get_label () == label) {
+            return button;
+        }
+        var found = filter_chip_by_label (child, label);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void seed_filter_genre_cache (Kitsune.Library library, int64 fetched_at,
+                                      int id, string name) {
+    var genre = new Kitsune.Genre ();
+    genre.id = id;
+    genre.name = name;
+    genre.total_releases = 3;
+    try {
+        library.search_index.update_genres ({ genre });
+        var target = library.paths.cache_dir.get_child ("index.json");
+        uint8[] contents;
+        string etag;
+        target.load_contents (null, out contents, out etag);
+        var parser = new Json.Parser ();
+        parser.load_from_data (((string) contents).substring (0, contents.length));
+        var root = parser.get_root ().get_object ();
+        root.get_object_member ("genres").set_int_member ("fetched_at", fetched_at);
+        var generator = new Json.Generator ();
+        var node = new Json.Node (Json.NodeType.OBJECT);
+        node.set_object (root);
+        generator.set_root (node);
+        var data = generator.to_data (null);
+        target.replace_contents (data.data, null, false,
+            GLib.FileCreateFlags.NONE, null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_filter_genres_cache_hit_skips_http () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-filter-cache-XXXXXX");
+    var library = make_window_library (directory);
+    seed_filter_genre_cache (library, GLib.get_real_time () / 1000000, 11, "Cached Drama");
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    var filter_btn = button_by_tooltip (window, "Filters");
+    assert (filter_btn != null);
+    filter_btn.clicked ();
+    assert (spin_until (() => filter_chip_by_label (window, "Cached Drama") != null, 10000));
+    assert (endpoints.count_path ("GET", "/anime/genres") == 0);
+    var dialog = find_descendant (window, typeof (Kitsune.FilterDialog)) as Kitsune.FilterDialog;
+    assert (dialog != null);
+    var chip = filter_chip_by_label (window, "Cached Drama");
+    assert (chip != null);
+    chip.active = true;
+    assert (dialog.get_filters ().genre_ids.length == 1
+        && dialog.get_filters ().genre_ids[0] == 11);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_filter_genres_http_fallback_and_cache_write () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-filter-fallback-XXXXXX");
+    var library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    var filter_btn = button_by_tooltip (window, "Filters");
+    assert (filter_btn != null);
+    filter_btn.clicked ();
+    assert (spin_until (() => filter_chip_by_label (window, "Драма") != null, 10000));
+    assert (endpoints.count_path ("GET", "/anime/genres") == 1);
+    var cached = library.search_index.get_genres (false);
+    assert (cached != null && cached.length == 1);
+    assert (cached[0].id == 7 && cached[0].name == "Драма");
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_filter_genres_stale_cache_refreshes_over_http () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-filter-stale-XXXXXX");
+    var library = make_window_library (directory);
+    seed_filter_genre_cache (library, GLib.get_real_time () / 1000000 - 604801,
+        11, "Cached Drama");
+    library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    button_by_tooltip (window, "Filters").clicked ();
+    assert (spin_until (() => filter_chip_by_label (window, "Cached Drama") != null));
+    assert (spin_until (() => filter_chip_by_label (window, "Драма") != null, 10000));
+    assert (endpoints.count_path ("GET", "/anime/genres") == 1);
+    assert (filter_chip_by_label (window, "Cached Drama") == null);
+    var cached = library.search_index.get_genres ();
+    assert (cached != null && cached.length == 1 && cached[0].id == 7);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_filter_genres_stale_cache_survives_offline_refresh () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-filter-offline-XXXXXX");
+    var library = make_window_library (directory);
+    seed_filter_genre_cache (library, GLib.get_real_time () / 1000000 - 604801,
+        11, "Cached Drama");
+    library = make_window_library (directory);
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library);
+    endpoints.server.remove_handler ("/anime/genres");
+    endpoints.server.add_handler ("/anime/genres", (server, message, path, query) => {
+        endpoints.requests += "%s %s".printf (message.get_method (), path);
+        try {
+            message.get_socket ().close ();
+        } catch (GLib.Error error) {
+        }
+    });
+    button_by_tooltip (window, "Filters").clicked ();
+    assert (spin_until (() => filter_chip_by_label (window, "Cached Drama") != null));
+    assert (spin_until (() => endpoints.count_path ("GET", "/anime/genres") == 1));
+    var dialog = find_descendant (window, typeof (Kitsune.FilterDialog)) as Kitsune.FilterDialog;
+    var chip = filter_chip_by_label (window, "Cached Drama");
+    chip.active = true;
+    assert (dialog.get_filters ().genre_ids.length == 1
+        && dialog.get_filters ().genre_ids[0] == 11);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -2873,6 +3007,10 @@ public int main (string[] args) {
     Test.add_func ("/window/genres-nested-refresh", test_genres_drilldown_refresh_targets_nested_releases);
     Test.add_func ("/window/discovery-reset-refresh", test_discovery_tab_reset_and_refresh_owner);
     Test.add_func ("/window/discovery-narrow", test_discovery_views_follow_narrow_state);
+    Test.add_func ("/window/filter-genres-cache-hit", test_filter_genres_cache_hit_skips_http);
+    Test.add_func ("/window/filter-genres-http-fallback", test_filter_genres_http_fallback_and_cache_write);
+    Test.add_func ("/window/filter-genres-stale-fallback", test_filter_genres_stale_cache_refreshes_over_http);
+    Test.add_func ("/window/filter-genres-stale-offline", test_filter_genres_stale_cache_survives_offline_refresh);
     Test.add_func ("/window/preferences-presenter", test_preferences_presenter_retains_single_dialog_and_action);
     return Test.run ();
 }
