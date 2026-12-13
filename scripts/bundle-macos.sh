@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # bundle-macos.sh - Creates a self-contained native Kitsune.app for macOS.
-# Builds the Vala executable (kitsune-vala) and bundles GTK4/Adwaita/
+# Builds the Vala executable (kitsune) and bundles GTK4/Adwaita/
 # JsonGLib/Soup/GStreamer plus resources, schemas, locales, icons and a DMG.
 # No Python runtime is shipped.
 set -euo pipefail
@@ -26,24 +26,22 @@ chmod -R u+w "$DIST_DIR" 2>/dev/null || true
 rm -rf "$DIST_DIR"
 mkdir -p "$MACOS" "$RESOURCES" "$FRAMEWORKS"
 
-# ── 2. Build the native Vala app (release, Vala enabled) ────────────────────
-echo "==> Building kitsune-vala (release)..."
+# ── 2. Build the native app (release) ───────────────────────────────────────
+echo "==> Building kitsune (release)..."
 if [ -d "$BUILD_DIR" ]; then
     PATH="$BREW/bin:$PATH" command meson configure "$BUILD_DIR" \
         -Dprefix="$(pwd)/$BUILD_DIR/testdir" \
-        -Dbuildtype=release \
-        -Dvala=enabled || {
+        -Dbuildtype=release || {
             echo "WARNING: meson configure on reused $BUILD_DIR failed" >&2
         }
 else
     PATH="$BREW/bin:$PATH" command meson setup "$BUILD_DIR" \
         --prefix="$(pwd)/$BUILD_DIR/testdir" \
-        --buildtype=release \
-        -Dvala=enabled
+        --buildtype=release
 fi
 PATH="$BREW/bin:$PATH" ninja -C "$BUILD_DIR" install
 
-VALA_BIN="$BUILD_DIR/testdir/bin/kitsune-vala"
+VALA_BIN="$BUILD_DIR/testdir/bin/kitsune"
 if [ ! -x "$VALA_BIN" ]; then
     echo "ERROR: $VALA_BIN was not produced by the install step" >&2
     exit 1

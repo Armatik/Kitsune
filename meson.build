@@ -8,8 +8,7 @@ i18n = import('i18n')
 gnome = import('gnome')
 python = import('python')
 
-python_modules = get_option('vala').enabled() ? [] : ['gi', 'cairo', 'keyring']
-py_installation = python.find_installation('python3', modules: python_modules)
+py_installation = python.find_installation('python3')
 
 APPLICATION_ID = 'net.armatik.Kitsune'
 
@@ -17,18 +16,15 @@ pkgdatadir = join_paths(get_option('prefix'), get_option('datadir'), 'kitsune')
 
 conf = configuration_data()
 conf.set('APPLICATION_ID', APPLICATION_ID)
-conf.set('PYTHON', py_installation.full_path())
 conf.set('VERSION', meson.project_version())
 conf.set('PKGDATADIR', pkgdatadir)
 conf.set('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))
 
-if get_option('vala').enabled()
-  add_languages('c', 'vala', native: false)
-  # The macOS media bridge is Objective-C (.m); clang only compiles it when
-  # the objc language is enabled, so register it on darwin explicitly.
-  if host_machine.system() == 'darwin'
-    add_languages('objc', native: false)
-  endif
+add_languages('c', 'vala', native: false)
+# The macOS media bridge is Objective-C (.m); clang only compiles it when
+# the objc language is enabled, so register it on darwin explicitly.
+if host_machine.system() == 'darwin'
+  add_languages('objc', native: false)
 endif
 
 subdir('src')

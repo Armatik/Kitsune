@@ -1,12 +1,3 @@
-configure_file(
-  input: 'main.py',
-  output: 'kitsune',
-  configuration: conf,
-  install: get_option('vala').disabled(),
-  install_dir: get_option('bindir'),
-  install_mode: 'rwxr-xr-x',
-)
-
 blueprint_compiler = find_program('blueprint-compiler')
 
 ui_blueprints = [
@@ -63,19 +54,4 @@ gnome.compile_resources(
   install_dir: pkgdatadir,
 )
 
-blp_exclude = []
-foreach name : ui_blueprints
-  blp_exclude += 'ui' / name + '.blp'
-endforeach
-foreach name : widget_blueprints
-  blp_exclude += 'ui/widgets' / name + '.blp'
-endforeach
-
-install_subdir('kitsune', install_dir: pkgdatadir,
-  exclude_directories: ['__pycache__'],
-  exclude_files: blp_exclude,
-)
-
-if get_option('vala').enabled()
-  subdir('vala')
-endif
+subdir('vala')

@@ -61,12 +61,6 @@ jobs:
             dylibbundler librsvg \
             gettext \
             webp-pixbuf-loader || true
-          # Build-only Python deps for the root meson.build Python gate
-          # (find_installation modules gi/cairo/keyring). No Python runtime
-          # is shipped in the bundle; remove once the production switch drops
-          # the root Meson Python gate.
-          brew install pygobject3 py3cairo || true
-          "$(brew --prefix)/bin/python3" -m pip install keyring --break-system-packages --quiet || true
           # postinstall registers the loader with gdk-pixbuf; it fails
           # non-fatally on CI runners, so retry and suppress the exit
           brew postinstall webp-pixbuf-loader || true

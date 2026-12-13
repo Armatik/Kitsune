@@ -17,9 +17,6 @@
         {
             "name": "kitsune",
             "buildsystem": "meson",
-            "config-opts": [
-                "-Dvala=enabled"
-            ],
             "sources": [
                 {
                     "type": "dir",

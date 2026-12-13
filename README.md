@@ -54,14 +54,16 @@ apt-get install kitsune
 
 **Dependencies:**
 
-- Python 3.12+
-- GTK 4
-- Libadwaita >= 1.6
-- GStreamer >= 1.24 (with gtk4paintablesink and hlsdemux plugins)
-- Libsoup 3
+- Vala compiler
+- GTK 4 development files
+- Libadwaita >= 1.6 development files
+- GStreamer >= 1.24 development files (with gtk4paintablesink and hlsdemux plugins)
+- Libsoup 3 development files
+- JSON-GLib development files
+- libsecret development files (Linux)
 - Meson 1.0+
 - Blueprint Compiler
-- python3-keyring (for session token storage)
+- Python 3 with pytest (test harness only)
 
 **Build and install:**
 
@@ -78,20 +80,18 @@ For proper video playback you also need:
 - gst-plugin-gtk4
 - libwebp-pixbuf-loader
 
-### Optional Vala preview
+### Native application and tests
 
-A separate native Vala preview is available for migration development. The core, API, storage, and platform foundation is implemented, along with a real read-only catalog→release slice, the local library core, and the local-only Favorites and Tags UI: catalog pagination, poster images, navigation, offline handling, watch-position mutations, tags, episode index, raw release cache, auto-collections and a local Library facade with Python 1.0.0 rollback coverage. Phase 4 adds account authentication and synchronization: credentials/OTP login, persistent sessions, queue-backed favorites/collections/timecode sync, merge/pull/reindex, account cleanup, and functional auth/profile UI, with Python 1.0.0 rollback and fixture-only acceptance tests. Phase 5 adds the desktop player: a replaceable backend interface, GStreamer playbin3 playback, complete PlayerView controls and episode navigation, Mutter rotation, queue-first position flushing, and guarded close-time sync, with HLS/EOS/Python 1.0.0 rollback acceptance tests. Phase 6 adds discovery and search (search dialog, search navigation, discovery API, release actions, episode flows, adult-content gating), the preferences window with storage-usage and accent-color support, and localization; the SyncEngine internals are split into `SyncDrainDispatcher` (queue draining with timecode batching) and `SyncPullMerger` (server pull/merge strategies). macOS-only media keys are excluded; Android support remains a later phase behind the backend interface. The Python application remains the default (`-Dvala=disabled`); the opt-in preview is built with `-Dvala=enabled` and uses application ID `net.armatik.Kitsune.Devel`, so it is isolated from the stable `net.armatik.Kitsune` application and does not access its profile.
+Kitsune is a native Vala application. The default build installs the `kitsune` executable with stable application ID `net.armatik.Kitsune`; no alternate application implementation is built or installed. The application preserves the existing XDG directory layout, JSON storage formats, GSettings keys and token-storage behavior.
 
-Building the preview requires a Vala compiler and the native GTK4/Libadwaita development files:
+The test suite contains 62 native tests (57 non-X11 + 5 X11), plus desktop/AppStream/schema validation when the corresponding tools are available. Four rollback suites use frozen fixtures and subprocess contracts through pytest `--noconftest`; Python harness scripts under `tests/vala/` are test-only and are not installed.
 
 ```bash
-meson setup _build-vala-native -Dvala=enabled
-meson compile -C _build-vala-native
-meson test -C _build-vala-native --print-errorlogs vala-version
-tests/run-xwayland.sh meson test -C _build-vala-native --print-errorlogs vala_preview_smoke vala_slice_smoke
+meson test -C _build --print-errorlogs vala-version
+tests/run-headless.sh meson test -C _build --print-errorlogs
 ```
 
-The executable is `_build-vala-native/src/vala/kitsune-vala`. The Xwayland runner starts a standalone 1920x1080 display, guarantees that geometry (or fails fast), and sets `GDK_BACKEND=x11` for the smoke tests, which run against isolated temporary profiles and a local fixture server — no live service is contacted. The auth/sync acceptance smoke additionally uses a private D-Bus session and an in-memory mock Secret Service restricted to the Devel application. The default Python suite has 30 tests; with `-Dvala=enabled` the native Vala suite has 61 (56 non-X11 + 5 X11), for 91 enabled tests in total. The Phase 5 additions are `vala_gst_player`, `vala_player_view`, `vala_display_rotate`, `vala_player_smoke`, and `vala_rollback_player`; the Phase 6 additions include `vala_localization`, `vala_search_dialog`, `vala_search_navigation`, `vala_preferences_window`, `vala_discovery_api`, `vala_release_actions`, `vala_episode_flows`, `vala_adult_gating`, and `vala_application_actions`. Without `-Dvala=enabled`, no Vala toolchain is required and the preview is not built or installed.
+The headless runner starts an isolated Mutter compositor and does not map windows on the user's desktop. X11 smoke tests use a standalone display and local fixture servers with isolated temporary profiles; no live service is contacted. Account and synchronization tests additionally use a private D-Bus session and an in-memory mock Secret Service. macOS integration is deferred in the current Phase 8 acceptance scope.
 
 ## Community
 

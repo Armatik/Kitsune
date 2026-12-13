@@ -39,7 +39,7 @@ subdir('platform')
 subdir('ui')
 subdir('player')
 
-# Embed the same Blueprint templates the Python bundle uses as a C resource
+# Embed the shared Blueprint templates as a C resource
 # object, so every native binary linking kitsune_vala_lib can load them.
 # --manual-register drops the auto constructor: registration is explicit in
 # ValaApplication.startup, and referencing its register function from
