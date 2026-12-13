@@ -1259,6 +1259,45 @@ private Kitsune.Window fresh_login_merge_dialog (WindowSessionFixture f, out Adw
     return window;
 }
 
+private void test_fresh_login_profile_network_ok_does_not_start_restored_pull () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    assert (f.library.set_membership ("favorites", 1, true));
+    f.endpoints.favorites_json = "[2]";
+    var window = f.show_window ();
+    var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+    assert (spin_until (() => catalog_flowbox (catalog).get_first_child () != null));
+
+    f.endpoints.hold_profile = true;
+    auth_sidebar (window).select_row (auth_row (window));
+    drive_dialog_login (find_auth_dialog ());
+    assert (spin_until (() => f.session.is_logged_in
+        && f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1));
+    assert (f.session.user == null);
+
+    f.endpoints.fail_catalog_transport = true;
+    catalog.retry ();
+    assert (spin_until (() => f.transport.offline));
+    GLib.Signal.emit_by_name (f.transport, "network-ok");
+    spin_until (() => false, 100);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+
+    f.endpoints.fail_catalog_transport = false;
+    f.endpoints.hold_profile = false;
+    f.endpoints.release_profiles ();
+    assert (spin_until (() => {
+        var candidate = find_alert_dialog (window);
+        return candidate != null && candidate.heading == "Sync data";
+    }));
+    spin_until (() => false, 100);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+    assert (f.library.is_favorited (1) && !f.library.is_favorited (2));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_login_merge_choice_waits_then_merges () {
     critical_count = 0;
     var f = new WindowSessionFixture ();
@@ -2325,6 +2364,7 @@ public int main (string[] args) {
     Test.add_func ("/window/login-merge-cancel", test_login_merge_cancel_is_inert_and_releases_dialog);
     Test.add_func ("/window/login-merge-count-failure", test_login_merge_count_failure_falls_back_to_merge);
     Test.add_func ("/window/login-merge-late-response", test_login_merge_response_after_logout_or_close_is_inert);
+    Test.add_func ("/window/login-profile-network-ok-no-restored-pull", test_fresh_login_profile_network_ok_does_not_start_restored_pull);
     Test.add_func ("/window/restored-prefer-server", test_restored_token_validates_with_quiet_prefer_server);
     Test.add_func ("/window/restored-network-recovery", test_restored_token_retries_after_transport_recovery_and_drains_queue);
     Test.add_func ("/window/restored-network-no-duplicate", test_restored_token_network_ok_does_not_duplicate_withheld_validation);

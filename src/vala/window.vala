@@ -83,6 +83,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private bool merge_counts_pending = false;
     private uint merge_generation = 0;
     private bool restored_started = false;
+    private bool restored_retry_pending = false;
+    private uint64 restored_token_generation = 0;
     private uint restored_session_generation = 0;
     // One-shot guard for the post-initial-sync drain kick.
     private bool merge_drain_pending = false;
@@ -206,7 +208,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         client.transport.network_error.connect (() => { offline_banner.revealed = true; });
         client.transport.network_ok.connect (() => {
             offline_banner.revealed = false;
-            if (session != null && session.is_logged_in && !session.is_expired && session.user == null) {
+            if (restored_retry_pending && session != null && session.is_logged_in &&
+                !session.is_expired && session.user == null &&
+                client.transport.token_generation == restored_token_generation) {
+                restored_retry_pending = false;
                 restore_session ();
             }
         });
@@ -296,6 +301,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             return;
         }
         restored_started = true;
+        restored_token_generation = client.transport.token_generation;
         uint generation = restored_session_generation;
         var manager = session;
         var engine = sync;
@@ -311,6 +317,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     manager.is_logged_in && !manager.is_expired && error is ApiError &&
                     (error.code == ApiError.TRANSPORT || error.code == ApiError.TIMEOUT)) {
                     window.restored_started = false;
+                    window.restored_retry_pending = true;
                 }
                 return;
             }
@@ -332,6 +339,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void invalidate_restored_session () {
         restored_session_generation++;
         restored_started = false;
+        restored_retry_pending = false;
+        restored_token_generation = 0;
     }
 
     private void setup_auth_sidebar () {
