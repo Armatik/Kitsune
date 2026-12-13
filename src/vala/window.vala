@@ -49,6 +49,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     public SessionManager? session { get; construct; }
     public SyncEngine? sync { get; construct; }
     public PeriodicSyncScheduler periodic_sync_scheduler { get; construct; }
+    public IdleScanScheduler idle_scan_scheduler { get; construct; }
+    public PositionClock idle_scan_clock { get; construct; }
 
     private CatalogView catalog_view;
     private FilterDialog? filter_dialog = null;
@@ -91,6 +93,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private bool periodic_sync_active = false;
     private uint periodic_sync_generation = 0;
     private bool periodic_sync_disposed = false;
+    private bool idle_scan_active = false;
+    private bool idle_scan_running = false;
     private string[] sidebar_tab_ids = {};
     private string[] narrow_tab_ids = {};
     private Gtk.Button[] narrow_tab_buttons = {};
@@ -119,11 +123,15 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                    SessionManager? session = null, SyncEngine? sync = null,
                    ImageLoader? preview_image_loader = null,
                    PlayerBackend? player_backend = null,
-                   PeriodicSyncScheduler? periodic_scheduler = null) {
+                   PeriodicSyncScheduler? periodic_scheduler = null,
+                   IdleScanScheduler? idle_scheduler = null,
+                   PositionClock? idle_clock = null) {
         Object (client: client, image_loader: image_loader, library: library, settings: settings,
                 session: session, sync: sync, preview_image_loader: preview_image_loader,
                 player_backend: player_backend,
-                periodic_sync_scheduler: periodic_scheduler ?? new TimeoutPeriodicSyncScheduler ());
+                periodic_sync_scheduler: periodic_scheduler ?? new TimeoutPeriodicSyncScheduler (),
+                idle_scan_scheduler: idle_scheduler ?? new TimeoutIdleScanScheduler (),
+                idle_scan_clock: idle_clock ?? new PositionClock ());
     }
 
     construct {
@@ -246,6 +254,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         });
         if (library != null) {
             setup_storage_banner ();
+            idle_scan_active = true;
+            idle_scan_scheduler.start (30, 3600, auto_collections_tick);
         }
         if (session != null && sync != null) {
             setup_auth_sidebar ();
@@ -619,6 +629,30 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         }
         periodic_sync_active = false;
         periodic_sync_scheduler.stop ();
+    }
+
+    private bool auto_collections_tick (bool initial) {
+        if (periodic_sync_disposed) {
+            return GLib.Source.REMOVE;
+        }
+        if (!idle_scan_running && settings != null &&
+            !settings.get_boolean ("auto-collections-idle-scan")) {
+            return initial ? GLib.Source.REMOVE : GLib.Source.CONTINUE;
+        }
+        if (!idle_scan_running) {
+            idle_scan_running = true;
+            library.run_idle_scan (idle_scan_clock.now ());
+            idle_scan_running = false;
+        }
+        return initial ? GLib.Source.REMOVE : GLib.Source.CONTINUE;
+    }
+
+    private void stop_idle_scans () {
+        if (!idle_scan_active) {
+            return;
+        }
+        idle_scan_active = false;
+        idle_scan_scheduler.stop ();
     }
 
     private void on_logged_out () {
@@ -1511,6 +1545,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     public override void dispose () {
         periodic_sync_disposed = true;
         stop_periodic_sync ();
+        stop_idle_scans ();
         invalidate_restored_session ();
         stop_active_player ();
         if (adult_settings_idle != 0) {

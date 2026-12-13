@@ -1187,6 +1187,44 @@ private class ManualPeriodicSyncScheduler : Object, Kitsune.PeriodicSyncSchedule
     }
 }
 
+private class ManualIdleScanScheduler : Object, Kitsune.IdleScanScheduler {
+    private Kitsune.IdleScanCallback? callback = null;
+    private Kitsune.IdleScanCallback? stopped_callback = null;
+    internal int starts = 0;
+    internal int stops = 0;
+    internal uint initial_delay = 0;
+    internal uint hourly_interval = 0;
+
+    public void start (uint initial_delay_seconds, uint hourly_interval_seconds,
+                       owned Kitsune.IdleScanCallback callback) {
+        initial_delay = initial_delay_seconds;
+        hourly_interval = hourly_interval_seconds;
+        this.callback = (owned) callback;
+        starts++;
+    }
+
+    public void stop () {
+        if (callback != null) {
+            stopped_callback = (owned) callback;
+        }
+        stops++;
+    }
+
+    internal bool fire (bool initial) {
+        return callback != null && callback (initial);
+    }
+
+    internal bool fire_late (bool initial) {
+        return stopped_callback != null && stopped_callback (initial);
+    }
+}
+
+private class WindowIdleScanClock : Kitsune.PositionClock {
+    internal double value;
+    internal WindowIdleScanClock (double value) { this.value = value; }
+    public override double now () { return value; }
+}
+
 private class WindowSessionFixture : Object {
     public string directory;
     public WindowEndpoints endpoints;
@@ -1244,10 +1282,12 @@ private class WindowSessionFixture : Object {
         engine.close ();
     }
 
-    public Kitsune.Window show_window (Kitsune.PeriodicSyncScheduler? periodic_scheduler = null) {
+    public Kitsune.Window show_window (Kitsune.PeriodicSyncScheduler? periodic_scheduler = null,
+                                       Kitsune.IdleScanScheduler? idle_scheduler = null,
+                                       Kitsune.PositionClock? idle_clock = null) {
         var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
         var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
-            library, settings, session, engine, null, null, periodic_scheduler);
+            library, settings, session, engine, null, null, periodic_scheduler, idle_scheduler, idle_clock);
         window.present ();
         return window;
     }
@@ -1726,6 +1766,101 @@ private void test_expired_restored_token_is_not_retried_on_network_ok () {
     assert (f.session.is_expired && expired_banner (window).revealed);
     assert (critical_count == 0);
     window.destroy ();
+}
+
+private void prepare_window_idle_scan (Kitsune.Library library, double now) {
+    try {
+        assert (library.set_membership ("watching", 200, true));
+        library.positions.save_position (200, 1.0, 100.0, "e200");
+        var entry = new Kitsune.WatchPositionEntry (100.0, "e200", now - 35 * 86400.0);
+        var stale = new Kitsune.WatchPositionsSnapshot (
+            new string[] {"200_1.0"}, new Kitsune.WatchPositionEntry[] {entry});
+        new Kitsune.WatchPositionsStore (
+            library.paths.data_dir.get_child ("watch_positions.json")).save (stale);
+        library.positions.load ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("idle-scan setup failed: %s", error.message);
+    }
+}
+
+private void test_idle_scan_schedule_gates_debounce_and_dispose () {
+    critical_count = 0;
+    double NOW = 1700000200.75;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-idle-scan-XXXXXX");
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    settings.set_boolean ("auto-collections-idle-scan", true);
+    var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-test");
+    try {
+        paths.data_dir.make_directory_with_parents ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("idle-scan setup failed: %s", error.message);
+    }
+    var library = new Kitsune.Library (paths, null, settings);
+    prepare_window_idle_scan (library, NOW);
+    var endpoints = new WindowEndpoints ();
+    var transport = new Kitsune.ApiTransport (endpoints.base_url);
+    var client = new Kitsune.ApiClient (transport);
+    var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
+    var scheduler = new ManualIdleScanScheduler ();
+    var clock = new WindowIdleScanClock (NOW);
+    var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
+        library, settings, null, null, null, null, null, scheduler, clock);
+
+    assert (scheduler.starts == 1);
+    assert (scheduler.initial_delay == 30 && scheduler.hourly_interval == 3600);
+    assert (library.scan_store.get_last_scan_time () == 0.0);
+    assert (library.tags_snapshot ().release_ids_for_tag ("watching").length == 1);
+
+    library.tags_changed.connect (() => {
+        clock.value = NOW + 86400.0;
+        scheduler.fire (false);
+    });
+    assert (!scheduler.fire (true));
+    assert (library.scan_store.get_last_scan_time () == NOW);
+    assert (library.tags_snapshot ().release_ids_for_tag ("postponed").length == 1);
+
+    clock.value = NOW + 100.0;
+    assert (scheduler.fire (false));
+    assert (library.scan_store.get_last_scan_time () == NOW);
+    settings.set_boolean ("auto-collections-idle-scan", false);
+    clock.value = NOW + 86400.0;
+    assert (scheduler.fire (false));
+    assert (library.scan_store.get_last_scan_time () == NOW);
+    settings.set_boolean ("auto-collections-idle-scan", true);
+    assert (scheduler.fire (false));
+    assert (library.scan_store.get_last_scan_time () == NOW + 86400.0);
+
+    window.destroy ();
+    window.dispose ();
+    assert (scheduler.stops == 1);
+    clock.value = NOW + 2 * 86400.0;
+    assert (!scheduler.fire_late (false));
+    assert (library.scan_store.get_last_scan_time () == NOW + 86400.0);
+    assert (critical_count == 0);
+}
+
+private void test_idle_scan_continues_after_logout () {
+    critical_count = 0;
+    double NOW = 1700000200.75;
+    var f = new WindowSessionFixture ();
+    f.settings.set_boolean ("auto-collections-idle-scan", true);
+    f.login_direct ();
+    var scheduler = new ManualIdleScanScheduler ();
+    var clock = new WindowIdleScanClock (NOW);
+    var window = f.show_window (null, scheduler, clock);
+    assert (library_last_scan (f.library) == 0.0);
+
+    f.session.logout.begin ();
+    assert (spin_until (() => !f.session.is_logged_in));
+    assert (scheduler.stops == 0);
+    assert (scheduler.fire (false));
+    assert (library_last_scan (f.library) == NOW);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private double library_last_scan (Kitsune.Library library) {
+    return library.scan_store.get_last_scan_time ();
 }
 
 private void test_periodic_sync_prefers_server_and_skips_overlap () {
@@ -2566,6 +2701,8 @@ public int main (string[] args) {
     Test.add_func ("/window/restored-network-recovery", test_restored_token_retries_after_transport_recovery_and_drains_queue);
     Test.add_func ("/window/restored-network-no-duplicate", test_restored_token_network_ok_does_not_duplicate_withheld_validation);
     Test.add_func ("/window/restored-expired-no-retry", test_expired_restored_token_is_not_retried_on_network_ok);
+    Test.add_func ("/window/idle-scan-schedule-gates-debounce-dispose", test_idle_scan_schedule_gates_debounce_and_dispose);
+    Test.add_func ("/window/idle-scan-logout", test_idle_scan_continues_after_logout);
     Test.add_func ("/window/periodic-prefer-server-no-overlap", test_periodic_sync_prefers_server_and_skips_overlap);
     Test.add_func ("/window/periodic-logout-late-tick", test_periodic_sync_logout_removes_timer_and_blocks_late_tick);
     Test.add_func ("/window/periodic-dispose-late-tick", test_periodic_sync_dispose_blocks_late_tick);

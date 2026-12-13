@@ -13,5 +13,6 @@ kitsune_storage_sources = files(
   'search-index.vala',
   'release-cache.vala',
   'auto-collections.vala',
+  'idle-scan-scheduler.vala',
   'library.vala',
 )
