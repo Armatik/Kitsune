@@ -142,10 +142,14 @@ public class Kitsune.ValaApplication : Adw.Application {
                     library.paths.data_dir.get_child ("pending_ops.json"));
                 sync = new Kitsune.SyncEngine (client, library, queue);
                 library.writer = sync;
-                // Preview profile: the Devel secret service keeps the stable
+                // Preview profile: the Devel token store keeps the stable
                 // Python token contract untouched (class default stays
                 // net.armatik.Kitsune for the later stable build).
+#if !macos
                 var tokens = new Kitsune.SecretTokenStore ("net.armatik.Kitsune.Devel", "session");
+#else
+                var tokens = new Kitsune.KeychainTokenStore ("net.armatik.Kitsune.Devel", "session");
+#endif
                 session = new Kitsune.SessionManager (client, tokens,
                     library.paths.data_dir.get_child ("device_id"), preferences, sync);
                 sync.set_session (session);

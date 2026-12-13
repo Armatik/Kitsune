@@ -24,6 +24,11 @@ if host_machine.system() == 'linux'
   kitsune_vala_lib_dependencies += dependency('libsecret-1')
 endif
 
+kitsune_darwin_link_args = []
+if host_machine.system() == 'darwin'
+  kitsune_darwin_link_args = ['-framework MediaPlayer', '-framework AppKit']
+endif
+
 subdir('core')
 subdir('api')
 subdir('storage')
@@ -61,12 +66,15 @@ kitsune_vala_lib = static_library('kitsune-vala-lib',
   kitsune_ui_sources,
   kitsune_ui_widget_sources,
   kitsune_player_sources,
+  kitsune_platform_c_sources,
   c_args: ['-DGETTEXT_PACKAGE="kitsune"'],
+  link_args: kitsune_darwin_link_args,
   dependencies: kitsune_vala_lib_dependencies,
 )
 
 kitsune_vala_dep = declare_dependency(
   link_with: kitsune_vala_lib,
+  link_args: kitsune_darwin_link_args,
   dependencies: kitsune_vala_lib_dependencies,
   include_directories: include_directories('.'),
 )

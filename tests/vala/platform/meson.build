@@ -18,6 +18,21 @@ else
   )
 endif
 
+if host_machine.system() == 'linux' or host_machine.system() == 'darwin'
+  vala_keychain_tests = executable('vala-keychain-token-store-tests',
+    'test_keychain_token_store.vala',
+    'fake-keychain-bridge.c',
+    'keychain-bridge-stub.h',
+    meson.project_source_root() / 'src' / 'vala' / 'platform' / 'token-store.vala',
+    meson.project_source_root() / 'src' / 'vala' / 'platform' / 'keychain-token-store.vala',
+    dependencies: [dependency('glib-2.0'), dependency('gio-2.0')],
+  )
+
+  test('vala_keychain_token_store', vala_keychain_tests,
+    env: vala_test_env,
+  )
+endif
+
 if host_machine.system() == 'linux'
   vala_secret_schema_tests = executable('vala-secret-schema-tests',
     'test_secret_schema.vala',
