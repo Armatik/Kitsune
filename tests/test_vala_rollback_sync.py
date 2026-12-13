@@ -198,7 +198,7 @@ assert watch_positions.get_position(42, 2.0) == -1
 
     # Leg 5: frozen Python reads exact queue op strings/payload/user/timestamps
     # and the raw server partial, then writes a new op and position.
-    run_frozen_python(rb_python_100_source, rb_profile, tmp_path, '''
+    new_op_id = run_frozen_python(rb_python_100_source, rb_profile, tmp_path, '''
 import json
 import time
 from kitsune.storage import pending_queue, watch_positions
@@ -233,6 +233,7 @@ print(queue.enqueue(pending_queue.OP_ADD_FAVORITE, 50, 7, {}))
     assert [operation['id'] for operation in restored_ops[:3]] == [
         'op-save-timecode-1', 'op-future-1', 'op-add-collection-1']
     assert restored_ops[1]['payload'] == fixture_ops()[1]['payload']
+    assert restored_ops[4]['id'] == new_op_id
     assert restored_ops[4]['op'] == 'add_favorite'
     assert restored_ops[4]['release_id'] == 50
     assert restored['positions']['data']['entries']['42_4.0'] == {

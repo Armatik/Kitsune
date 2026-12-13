@@ -40,7 +40,7 @@ vala_rollback_env.set('LC_ALL', 'C')
 vala_rollback_env.set('LANGUAGE', 'C')
 
 test('vala_rollback', py_installation,
-  args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback.py', '-v'],
+  args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback.py', '-v'],
   env: vala_rollback_env,
   is_parallel: false,
   timeout: 60,
@@ -55,7 +55,7 @@ vala_rollback_library_env.set('LC_ALL', 'C')
 vala_rollback_library_env.set('LANGUAGE', 'C')
 
 test('vala_rollback_library', py_installation,
-  args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_library.py', '-v'],
+  args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback_library.py', '-v'],
   env: vala_rollback_library_env,
   depends: vala_test_schemas,
   is_parallel: false,
@@ -63,14 +63,14 @@ test('vala_rollback_library', py_installation,
 )
 
 test('vala_rollback_sync', py_installation,
-  args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_sync.py', '-v'],
+  args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback_sync.py', '-v'],
   env: vala_rollback_env,
   is_parallel: false,
   timeout: 120,
 )
 
 test('vala_rollback_player', py_installation,
-  args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_player.py', '-v'],
+  args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback_player.py', '-v'],
   env: vala_rollback_env,
   is_parallel: false,
   timeout: 120,
