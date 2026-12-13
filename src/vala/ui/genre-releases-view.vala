@@ -13,6 +13,7 @@ namespace Kitsune {
 
         private ApiClient client;
         private ImageLoader image_loader;
+        private Library? library;
         private ContentGrid grid;
         private int page = 0;
         private int last_page = 1;
@@ -21,10 +22,12 @@ namespace Kitsune {
         private GLib.Cancellable? fetch_cancellable = null;
         private uint fetch_generation = 0;
 
-        public GenreReleasesView (Genre genre, ApiClient client, ImageLoader image_loader) {
+        public GenreReleasesView (Genre genre, ApiClient client, ImageLoader image_loader,
+                                  Library? library = null) {
             Object (orientation: Gtk.Orientation.VERTICAL, genre: genre);
             this.client = client;
             this.image_loader = image_loader;
+            this.library = library;
             grid = new ContentGrid ();
             append (grid);
             grid.child_activated.connect (on_child_activated);
@@ -97,7 +100,7 @@ namespace Kitsune {
                     var response = view.client.get_catalog_filtered.end (result);
                     view.last_page = response.meta.last_page;
                     foreach (var release in response.releases) {
-                        view.grid.append_child (new ReleaseCard (release, view.image_loader));
+                        view.grid.append_child (new ReleaseCard (release, view.image_loader, null, view.library));
                     }
                     if (view.page >= view.last_page) {
                         view.show_end ();

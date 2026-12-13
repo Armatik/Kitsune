@@ -12,6 +12,7 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
 
     public ApiClient client { get; construct; }
     public ImageLoader image_loader { get; construct; }
+    public Library? library { get; construct; }
     public signal void release_activated (Release release);
     public CatalogFilters? current_filters { get; private set; }
 
@@ -29,8 +30,9 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
     private GLib.Cancellable? request_cancellable = null;
     private uint request_generation = 0;
 
-    public CatalogView (ApiClient client, ImageLoader image_loader) {
-        Object (orientation: Gtk.Orientation.VERTICAL, client: client, image_loader: image_loader);
+    public CatalogView (ApiClient client, ImageLoader image_loader, Library? library = null) {
+        Object (orientation: Gtk.Orientation.VERTICAL, client: client, image_loader: image_loader,
+                library: library);
     }
 
     construct {
@@ -209,7 +211,7 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
         }
         int count = int.min (BATCH_SIZE, pending_releases.length);
         for (int index = 0; index < count; index++) {
-            grid.append_child (new ReleaseCard (pending_releases[index], image_loader));
+            grid.append_child (new ReleaseCard (pending_releases[index], image_loader, null, library));
         }
         if (count < pending_releases.length) {
             Release[] remaining = {};

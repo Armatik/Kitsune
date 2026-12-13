@@ -175,8 +175,9 @@ private Kitsune.ImageLoader test_image_loader () throws GLib.Error {
 
 private Kitsune.Library test_library () throws GLib.Error {
     var root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genres-lib-XXXXXX"));
-    return new Kitsune.Library (
-        Kitsune.StoragePaths.for_profile (root.get_path (), root.get_path (), "genres-test"));
+    var paths = Kitsune.StoragePaths.for_profile (root.get_path (), root.get_path (), "genres-test");
+    paths.data_dir.make_directory_with_parents (null);
+    return new Kitsune.Library (paths);
 }
 
 // A second Library over an existing directory re-reads the on-disk cache.
@@ -209,6 +210,19 @@ private Gtk.Widget? find_button (Gtk.Widget root, string label) {
         }
     }
     return null;
+}
+
+private bool has_label (Gtk.Widget root, string text) {
+    var label = root as Gtk.Label;
+    if (label != null && label.label == text) {
+        return true;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (has_label (child, text)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 private Kitsune.ContentGrid grid_of (Gtk.Widget root) {
@@ -488,7 +502,9 @@ private void run_test_drill_down_and_back () {
     var endpoints = new GenresEndpoints ();
     endpoints.genres_response = genres_json (genre_list ());
     endpoints.catalog_body = catalog_json (1, 1, 2);
-    var view = genres_view (endpoints);
+    var library = test_library ();
+    assert (library.set_membership ("favorites", 1, true));
+    var view = genres_view (endpoints, library);
     var window = show_view (view);
 
     assert (spin_until (() => card_count (grid_of (view)) == 2));
@@ -518,6 +534,7 @@ private void run_test_drill_down_and_back () {
     assert (spin_until (() => card_count (releases_grid) == 2));
     var release_card = flowbox_of (releases_grid).get_first_child () as Kitsune.ReleaseCard;
     assert (release_card != null);
+    assert (has_label (release_card, "⭐"));
     GLib.Signal.emit_by_name (flowbox_of (releases_grid), "child-activated", release_card);
     assert (activated != null && activated.id == 1);
 

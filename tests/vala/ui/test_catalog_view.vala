@@ -125,6 +125,15 @@ private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
     return null;
 }
 
+private void find_descendants (Gtk.Widget root, GLib.Type type, ref GLib.GenericArray<Gtk.Widget> found) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.get_type () == type) {
+            found.add (child);
+        }
+        find_descendants (child, type, ref found);
+    }
+}
+
 private Gtk.Button? find_button (Gtk.Widget root, string label) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var button = child as Gtk.Button;
@@ -201,9 +210,20 @@ private Kitsune.ImageLoader test_image_loader () {
     return new Kitsune.ImageLoader (directory);
 }
 
-private Kitsune.CatalogView catalog_view (CatalogEndpoints endpoints) {
+private Kitsune.CatalogView catalog_view (CatalogEndpoints endpoints, Kitsune.Library? library = null) {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
-    return new Kitsune.CatalogView (client, test_image_loader ());
+    return new Kitsune.CatalogView (client, test_image_loader (), library);
+}
+
+private Kitsune.Library catalog_library () {
+    try {
+        var root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-catalog-lib-XXXXXX"));
+        var paths = Kitsune.StoragePaths.for_profile (root.get_path (), root.get_path (), "catalog-test");
+        paths.data_dir.make_directory_with_parents (null);
+        return new Kitsune.Library (paths);
+    } catch (GLib.Error error) {
+        GLib.error ("Could not create library fixture: %s", error.message);
+    }
 }
 
 private Gtk.Window show_view (Kitsune.CatalogView view, int width = 800, int height = 700) {
@@ -384,6 +404,23 @@ private void test_narrow_delegates_to_grid () {
     endpoints.release_delayed ();
 }
 
+private void test_catalog_cards_render_library_badges () {
+    var endpoints = new CatalogEndpoints ();
+    var library = catalog_library ();
+    assert (library.set_membership ("favorites", 1, true));
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+    var badges = new GLib.GenericArray<Gtk.Widget> ();
+    find_descendants (first_card (view), typeof (Gtk.Label), ref badges);
+    bool found_favorite = false;
+    for (uint index = 0; index < badges.length; index++) {
+        found_favorite = found_favorite || ((Gtk.Label) badges.get (index)).label == "⭐";
+    }
+    assert (found_favorite);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
@@ -397,6 +434,7 @@ public int main (string[] args) {
     Test.add_func ("/catalog-view/refresh-cancellation", test_refresh_cancellation_does_not_corrupt_fresh_page);
     Test.add_func ("/catalog-view/unmap-batch", test_batches_pause_while_unmapped_and_resume_on_map);
     Test.add_func ("/catalog-view/scroll-during-batch", test_scroll_near_end_waits_for_pending_batches);
+    Test.add_func ("/catalog-view/library-badges", test_catalog_cards_render_library_badges);
     Test.add_func ("/catalog-view/narrow", test_narrow_delegates_to_grid);
     return Test.run ();
 }

@@ -108,7 +108,7 @@ namespace Kitsune {
         private NestedReleasesView? nested = null;
 
         protected override void show_item_releases (Object item) {
-            nested = new GenreReleasesView ((Genre) item, client, image_loader);
+            nested = new GenreReleasesView ((Genre) item, client, image_loader, library);
             show_releases (item, nested);
         }
 

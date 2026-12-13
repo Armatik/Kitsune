@@ -213,6 +213,9 @@ private Kitsune.Library make_library (string directory) {
     try {
         var paths = Kitsune.StoragePaths.for_profile (directory, directory,
             "franchises");
+        if (!paths.data_dir.query_exists (null)) {
+            paths.data_dir.make_directory_with_parents (null);
+        }
         return new Kitsune.Library (paths, null, null, null,
             new Kitsune.AtomicFileWriter ());
     } catch (GLib.Error error) {
@@ -516,6 +519,7 @@ private void test_typed_activation_and_detail_fetch () {
     var endpoints = make_endpoints ();
     var directory = make_directory ("activate");
     var library = make_library (directory);
+    assert (library.set_membership ("favorites", 42, true));
     var view = new Kitsune.FranchisesView (make_client (endpoints),
         make_image_loader (directory), library);
     var host = new Gtk.Window ();
@@ -540,6 +544,7 @@ private void test_typed_activation_and_detail_fetch () {
     // Release activation from the nested grid.
     var nested_grid = grid_of (nested);
     var nested_flowbox = flowbox_of (nested_grid);
+    assert (find_label (nested_flowbox.get_first_child (), "⭐") != null);
     GLib.Signal.emit_by_name (nested_flowbox, "child-activated",
                               nested_flowbox.get_first_child ());
     assert (activated != null);

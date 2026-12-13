@@ -59,7 +59,8 @@ private Gtk.Box tag_badges_of (Kitsune.ReleaseCard card) {
         find_descendants (child, typeof (Gtk.Box), ref boxes);
         for (uint index = 0; index < boxes.length; index++) {
             var box = boxes.get (index) as Gtk.Box;
-            if (box.halign == Gtk.Align.END && box.valign == Gtk.Align.START && !box.visible) {
+            if (box.halign == Gtk.Align.END && box.valign == Gtk.Align.START
+                    && box.margin_top == 6 && box.margin_end == 6) {
                 return box;
             }
         }
@@ -123,6 +124,29 @@ private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 2000)
         GLib.Thread.usleep (2000);
     }
     return true;
+}
+
+private Kitsune.Library temporary_library () {
+    try {
+        var root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-release-card-lib-XXXXXX"));
+        var paths = Kitsune.StoragePaths.for_profile (root.get_path (), root.get_path (), "release-card-test");
+        paths.data_dir.make_directory_with_parents (null);
+        return new Kitsune.Library (paths);
+    } catch (GLib.Error error) {
+        GLib.error ("Could not create library fixture: %s", error.message);
+    }
+}
+
+private Gtk.Widget[] badge_children (Kitsune.ReleaseCard card) {
+    Gtk.Widget[] children = {};
+    var pill = tag_badges_of (card).get_first_child ();
+    if (pill == null) {
+        return children;
+    }
+    for (var child = pill.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        children += child;
+    }
+    return children;
 }
 
 private void test_title_subtitle_and_hidden_badges () {
@@ -206,6 +230,70 @@ private void test_poster_error_shows_placeholder () {
     remove_tree (cache);
 }
 
+private void test_badges_overflow_and_live_library_updates () {
+    var cache = temporary_cache ();
+    var library = temporary_library ();
+    var release = release_with_title ("Badges");
+    release.id = 42;
+    var card = new Kitsune.ReleaseCard (release, new Kitsune.ImageLoader (cache), null, library);
+
+    assert (!tag_badges_of (card).visible);
+    assert (library.set_membership ("favorites", 42, true));
+    var badges = tag_badges_of (card);
+    assert (badges.visible);
+    var children = badge_children (card);
+    assert (children.length == 1);
+    assert (children[0].get_type () == typeof (Gtk.Label));
+    assert (((Gtk.Label) children[0]).label == "⭐");
+
+    var symbolic = library.create_tag ("Symbolic", "symbolic", "starred-symbolic");
+    var color = library.create_tag ("Color", "color", "purple");
+    var extra = library.create_tag ("Extra", "emoji", "🦊");
+    assert (library.set_membership (symbolic.id, 42, true));
+    assert (library.set_membership (color.id, 42, true));
+    assert (library.set_membership (extra.id, 42, true));
+    children = badge_children (card);
+    assert (children.length == 4);
+    assert (((Gtk.Label) children[0]).label == "⭐");
+    assert (children[1].get_type () == typeof (Gtk.Image));
+    assert (((Gtk.Image) children[1]).icon_name == "starred-symbolic");
+    assert (children[2].get_type () == typeof (Gtk.Box));
+    assert (children[3].get_type () == typeof (Gtk.Image));
+    assert (((Gtk.Image) children[3]).icon_name == "net.armatik.Kitsune.plus-circle-symbolic");
+
+    assert (library.apply_server_membership ("favorites", 42, false));
+    children = badge_children (card);
+    assert (children.length == 3);
+    assert (children[0].get_type () == typeof (Gtk.Image));
+    assert (((Gtk.Image) children[0]).icon_name == "starred-symbolic");
+
+    assert (library.apply_server_membership ("watching", 42, true));
+    assert (library.clear_synced_local ());
+    children = badge_children (card);
+    assert (children.length == 3);
+    assert (children[0].get_type () == typeof (Gtk.Image));
+    assert (((Gtk.Image) children[0]).icon_name == "starred-symbolic");
+    assert (children[1].get_type () == typeof (Gtk.Box));
+    assert (children[2].get_type () == typeof (Gtk.Label));
+    assert (((Gtk.Label) children[2]).label == "🦊");
+    remove_tree (cache);
+}
+
+private void test_disposed_card_ignores_membership_callbacks () {
+    var cache = temporary_cache ();
+    var library = temporary_library ();
+    var release = release_with_title ("Disposed");
+    release.id = 77;
+    var card = new Kitsune.ReleaseCard (release, new Kitsune.ImageLoader (cache), null, library);
+    var badges = tag_badges_of (card);
+    assert (library.set_membership ("favorites", 77, true));
+    assert (badges.visible);
+    card.dispose ();
+    assert (library.apply_server_membership ("favorites", 77, false));
+    assert (badges.visible);
+    remove_tree (cache);
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
@@ -217,5 +305,7 @@ public int main (string[] args) {
     Test.add_func ("/release-card/cached-poster", test_cached_poster_replaces_spinner);
     Test.add_func ("/release-card/preview-fallback", test_preview_is_used_and_poster_error_keeps_it);
     Test.add_func ("/release-card/poster-error", test_poster_error_shows_placeholder);
+    Test.add_func ("/release-card/badges-overflow-live-updates", test_badges_overflow_and_live_library_updates);
+    Test.add_func ("/release-card/disposed-membership-callback", test_disposed_card_ignores_membership_callbacks);
     return Test.run ();
 }

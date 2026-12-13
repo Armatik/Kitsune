@@ -158,7 +158,7 @@ namespace Kitsune {
             int count = int.min (BATCH_SIZE, batch.length);
             for (int index = 0; index < count; index++) {
                 displayed_release_ids += batch[index].id;
-                grid.append_child (new ReleaseCard (batch[index], image_loader));
+                grid.append_child (new ReleaseCard (batch[index], image_loader, null, library));
             }
             if (count < batch.length) {
                 Release[] remaining = {};

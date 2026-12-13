@@ -84,7 +84,7 @@ public class Kitsune.FranchisesView : ItemsGridView {
     }
 
     protected override void show_item_releases (GLib.Object item) {
-        nested = new FranchiseReleasesView ((Franchise) item, client, image_loader);
+        nested = new FranchiseReleasesView ((Franchise) item, client, image_loader, library);
         show_releases (item, nested);
     }
 

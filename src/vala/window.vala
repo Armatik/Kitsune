@@ -199,7 +199,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         wide_content_title.title = _("Catalog");
         narrow_content_title.title = _("Catalog");
 
-        catalog_view = new CatalogView (client, image_loader);
+        catalog_view = new CatalogView (client, image_loader, library);
         catalog_view.release_activated.connect (show_release);
         content_stack.add_named (catalog_view, "catalog");
 

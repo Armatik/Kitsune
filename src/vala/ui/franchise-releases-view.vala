@@ -11,6 +11,7 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
     public Franchise franchise { get; private set; }
     private ApiClient client;
     private ImageLoader image_loader;
+    private Library? library;
     private ContentGrid grid;
     private Release[] batch = {};
     private uint batch_idle = 0;
@@ -18,11 +19,13 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
     private GLib.Cancellable? fetch_cancellable = null;
     private uint fetch_generation = 0;
 
-    public FranchiseReleasesView (Franchise franchise, ApiClient client, ImageLoader image_loader) {
+    public FranchiseReleasesView (Franchise franchise, ApiClient client, ImageLoader image_loader,
+                                  Library? library = null) {
         Object (orientation: Gtk.Orientation.VERTICAL);
         this.franchise = franchise;
         this.client = client;
         this.image_loader = image_loader;
+        this.library = library;
         grid = new ContentGrid ();
         grid.child_activated.connect (on_child_activated);
         grid.retry.connect (() => { retry (); });
@@ -113,7 +116,7 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
         }
         int count = int.min (BATCH_SIZE, batch.length);
         for (int index = 0; index < count; index++) {
-            grid.append_child (new ReleaseCard (batch[index], image_loader));
+            grid.append_child (new ReleaseCard (batch[index], image_loader, null, library));
         }
         if (count < batch.length) {
             Release[] remaining = {};
