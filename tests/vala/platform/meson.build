@@ -18,6 +18,15 @@ else
   )
 endif
 
+if host_machine.system() == 'linux'
+  # Manual real-Mutter acceptance gate; launched by run-real-display-rotate.sh
+  # inside an isolated headless gnome-shell session, not by the default suite.
+  vala_real_display_rotate_tests = executable('vala-real-display-rotate-tests',
+    'test_real_display_rotate.vala',
+    dependencies: kitsune_vala_dep,
+  )
+endif
+
 if host_machine.system() == 'linux' or host_machine.system() == 'darwin'
   vala_keychain_tests = executable('vala-keychain-token-store-tests',
     'test_keychain_token_store.vala',

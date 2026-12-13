@@ -53,7 +53,10 @@ namespace Kitsune {
             proxy.call.begin ("GetCurrentState", null, GLib.DBusCallFlags.NONE, -1, null,
                 (obj, res) => {
                     try {
-                        var result = proxy.call.end (res).get_child_value (0);
+                        var result = proxy.call.end (res);
+                        if (!result.get_type_string ().has_prefix ("(u")) {
+                            result = result.get_child_value (0);
+                        }
                         serial = result.get_child_value (0).get_uint32 ();
                         baseline_transform = parse_transform (result);
                         ready = true;
@@ -122,7 +125,10 @@ namespace Kitsune {
             proxy.call.begin ("GetCurrentState", null, GLib.DBusCallFlags.NONE, -1, null,
                 (obj, res) => {
                     try {
-                        var result = proxy.call.end (res).get_child_value (0);
+                        var result = proxy.call.end (res);
+                        if (!result.get_type_string ().has_prefix ("(u")) {
+                            result = result.get_child_value (0);
+                        }
                         uint32 fresh_serial = result.get_child_value (0).get_uint32 ();
                         var logical = result.get_child_value (2);
                         if (logical.n_children () == 0) {
