@@ -133,48 +133,89 @@ namespace Kitsune {
             target.anime = merged;
         }
 
-        public static string[] ordered_categories (GLib.Settings settings) {
+        public static string[] parse_category_order (string raw) {
             string[] known = { "anime", "genres", "franchises", "tags" };
             var order = new string[0];
-            if (settings != null) {
-                try {
-                    var raw = settings.get_string ("search-category-order");
-                    var parser = new Json.Parser ();
-                    parser.load_from_data (raw);
-                    var root = parser.get_root ();
-                    if (root != null && root.get_node_type () == Json.NodeType.ARRAY) {
-                        foreach (var node in root.get_array ().get_elements ()) {
-                            if (node.get_node_type () != Json.NodeType.VALUE || node.get_value ().type () != typeof (string)) {
-                                continue;
-                            }
-                            var category = (string) node.get_value ();
-                            bool known_category = false;
-                            foreach (var candidate in known) {
-                                if (candidate == category) {
-                                    known_category = true;
-                                    break;
-                                }
-                            }
-                            if (!known_category) {
-                                continue;
-                            }
-                            bool duplicate = false;
-                            foreach (var existing in order) {
-                                if (existing == category) {
-                                    duplicate = true;
-                                    break;
-                                }
-                            }
-                            if (!duplicate) {
-                                order += category;
+            try {
+                var parser = new Json.Parser ();
+                parser.load_from_data (raw);
+                var root = parser.get_root ();
+                if (root != null && root.get_node_type () == Json.NodeType.ARRAY) {
+                    foreach (var node in root.get_array ().get_elements ()) {
+                        if (node.get_node_type () != Json.NodeType.VALUE || node.get_value ().type () != typeof (string)) {
+                            continue;
+                        }
+                        var category = (string) node.get_value ();
+                        bool known_category = false;
+                        foreach (var candidate in known) {
+                            if (candidate == category) {
+                                known_category = true;
+                                break;
                             }
                         }
-                        return order;
+                        if (!known_category) {
+                            continue;
+                        }
+                        bool duplicate = false;
+                        foreach (var existing in order) {
+                            if (existing == category) {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                        if (!duplicate) {
+                            order += category;
+                        }
                     }
-                } catch (GLib.Error error) {
+                    return order;
                 }
+            } catch (GLib.Error error) {
             }
             return known;
+        }
+
+        public static string[] ensure_complete_categories (string[] ids) {
+            string[] known = { "anime", "genres", "franchises", "tags" };
+            string[] result = {};
+            foreach (var id in ids) {
+                if (contains_category (known, id) && !contains_category (result, id)) {
+                    result += id;
+                }
+            }
+            foreach (var id in known) {
+                if (!contains_category (result, id)) {
+                    result += id;
+                }
+            }
+            return result;
+        }
+
+        public static string serialize_category_order (string[] ids) {
+            string[] known = { "anime", "genres", "franchises", "tags" };
+            var builder = new Json.Builder ();
+            builder.begin_array ();
+            foreach (var id in ids) {
+                if (contains_category (known, id)) {
+                    builder.add_string_value (id);
+                }
+            }
+            builder.end_array ();
+            var generator = new Json.Generator ();
+            generator.set_root (builder.get_root ());
+            return generator.to_data (null);
+        }
+
+        public static string[] ordered_categories (GLib.Settings? settings) {
+            return parse_category_order (settings == null ? "" : settings.get_string ("search-category-order"));
+        }
+
+        private static bool contains_category (string[] values, string value) {
+            foreach (var candidate in values) {
+                if (candidate == value) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

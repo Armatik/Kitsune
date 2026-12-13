@@ -933,6 +933,126 @@ private void test_clear_tags_empty_noop () {
     remove_tree (directory);
 }
 
+// --- P2-A preference order controller ---------------------------------------
+
+private GLib.Settings category_settings (string raw) {
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        new_memory_settings_backend ());
+    settings.set_string ("search-category-order", raw);
+    return settings;
+}
+
+private void test_order_raw_codec () {
+    assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order ("[not json")) ==
+        "catalog,genres,franchises,tags");
+    assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order ("{}")) ==
+        "catalog,genres,franchises,tags");
+    assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order (
+        "[\"tags\",\"tags\",\"unknown\",7,\"catalog\"]")) == "tags,catalog");
+    assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order ("[]")) == "catalog");
+    assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order (
+        "[\"unknown\",false]")) == "catalog");
+
+    assert (string.joinv (",", Kitsune.SearchResults.parse_category_order ("[not json")) ==
+        "anime,genres,franchises,tags");
+    assert (string.joinv (",", Kitsune.SearchResults.parse_category_order ("{}")) ==
+        "anime,genres,franchises,tags");
+    assert (string.joinv (",", Kitsune.SearchResults.parse_category_order (
+        "[\"tags\",\"tags\",\"unknown\",7,\"anime\"]")) == "tags,anime");
+    assert (Kitsune.SearchResults.parse_category_order ("[]").length == 0);
+    assert (Kitsune.SearchResults.parse_category_order (
+        "[\"unknown\",false]").length == 0);
+
+    var settings = category_settings ("[\"franchises\",\"anime\"]");
+    assert (string.joinv (",", Kitsune.SearchResults.ordered_categories (settings)) ==
+        "franchises,anime");
+    assert (string.joinv (",", Kitsune.SearchResults.ordered_categories (null)) ==
+        "anime,genres,franchises,tags");
+}
+
+private void test_order_controller_nonempty_fallback () {
+    var navbar = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "[]");
+    assert (string.joinv (",", navbar.visible_ids) == "catalog");
+    assert (string.joinv (",", navbar.ordered_ids) == "catalog,genres,franchises,tags");
+
+    var search = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "[]");
+    assert (string.joinv (",", search.ordered_ids) == "anime,genres,franchises,tags");
+    assert (string.joinv (",", search.visible_ids) == "anime,genres,franchises,tags");
+}
+
+private void test_order_nondefault_raw () {
+    var search = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "[\"tags\",\"anime\"]");
+    assert (string.joinv (",", search.ordered_ids) == "tags,anime,genres,franchises");
+    assert (string.joinv (",", search.visible_ids) == "tags,anime,genres,franchises");
+    assert (search.serialize () == "[\"tags\",\"anime\",\"genres\",\"franchises\"]");
+}
+
+private void test_order_hidden_insertion () {
+    var rows = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "[\"franchises\"]");
+    assert (string.joinv (",", rows.visible_ids) == "franchises");
+    assert (string.joinv (",", rows.ordered_ids) == "franchises,catalog,genres,tags");
+    assert (rows.move ("franchises", 1));
+    assert (string.joinv (",", rows.ordered_ids) == "catalog,franchises,genres,tags");
+    assert (string.joinv (",", rows.visible_ids) == "franchises");
+    assert (rows.set_visible ("catalog", true));
+    assert (string.joinv (",", rows.visible_ids) == "catalog,franchises");
+    // Re-showing an already visible id is a no-op.
+    assert (!rows.set_visible ("catalog", true));
+}
+
+private void test_order_move_and_drop () {
+    var rows = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "[]");
+    // Full default order: catalog,genres,franchises,tags.
+    assert (rows.move ("tags", -3));
+    assert (string.joinv (",", rows.ordered_ids) == "tags,catalog,genres,franchises");
+    assert (string.joinv (",", rows.visible_ids) == "catalog");
+    // Out-of-range and no-op moves fail.
+    assert (!rows.move ("tags", 4));
+    assert (!rows.move ("tags", 0));
+    assert (!rows.move ("nope", 1));
+
+    var drop_rows = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "[]");
+    assert (drop_rows.drop ("tags", "catalog", false));
+    assert (string.joinv (",", drop_rows.ordered_ids) == "tags,catalog,genres,franchises");
+    assert (drop_rows.drop ("catalog", "franchises", true));
+    assert (string.joinv (",", drop_rows.ordered_ids) == "tags,genres,franchises,catalog");
+    assert (!drop_rows.drop ("tags", "tags", true));
+    assert (!drop_rows.drop ("nope", "catalog", true));
+}
+
+private void test_order_last_visible_protection () {
+    var rows = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "[\"catalog\"]");
+    assert (!rows.set_visible ("catalog", false));
+    assert (string.joinv (",", rows.visible_ids) == "catalog");
+    assert (!rows.set_visible ("nope", false));
+    assert (!rows.set_visible ("tags", false));
+    assert (string.joinv (",", rows.visible_ids) == "catalog");
+}
+
+private void test_order_serialize () {
+    var navbar = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "[\"tags\",\"catalog\"]");
+    assert (navbar.serialize () == "[\"tags\",\"catalog\"]");
+    assert (Kitsune.SearchResults.serialize_category_order (
+        { "tags", "unknown", "anime", "tags" }) == "[\"tags\",\"anime\",\"tags\"]");
+
+    var search = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "");
+    assert (string.joinv (",", search.ordered_ids) == "anime,genres,franchises,tags");
+    assert (string.joinv (",", search.visible_ids) == "anime,genres,franchises,tags");
+    assert (!search.set_visible ("anime", false));
+    assert (search.move ("anime", 1));
+    assert (string.joinv (",", search.ordered_ids) == "genres,anime,franchises,tags");
+    assert (search.serialize () == "[\"genres\",\"anime\",\"franchises\",\"tags\"]");
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
@@ -956,6 +1076,14 @@ public int main (string[] args) {
     Test.add_func ("/preferences/clear-tags-blocked", test_clear_tags_blocked_states);
     Test.add_func ("/preferences/clear-tags-local-failure", test_clear_tags_local_failure);
     Test.add_func ("/preferences/clear-tags-empty", test_clear_tags_empty_noop);
+    Test.add_func ("/preferences/order-raw-codec", test_order_raw_codec);
+    Test.add_func ("/preferences/order-controller-nonempty-fallback",
+        test_order_controller_nonempty_fallback);
+    Test.add_func ("/preferences/order-nondefault-raw", test_order_nondefault_raw);
+    Test.add_func ("/preferences/order-hidden-insertion", test_order_hidden_insertion);
+    Test.add_func ("/preferences/order-move-drop", test_order_move_and_drop);
+    Test.add_func ("/preferences/order-last-visible-protection", test_order_last_visible_protection);
+    Test.add_func ("/preferences/order-serialize", test_order_serialize);
 
     return Test.run ();
 }
