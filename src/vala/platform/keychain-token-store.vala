@@ -120,10 +120,7 @@ namespace Kitsune {
                                                              out raw, out length);
                 return load_status;
             };
-            char?[] raw_box = new char?[1];
-            raw_box[0] = raw;
-            var status = yield run_bridge (load_op, "load", raw_box);
-            raw = raw_box[0];
+            var status = yield run_bridge (load_op, "load", null);
             if (status == -2) {
                 return null;
             }
