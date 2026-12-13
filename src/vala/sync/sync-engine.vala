@@ -374,16 +374,21 @@ namespace Kitsune {
             schedule_drain ();
         }
 
+        // Late-completion guard for drain and pull legs: epoch/uid mismatch,
+        // or the pre-logout window where local data is already wiped but the
+        // epoch has not advanced yet. A late HTTP completion must never
+        // rewrite cleared queue, advance the watermark or apply server state.
         internal bool late_completion (uint64 captured_epoch, int captured_uid) {
-            return captured_epoch != epoch || captured_uid != current_uid ();
+            if (logging_out) {
+                return true;
+            }
+            return closed ||
+                captured_epoch != epoch || captured_uid != current_uid ();
         }
 
-        // Pull/reindex legs use the same late-completion guard as drain, plus
-        // the pre-logout window: once logout/switch/close has begun, a late
-        // HTTP completion must never apply server state into wiped or
-        // new-account storage.
+        // Pull/reindex legs share the drain late-completion guard.
         internal bool stale_pull (uint64 captured_epoch, int captured_uid) {
-            return closed || logging_out || late_completion (captured_epoch, captured_uid);
+            return late_completion (captured_epoch, captured_uid);
         }
 
         // --- Pull / merge / reindex ---

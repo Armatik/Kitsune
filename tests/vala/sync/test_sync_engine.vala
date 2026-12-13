@@ -83,7 +83,9 @@ private class SyncTestServer : Object {
     public GLib.HashTable<string, uint> get_status_overrides =
         new GLib.HashTable<string, uint> (GLib.str_hash, GLib.str_equal);
     public string? hold_get_path = null;
+    public bool hold_logout = false;
     private Soup.ServerMessage? delayed_message;
+    private Soup.ServerMessage? delayed_logout_message;
 
     public SyncTestServer () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Sync-Test");
@@ -95,13 +97,20 @@ private class SyncTestServer : Object {
 
     ~SyncTestServer () {
         release_delayed ();
+        if (delayed_logout_message != null) {
+            delayed_logout_message.unpause ();
+        }
         server.disconnect ();
     }
 
     public void release_delayed () {
-        if (delayed_message != null) {
-            var message = delayed_message;
+        var message = delayed_message ?? delayed_logout_message;
+        if (message == delayed_logout_message) {
+            delayed_logout_message = null;
+        } else {
             delayed_message = null;
+        }
+        if (message != null) {
             if (message.get_method () == "GET") {
                 respond_get (message, message.get_uri ().get_path ());
             } else {
@@ -151,6 +160,11 @@ private class SyncTestServer : Object {
             return;
         }
         if (path == "/accounts/users/auth/logout") {
+            if (hold_logout) {
+                delayed_logout_message = message;
+                message.pause ();
+                return;
+            }
             respond (message, 204, null);
             return;
         }
@@ -1489,6 +1503,56 @@ private class PreLogoutMidPullCase : EngineCase {
     }
 }
 
+// A timecode POST completing while server logout is suspended (pre_logout
+// emitted, epoch not yet advanced) must be stale: no queue snapshot save,
+// no watermark advance, no recreated watch_positions.json.
+private class PreLogoutMidDrainCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        assert (f.library.save_position (42, 1.0, 100.0, "e1"));
+        f.server.hold_timecodes = true;
+        bool drain_done = false;
+        f.engine.drain_ready.begin ((source, result) => {
+            f.engine.drain_ready.end (result);
+            drain_done = true;
+        });
+        yield wait_until (() => f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        var snapshot_before = f.library.positions.snapshot ();
+        // Suspend the server logout response: SessionManager has emitted
+        // pre_logout, cleared the queue and wiped local data, but the epoch
+        // has not advanced. The held timecode response completes in this
+        // window.
+        f.server.hold_logout = true;
+        bool logout_done = false;
+        f.session.logout.begin (null, (source, result) => {
+            f.session.logout.end (result);
+            logout_done = true;
+        });
+        yield wait_until (() => f.queue.size == 0 &&
+            f.server.count_path ("POST", "/accounts/users/auth/logout") == 1);
+        // Captured AFTER the logout's own queue clear, so only the held
+        // timecode completion can add writes.
+        int queue_writes_before = f.ops.writes_for ("pending_ops.json");
+        int positions_writes_before = f.ops.writes_for ("watch_positions.json");
+        // Release only the held timecode response; the suspended logout
+        // keeps the engine in the pre-logout window.
+        f.server.release_delayed ();
+        yield wait_until (() => drain_done);
+        assert (f.ops.writes_for ("pending_ops.json") == queue_writes_before);
+        assert (f.ops.writes_for ("watch_positions.json") == positions_writes_before);
+        assert (Kitsune.PendingQueueStore.load (
+            f.paths.data_dir.get_child ("pending_ops.json")).snapshot.size == 0);
+        var snapshot_after = f.library.positions.snapshot ();
+        assert (snapshot_after == null ||
+            (snapshot_before != null && snapshot_after.last_push_at == snapshot_before.last_push_at));
+        // Finish the suspended logout so cleanup runs normally.
+        f.server.release_delayed ();
+        yield wait_until (() => logout_done);
+        f.cleanup ();
+    }
+}
+
 // Account switch (expired re-login as a different user) while a pull GET is
 // in flight: the late completion must not apply or enqueue the old account's
 // data into the new account's wiped state, and must not report success.
@@ -1696,6 +1760,7 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/push-watermark-writer", () => { new PushWatermarkWriterCase ().execute (); });
     Test.add_func ("/sync-engine/logout-mid-pull", () => { new LogoutMidPullCase ().execute (); });
     Test.add_func ("/sync-engine/pre-logout-mid-pull", () => { new PreLogoutMidPullCase ().execute (); });
+    Test.add_func ("/sync-engine/pre-logout-mid-drain", () => { new PreLogoutMidDrainCase ().execute (); });
     Test.add_func ("/sync-engine/switch-mid-pull", () => { new SwitchMidPullCase ().execute (); });
     Test.add_func ("/sync-engine/switch-mid-reindex", () => { new SwitchMidReindexCase ().execute (); });
     Test.add_func ("/sync-engine/flush-timecodes", () => { new FlushTimecodesCase ().execute (); });
