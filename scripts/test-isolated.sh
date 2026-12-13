@@ -125,8 +125,8 @@ run_native_probe() {
     home="$(mktemp -d)"
 
     set +e
-    env -i $(bundle_env_args "$home" "$pixbuf_cache") \
-        "$binary" --version >"$log" 2>&1
+    bundle_env_args "$home" "$pixbuf_cache"
+    env -i "${BUNDLE_ENV[@]}" "$binary" --version >"$log" 2>&1
     exit_code=$?
     set -e
 
@@ -141,11 +141,13 @@ run_native_probe() {
 echo ""
 echo "-- Checking dylib install names..."
 LEAKS=$(find "$APP" -type f \( -name "*.dylib" -o -name "*.so" \) \
-    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "$2" && echo "$1"' _ {} "$BREW" \; 2>/dev/null)
+    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "^\t/" \
+        && ! printf "%s" "$1" | grep -q "^/usr/lib\|^/System" \
+        && echo "$1"' _ {} \; 2>/dev/null)
 SCANNER_LEAKS=$(find "$APP/Contents/Resources/libexec" -type f \
-    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "$2" && echo "$1"' _ {} "$BREW" \; 2>/dev/null)
+    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "^\t/" && echo "$1"' _ {} \; 2>/dev/null)
 if [ -n "$LEAKS" ] || [ -n "$SCANNER_LEAKS" ]; then
-    echo "FAIL: Found Homebrew path leaks:"
+    echo "FAIL: Found absolute-path leaks:"
     { [ -n "$LEAKS" ] && echo "$LEAKS"; [ -n "$SCANNER_LEAKS" ] && echo "$SCANNER_LEAKS"; } \
         | while IFS= read -r f; do echo "  $f"; done
     exit 1
@@ -180,6 +182,15 @@ if ! grep -q webp "$RESOURCES/gdk-pixbuf/loaders.cache"; then
 fi
 echo "PASS: webp loader present"
 
+# ── 2c. GIO TLS backend modules present ───────────────────────────────────────
+echo ""
+echo "-- Checking GIO TLS modules..."
+if ! ls "$RESOURCES/glib-2.0/modules/"libgio.tls* >/dev/null 2>&1; then
+    echo "FAIL: no libgio.tls* modules in $RESOURCES/glib-2.0/modules"
+    exit 1
+fi
+echo "PASS: GIO TLS modules present"
+
 # ── 3. Native executable runs in isolation ────────────────────────────────────
 echo ""
 echo "-- Testing native executable (isolated env)..."
@@ -187,8 +198,8 @@ echo "-- Testing native executable (isolated env)..."
 PROBE_LOG="$(mktemp -t kitsune-probe)"
 PROBE_HOME="$(mktemp -d)"
 set +e
-env -i $(bundle_env_args "$PROBE_HOME" "$(make_pixbuf_cache "$RESOURCES")") \
-    "$APP_BINARY" --version >"$PROBE_LOG" 2>&1
+bundle_env_args "$PROBE_HOME" "$(make_pixbuf_cache "$RESOURCES")"
+env -i "${BUNDLE_ENV[@]}" "$APP_BINARY" --version >"$PROBE_LOG" 2>&1
 PROBE_EXIT=$?
 set -e
 
@@ -209,8 +220,8 @@ echo "-- Testing .app launcher startup (isolated env)..."
 LAUNCH_LOG="$(mktemp -t kitsune-launcher)"
 LAUNCH_HOME="$(mktemp -d)"
 set +e
-env -i $(bundle_env_args "$LAUNCH_HOME" "$(make_pixbuf_cache "$RESOURCES")") \
-    "$APP_BINARY" >"$LAUNCH_LOG" 2>&1 &
+bundle_env_args "$LAUNCH_HOME" "$(make_pixbuf_cache "$RESOURCES")"
+env -i "${BUNDLE_ENV[@]}" "$APP_BINARY" >"$LAUNCH_LOG" 2>&1 &
 LAUNCH_PID=$!
 set -e
 
@@ -222,6 +233,27 @@ if [ -s "$LAUNCH_LOG" ]; then
     sed -n '1,160p' "$LAUNCH_LOG" | indent
 fi
 echo "PASS: Bundled launcher stayed alive for ${SMOKE_SECONDS}s"
+
+# ── 4b. Launch through the shell launcher ─────────────────────────────────────
+echo ""
+echo "-- Testing shell launcher startup (isolated env)..."
+
+LAUNCHER_LOG="$(mktemp -t kitsune-launcher-sh)"
+LAUNCHER_HOME="$(mktemp -d)"
+set +e
+bundle_env_args "$LAUNCHER_HOME" "$(make_pixbuf_cache "$RESOURCES")"
+env -i "${BUNDLE_ENV[@]}" "$APP_LAUNCHER" >"$LAUNCHER_LOG" 2>&1 &
+LAUNCHER_PID=$!
+set -e
+
+run_for_smoke_window "$LAUNCHER_PID" "$SMOKE_SECONDS" "$LAUNCHER_LOG" "Shell launcher"
+cleanup_pid "$LAUNCHER_PID"
+wait "$LAUNCHER_PID" 2>/dev/null || true
+
+if [ -s "$LAUNCHER_LOG" ]; then
+    sed -n '1,160p' "$LAUNCHER_LOG" | indent
+fi
+echo "PASS: Shell launcher stayed alive for ${SMOKE_SECONDS}s"
 
 # ── 5. Launch the app from the DMG with macOS open ────────────────────────────
 # NOTE: the open -n leg cannot override HOME (LaunchServices), so the mounted

@@ -54,6 +54,10 @@ echo "==> Copying app data..."
 cp -r "$BUILD_DIR/testdir/share/kitsune/." "$RESOURCES/app/"
 mkdir -p "$RESOURCES/locale" "$RESOURCES/glib-2.0"
 cp -r "$BUILD_DIR/testdir/share/locale/." "$RESOURCES/locale/" 2>/dev/null || true
+if [ ! -f "$RESOURCES/locale/ru/LC_MESSAGES/kitsune.mo" ]; then
+    echo "ERROR: Russian catalog missing from $RESOURCES/locale" >&2
+    exit 1
+fi
 cp -r "$BUILD_DIR/testdir/share/glib-2.0/schemas" "$RESOURCES/glib-2.0/"
 gtk4_schemas_copied=0
 for schema in "$BREW/share/glib-2.0/schemas/org.gtk.gtk4.Settings"*.xml; do
@@ -121,7 +125,7 @@ export GDK_PIXBUF_MODULE_FILE="$LOADERS_CACHE"
 export GST_PLUGIN_PATH="$RESOURCES/gstreamer-1.0"
 export GST_PLUGIN_SYSTEM_PATH=""
 export GST_PLUGIN_SCANNER="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner"
-export SSL_CERT_FILE="$RESOURCES/ssl/cert.pem"
+[ -f "$RESOURCES/ssl/cert.pem" ] && export SSL_CERT_FILE="$RESOURCES/ssl/cert.pem"
 export DCONF_PROFILE=/dev/null
 
 exec "$DIR/kitsune-vala" "$@"
@@ -186,8 +190,10 @@ copy_dylib "pixman"      "libpixman-1"
 copy_dylib "brotli"      "libbrotlidec"
 copy_dylib "brotli"      "libbrotlicommon"
 copy_dylib "libsoup"     "libsoup-3.0"
-copy_dylib "glib-networking" "libgnutls-30" || true
-copy_dylib "gnutls"      "libgnutls" || true
+copy_dylib "gnutls"      "libgnutls" || {
+    echo "ERROR: gnutls dylib not found; TLS chain would be broken" >&2
+    exit 1
+}
 
 # GStreamer libraries — copy all libgst*.dylib from Homebrew
 find -L "$BREW/lib" -maxdepth 1 -type f -name "libgst*.dylib" \
@@ -254,6 +260,8 @@ fi
 mkdir -p "$RESOURCES/ssl"
 if [ -f "$BREW/etc/ca-certificates/cert.pem" ]; then
     cp "$BREW/etc/ca-certificates/cert.pem" "$RESOURCES/ssl/cert.pem"
+else
+    echo "  WARNING: CA certificate not found at $BREW/etc/ca-certificates/cert.pem" >&2
 fi
 
 FRAMEWORK_DYLIBS=()

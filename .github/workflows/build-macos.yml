@@ -51,7 +51,7 @@ jobs:
             vala json-glib \
             gtk4 libadwaita \
             gobject-introspection \
-            glib-networking \
+            glib-networking gnutls \
             gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav \
             gst-plugins-rs \
             libsoup \
