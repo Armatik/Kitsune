@@ -7,24 +7,42 @@
  * macOS only: on every other platform the class exists but every method is
  * a no-op and `available` is false, so call sites need no #if guards.
  *
- * Callbacks from MPRemoteCommandCenter arrive on a private queue; they are
- * re-dispatched onto the GLib main context (GLib.Idle) exactly like the
- * Python oracle. Toggle gets a 300 ms debounce, play/pause a 100 ms one.
- *
  * The MediaPlayer/AppKit surface is reached through the Objective-C bridge
- * in macos-media-bridge.{h,c}; this file keeps the Vala-side state
- * (callbacks, debounce clocks) that the oracle kept module globals. The
- * bridge calls the dispatch_* methods below through the generated
- * KitsuneMacOsMediaKeys Objective-C class.
+ * in macos-media-bridge.{h,c}. The bridge holds a plain C callback table
+ * (KitsuneMediaCallbacks) copied at init; it never touches a Vala object.
+ * Command events arrive on MediaPlayer's private queue and are forwarded
+ * straight into the static trampoline below, which re-dispatches onto the
+ * GLib main context (GLib.Idle) exactly like the Python oracle. Toggle gets
+ * a 300 ms debounce, play/pause a 100 ms one; the debounce clocks live only
+ * in the main context (read/written inside the idle closure), so there is
+ * no cross-thread state.
  */
 
 [CCode (cheader_filename = "macos-media-bridge.h")]
 namespace Kitsune.MacOsMediaBridge {
+    [CCode (cname = "KitsuneMediaCommandFn")]
+    public delegate void CommandFn (void *user_data);
+
+    [CCode (cname = "KitsuneMediaSeekFn")]
+    public delegate void SeekFn (double position, void *user_data);
+
+    [CCode (cname = "KitsuneMediaCallbacks")]
+    [Compact]
+    public struct Callbacks {
+        public void *user_data;
+        public void *on_play;
+        public void *on_pause;
+        public void *on_toggle;
+        public void *on_next;
+        public void *on_prev;
+        public void *on_seek;
+    }
+
     [CCode (cname = "kitsune_mediabridge_available")]
-    public static extern bool available ();
+    public static extern int available ();
 
     [CCode (cname = "kitsune_mediabridge_init")]
-    public static extern void init (void *media_keys);
+    public static extern void init (Callbacks *callbacks);
 
     [CCode (cname = "kitsune_mediabridge_clear")]
     public static extern void clear ();
@@ -36,16 +54,30 @@ namespace Kitsune.MacOsMediaBridge {
 
     [CCode (cname = "kitsune_mediabridge_update_state")]
     public static extern void update_state (double elapsed_sec, bool is_playing);
+
 }
 
 namespace Kitsune {
     public delegate void MediaKeysCommandCallback ();
     public delegate void MediaKeysSeekCallback (double position);
 
-    [CCode (obj_class_name = "KitsuneMacOsMediaKeys")]
+    /* Per-instance trampoline state owned by one MacOsMediaKeys. The bridge
+     * keeps only the user_data pointer, so this struct must outlive the
+     * registration (it is freed in clear()). */
+    [CCode (cname = "KitsuneMediaTrampoline")]
+    [Compact]
+    public class Trampoline {
+        public MacOsMediaKeys owner;
+    }
+
     public class MacOsMediaKeys : Object {
-        private const uint64 TOGGLE_DEBOUNCE = 300000;
-        private const uint64 PLAY_PAUSE_DEBOUNCE = 100000;
+        /* Debounce windows in microseconds, matching GLib.get_monotonic_time
+         * units exactly (oracle: 0.3 s toggle, 0.1 s play/pause). */
+        private const uint64 TOGGLE_DEBOUNCE_US = 300000;
+        private const uint64 PLAY_PAUSE_DEBOUNCE_US = 100000;
+
+        private Trampoline? trampoline = null;
+        private bool initialized = false;
 
         private MediaKeysCommandCallback? on_play = null;
         private MediaKeysCommandCallback? on_pause = null;
@@ -54,16 +86,17 @@ namespace Kitsune {
         private MediaKeysCommandCallback? on_prev = null;
         private MediaKeysSeekCallback? on_seek = null;
 
+        /* Debounce clocks, microseconds; touched only from the main context
+         * (inside the idle closures), so no cross-thread state. */
         private uint64 last_toggle = 0;
         private uint64 last_play_pause = 0;
-        private bool initialized = false;
 
         /* True when the native MediaPlayer layer exists (macOS). Linux
          * builds keep this false forever. */
         public bool available { get; private set; default = false; }
 
         public MacOsMediaKeys () {
-            available = MacOsMediaBridge.available ();
+            available = MacOsMediaBridge.available () != 0;
         }
 
         /* Register command handlers. Must be called from the main thread
@@ -77,16 +110,25 @@ namespace Kitsune {
             if (!available) {
                 return;
             }
+            clear_trampoline ();
+            trampoline = new Trampoline ();
+            trampoline.owner = this;
             this.on_play = (owned) on_play;
             this.on_pause = (owned) on_pause;
             this.on_toggle = (owned) on_toggle;
             this.on_next = (owned) on_next;
             this.on_prev = (owned) on_prev;
             this.on_seek = (owned) on_seek;
-            if (!initialized) {
-                MacOsMediaBridge.init (this);
-                initialized = true;
-            }
+            var cb = MacOsMediaBridge.Callbacks ();
+            cb.user_data = trampoline;
+            cb.on_play = (void *) on_trampoline_play;
+            cb.on_pause = (void *) on_trampoline_pause;
+            cb.on_toggle = (void *) on_trampoline_toggle;
+            cb.on_next = (void *) on_trampoline_next;
+            cb.on_prev = (void *) on_trampoline_prev;
+            cb.on_seek = (void *) on_trampoline_seek;
+            MacOsMediaBridge.init (&cb);
+            initialized = true;
         }
 
         /* Push full track metadata (title/artist/album/duration/elapsed/
@@ -112,87 +154,139 @@ namespace Kitsune {
             MacOsMediaBridge.update_state (elapsed_sec, is_playing);
         }
 
-        /* Clear Now Playing info and remove command targets. */
+        /* Clear Now Playing info and remove command targets. Safe to call
+         * when never initialized. */
         public void clear () {
             if (!available) {
                 return;
             }
             MacOsMediaBridge.clear ();
-            initialized = false;
+            clear_trampoline ();
             on_play = null;
             on_pause = null;
             on_toggle = null;
             on_next = null;
             on_prev = null;
             on_seek = null;
+            initialized = false;
         }
 
-        /* The C bridge invokes these from its dispatch queue; they hop onto
-         * the GLib main context with the oracle's debounce rules. */
+        private void clear_trampoline () {
+            if (trampoline != null) {
+                trampoline.owner = null;
+                trampoline = null;
+            }
+        }
 
-        [CCode (cname = "dispatchPlayPause:")]
-        internal void dispatch_play_pause (bool is_play) {
-            var now = GLib.get_monotonic_time ();
-            if (now - last_play_pause < (uint64) (PLAY_PAUSE_DEBOUNCE * 1e6)) {
+        /* Static trampolines: invoked by the bridge on MediaPlayer's queue,
+         * they hop onto the GLib main context. The debounce decision is
+         * made inside the idle closure so its state lives only in the main
+         * context. */
+
+        private static void on_trampoline_play (void *u) {
+            dispatch_play_pause ((Trampoline) u, true);
+        }
+
+        private static void on_trampoline_pause (void *u) {
+            dispatch_play_pause ((Trampoline) u, false);
+        }
+
+        private static void on_trampoline_toggle (void *u) {
+            dispatch_toggle ((Trampoline) u);
+        }
+
+        private static void on_trampoline_next (void *u) {
+            dispatch_simple ((Trampoline) u, true);
+        }
+
+        private static void on_trampoline_prev (void *u) {
+            dispatch_simple ((Trampoline) u, false);
+        }
+
+        private static void on_trampoline_seek (double pos, void *u) {
+            dispatch_seek ((Trampoline) u, pos);
+        }
+
+        private static void dispatch_play_pause (Trampoline t, bool is_play) {
+            if (t == null || t.owner == null) {
                 return;
             }
-            last_play_pause = now;
-            var handler = is_play ? on_play : on_pause;
-            if (handler != null) {
-                GLib.Idle.add (() => {
-                    handler ();
+            var owner = t.owner;
+            GLib.Idle.add (() => {
+                if (owner == null) {
                     return false;
-                });
-            }
+                }
+                var now = GLib.get_monotonic_time ();
+                if (now - owner.last_play_pause < PLAY_PAUSE_DEBOUNCE_US) {
+                    return false;
+                }
+                owner.last_play_pause = now;
+                if (is_play) {
+                    if (owner.on_play != null) {
+                        owner.on_play ();
+                    }
+                } else if (owner.on_pause != null) {
+                    owner.on_pause ();
+                }
+                return false;
+            });
         }
 
-        [CCode (cname = "dispatchToggle")]
-        internal void dispatch_toggle () {
-            var now = GLib.get_monotonic_time ();
-            if (now - last_toggle < (uint64) (TOGGLE_DEBOUNCE * 1e6)) {
+        private static void dispatch_toggle (Trampoline t) {
+            if (t == null || t.owner == null) {
                 return;
             }
-            last_toggle = now;
-            var handler = on_toggle;
-            if (handler != null) {
-                GLib.Idle.add (() => {
-                    handler ();
+            var owner = t.owner;
+            GLib.Idle.add (() => {
+                if (owner == null) {
                     return false;
-                });
-            }
+                }
+                var now = GLib.get_monotonic_time ();
+                if (now - owner.last_toggle < TOGGLE_DEBOUNCE_US) {
+                    return false;
+                }
+                owner.last_toggle = now;
+                if (owner.on_toggle != null) {
+                    owner.on_toggle ();
+                }
+                return false;
+            });
         }
 
-        [CCode (cname = "dispatchNext")]
-        internal void dispatch_next () {
-            var handler = on_next;
-            if (handler != null) {
-                GLib.Idle.add (() => {
-                    handler ();
-                    return false;
-                });
+        private static void dispatch_simple (Trampoline t, bool is_next) {
+            if (t == null || t.owner == null) {
+                return;
             }
+            var owner = t.owner;
+            GLib.Idle.add (() => {
+                if (owner == null) {
+                    return false;
+                }
+                if (is_next) {
+                    if (owner.on_next != null) {
+                        owner.on_next ();
+                    }
+                } else if (owner.on_prev != null) {
+                    owner.on_prev ();
+                }
+                return false;
+            });
         }
 
-        [CCode (cname = "dispatchPrevious")]
-        internal void dispatch_previous () {
-            var handler = on_prev;
-            if (handler != null) {
-                GLib.Idle.add (() => {
-                    handler ();
-                    return false;
-                });
+        private static void dispatch_seek (Trampoline t, double position) {
+            if (t == null || t.owner == null) {
+                return;
             }
-        }
-
-        [CCode (cname = "dispatchSeek:")]
-        internal void dispatch_seek (double position) {
-            var handler = on_seek;
-            if (handler != null) {
-                GLib.Idle.add (() => {
-                    handler (position);
+            var owner = t.owner;
+            GLib.Idle.add (() => {
+                if (owner == null) {
                     return false;
-                });
-            }
+                }
+                if (owner.on_seek != null) {
+                    owner.on_seek (position);
+                }
+                return false;
+            });
         }
 
         /* ~/.cache/kitsune/thumbnails/<sha256(url)[:16]>_square.png, the
@@ -208,3 +302,4 @@ namespace Kitsune {
         }
     }
 }
+
