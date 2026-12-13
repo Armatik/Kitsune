@@ -702,6 +702,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             sheet_row = (width // 2, 455)
             sheet_close = (width // 2, 200)
             banner = (width // 2, height - 35)
+            toast_close = (width - 68, height - 52)
             catalog_tab = (int(width * 0.25), height - 35)
             card = (width // 2, 200)
             fav = (width - 166, 28)
@@ -767,6 +768,10 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             # durable queue.
             click(x11, *back)
             time.sleep(0.6)
+            # The sync-error toast overlays the banner button; dismiss it before
+            # activating the real expired-session control.
+            click(x11, *toast_close)
+            time.sleep(0.3)
             click(x11, *banner)
             time.sleep(0.8)
             x11.scroll(5)
