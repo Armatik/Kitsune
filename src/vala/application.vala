@@ -35,7 +35,7 @@ public class Kitsune.ValaApplication : Adw.Application {
     private Adw.AboutDialog? active_about_dialog = null;
 
     public ValaApplication () {
-        Object (application_id: "net.armatik.Kitsune.Devel");
+        Object (application_id: "net.armatik.Kitsune");
     }
 
     // Idempotent so native tests can register the embedded templates without
@@ -121,7 +121,7 @@ public class Kitsune.ValaApplication : Adw.Application {
             var transport = new Kitsune.ApiTransport (base_url, "1.0.0");
             var client = new Kitsune.ApiClient (transport);
             var cache_base = GLib.File.new_build_filename (
-                GLib.Environment.get_user_cache_dir (), "kitsune-devel"
+                GLib.Environment.get_user_cache_dir (), "kitsune"
             );
             GLib.Settings? preferences = null;
             Kitsune.Library? library = null;
@@ -130,7 +130,7 @@ public class Kitsune.ValaApplication : Adw.Application {
                 var paths = Kitsune.StoragePaths.for_profile (
                     GLib.Environment.get_user_data_dir (),
                     GLib.Environment.get_user_cache_dir (),
-                    "kitsune-devel");
+                    "kitsune");
                 library = new Kitsune.Library (paths, null, preferences);
             } catch (GLib.Error error) {
                 GLib.warning ("Local library unavailable: %s", error.message);
@@ -142,13 +142,11 @@ public class Kitsune.ValaApplication : Adw.Application {
                     library.paths.data_dir.get_child ("pending_ops.json"));
                 sync = new Kitsune.SyncEngine (client, library, queue);
                 library.writer = sync;
-                // Preview profile: the Devel token store keeps the stable
-                // Python token contract untouched (class default stays
-                // net.armatik.Kitsune for the later stable build).
+                // Stable libsecret contract shared with the Python client.
 #if !macos
-                var tokens = new Kitsune.SecretTokenStore ("net.armatik.Kitsune.Devel", "session");
+                var tokens = new Kitsune.SecretTokenStore ("net.armatik.Kitsune", "session");
 #else
-                var tokens = new Kitsune.KeychainTokenStore ("net.armatik.Kitsune.Devel", "session");
+                var tokens = new Kitsune.KeychainTokenStore ("net.armatik.Kitsune", "session");
 #endif
                 session = new Kitsune.SessionManager (client, tokens,
                     library.paths.data_dir.get_child ("device_id"), preferences, sync);

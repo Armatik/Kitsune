@@ -24,8 +24,8 @@ def snapshot(path):
 
 def main():
     real_cache = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
-    real_devel_cache = real_cache / "kitsune-devel"
-    before = snapshot(real_devel_cache)
+    real_stable_cache = real_cache / "kitsune"
+    before = snapshot(real_stable_cache)
 
     with tempfile.TemporaryDirectory(prefix="kitsune-preview-") as home:
         env = os.environ.copy()
@@ -85,10 +85,10 @@ def main():
     if "CRITICAL" in output:
         raise AssertionError(f"Preview logged critical output:\n{output}")
 
-    after = snapshot(real_devel_cache)
+    after = snapshot(real_stable_cache)
     if after != before:
         raise AssertionError(
-            f"Preview touched the real user cache {real_devel_cache}: "
+            f"Preview touched the real user cache {real_stable_cache}: "
             f"before={before} after={after}"
         )
 

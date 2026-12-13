@@ -214,7 +214,7 @@ def wait_for(process, description, predicate, requests, timeout=20):
     while time.monotonic() < deadline:
         if process.poll() is not None:
             stdout, stderr = process.communicate()
-            raise AssertionError(f"kitsune-vala exited while waiting for {description}: "
+            raise AssertionError(f"kitsune exited while waiting for {description}: "
                                  f"status={process.returncode}\nstdout:\n{stdout}\nstderr:\n{stderr}")
         if predicate():
             return
@@ -227,8 +227,8 @@ def run_mode(binary, fixture, mode, narrow):
         # Like test_library_smoke: without the storage dirs the app raises the
         # storage error banner, shrinking the viewport until wide auto-pagination
         # hinges on a race between the recheck idle and GTK allocation.
-        (Path(home) / "data" / "kitsune-devel").mkdir(parents=True, exist_ok=True)
-        (Path(home) / "cache" / "kitsune-devel" / "releases").mkdir(parents=True, exist_ok=True)
+        (Path(home) / "data" / "kitsune").mkdir(parents=True, exist_ok=True)
+        (Path(home) / "cache" / "kitsune" / "releases").mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update({
             "GDK_BACKEND": "x11",

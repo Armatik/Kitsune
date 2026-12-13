@@ -181,16 +181,23 @@ test('vala-version', py_installation,
   env: vala_test_env,
 )
 
-test('vala_preview_smoke', py_installation,
-  args: [meson.current_source_dir() / 'test_preview_smoke.py', kitsune_vala],
+vala_isolated_smoke_program = py_installation
+vala_isolated_smoke_prefix = []
+if host_machine.system() == 'linux'
+  vala_isolated_smoke_program = find_program('dbus-run-session')
+  vala_isolated_smoke_prefix = ['--', py_installation]
+endif
+
+test('vala_preview_smoke', vala_isolated_smoke_program,
+  args: vala_isolated_smoke_prefix + [meson.current_source_dir() / 'test_preview_smoke.py', kitsune_vala],
   env: vala_test_env,
   depends: vala_test_schemas,
   is_parallel: false,
   timeout: 30,
 )
 
-test('vala_slice_smoke', py_installation,
-  args: [meson.current_source_dir() / 'test_slice_smoke.py', kitsune_vala,
+test('vala_slice_smoke', vala_isolated_smoke_program,
+  args: vala_isolated_smoke_prefix + [meson.current_source_dir() / 'test_slice_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,
   depends: vala_test_schemas,
@@ -198,8 +205,8 @@ test('vala_slice_smoke', py_installation,
   timeout: 90,
 )
 
-test('vala_library_smoke', py_installation,
-  args: [meson.current_source_dir() / 'test_library_smoke.py', kitsune_vala,
+test('vala_library_smoke', vala_isolated_smoke_program,
+  args: vala_isolated_smoke_prefix + [meson.current_source_dir() / 'test_library_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,
   depends: vala_test_schemas,

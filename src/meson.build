@@ -2,7 +2,7 @@ configure_file(
   input: 'main.py',
   output: 'kitsune',
   configuration: conf,
-  install: true,
+  install: get_option('vala').disabled(),
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x',
 )

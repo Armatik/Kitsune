@@ -6,15 +6,15 @@
 Owns the Secret Service name ONLY on the private ``dbus-daemon`` address
 passed via ``--address``; it never touches the real session bus or the host
 keyring. Items live in memory only. Every access is audit-logged to
-``--audit`` as one JSON object per line, and only the Devel preview
+``--audit`` as one JSON object per line, and only the stable production
 attributes are accepted:
 
-    service=net.armatik.Kitsune.Devel, username=session,
+    service=net.armatik.Kitsune, username=session,
     application=Python keyring library
 
-Any other service (including the stable ``net.armatik.Kitsune``) is rejected
+Any other service is rejected
 with ``org.freedesktop.DBus.Error.AccessDenied`` and still audit-logged, so a
-test can assert that zero non-Devel accesses happened.
+test can assert that zero non-production accesses happened.
 
 The implemented surface is the libsecret/secretstorage-used subset of the
 Secret Service spec: Service.OpenSession(plain)/SearchItems/GetSecrets/
@@ -46,7 +46,7 @@ except (ImportError, ValueError) as error:  # pragma: no cover - hard failure
     print(f"FATAL: PyGObject D-Bus support unavailable: {error}", file=sys.stderr)
     raise SystemExit(1)
 
-DEVEL_SERVICE = "net.armatik.Kitsune.Devel"
+STABLE_SERVICE = "net.armatik.Kitsune"
 USERNAME = "session"
 APPLICATION = "Python keyring library"
 
@@ -195,7 +195,7 @@ class SecretServiceMock:
         return entry
 
     def allowed(self, attributes):
-        if attributes.get("service") != DEVEL_SERVICE:
+        if attributes.get("service") != STABLE_SERVICE:
             return False
         if attributes.get("username") != USERNAME:
             return False
@@ -207,7 +207,7 @@ class SecretServiceMock:
         self.audit(method, attributes)
         invocation.return_dbus_error(
             ACCESS_DENIED,
-            f"mock secret service accepts only {DEVEL_SERVICE}/{USERNAME}",
+            f"mock secret service accepts only {STABLE_SERVICE}/{USERNAME}",
         )
 
     # --- item helpers ----------------------------------------------------

@@ -3,7 +3,7 @@
     "runtime": "org.gnome.Platform",
     "runtime-version": "49",
     "sdk": "org.gnome.Sdk",
-    "command": "kitsune-vala",
+    "command": "kitsune",
     "finish-args": [
         "--share=ipc",
         "--socket=fallback-x11",
@@ -19,9 +19,6 @@
             "buildsystem": "meson",
             "config-opts": [
                 "-Dvala=enabled"
-            ],
-            "post-install": [
-                "sed -i 's/^Exec=kitsune$/Exec=kitsune-vala/' /app/share/applications/net.armatik.Kitsune.desktop"
             ],
             "sources": [
                 {

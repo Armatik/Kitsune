@@ -86,7 +86,7 @@ kitsune_vala_dep = declare_dependency(
   include_directories: include_directories('.'),
 )
 
-kitsune_vala = executable('kitsune-vala',
+kitsune_vala = executable('kitsune',
   vala_main,
   c_args: ['-DGETTEXT_PACKAGE="kitsune"'],
   dependencies: kitsune_vala_dep,

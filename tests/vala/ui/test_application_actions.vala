@@ -155,7 +155,7 @@ private void exercise_application (Kitsune.ValaApplication app) {
     assert (window.lookup_action ("preferences") != null);
 
     string cache_base = GLib.Path.build_filename (
-        GLib.Environment.get_user_cache_dir (), "kitsune-devel");
+        GLib.Environment.get_user_cache_dir (), "kitsune");
     var posters = GLib.File.new_build_filename (cache_base, "posters");
     var previews = GLib.File.new_build_filename (cache_base, "previews");
     try {
@@ -235,7 +235,7 @@ private void exercise_application (Kitsune.ValaApplication app) {
     assert (release_view != null);
     assert (release_view.image_loader.cache_root.get_path () == GLib.Path.build_filename (cache_base, "posters"));
     assert (release_view.preview_image_loader.cache_root.get_path () == GLib.Path.build_filename (cache_base, "previews"));
-    assert (!cache_base.has_suffix ("kitsune"));
+    assert (cache_base.has_suffix ("kitsune"));
 
     string[] accels = app.get_accels_for_action ("app.quit");
     assert (accels.length == 1 && accels[0].down () == "<control>q");

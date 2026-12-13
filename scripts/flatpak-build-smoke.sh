@@ -5,7 +5,7 @@
 #   ./scripts/flatpak-build-smoke.sh
 #
 # Builds build-aux/flatpak/net.armatik.Kitsune.json into a throwaway repo,
-# installs net.armatik.Kitsune there, and runs `kitsune-vala --version`
+# installs net.armatik.Kitsune there, and runs `kitsune --version`
 # from the isolated install. No real profile data and no network calls are
 # required beyond the initial runtime fetch.
 set -euo pipefail

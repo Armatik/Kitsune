@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Phase 5 player acceptance: real HLS + direct media playback against a
 loopback fixture server, wide and narrow, logged-out and logged-in flush.
-No live network; Devel profile only."""
+No live network; isolated stable profile only."""
 
 import ctypes
 import json
@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from test_slice_smoke import X11, XWindowAttributes, wait_for
 from test_auth_sync_smoke import (
-    DEVEL, STABLE, PrivateBus, make_profile, launch_app, stop_app,
+    STABLE, PrivateBus, make_profile, launch_app, stop_app,
     credentials_login, position_entries, queue_ops, click, press, drive_until,
     wait_window, screenshot,
 )
@@ -216,7 +216,7 @@ def credentials_login_until(proc, x11, fixture, geometry):
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         if proc.poll() is not None:
-            raise AssertionError("kitsune-vala exited before login")
+            raise AssertionError("kitsune exited before login")
         click(x11, *WIDE_LOGIN_ROW)
         credentials_login(x11, geometry, False)
         if fixture.count("POST", "/accounts/users/auth/login") == 1:
@@ -230,8 +230,7 @@ def assert_clean_run(fixture, bus, output, scenario):
     for method, path, host in fixture.snapshot():
         assert host == fixture.host, f"{scenario}: non-loopback request {method} {path} ({host})"
     services = bus.audit_services()
-    assert all(service in (None, DEVEL) for service in services), services
-    assert STABLE not in services, f"{scenario}: stable Secret Service access"
+    assert all(service in (None, STABLE) for service in services), services
 
 
 def scenario_wide_hls(binary, fixture_dir, x11, root):

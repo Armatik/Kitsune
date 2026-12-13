@@ -101,8 +101,8 @@ def dead_loopback_url():
 
 
 def seed_profile(home, release_body, *, favorites, watching, cached, positions):
-    data = Path(home) / "data" / "kitsune-devel"
-    cache = Path(home) / "cache" / "kitsune-devel" / "releases"
+    data = Path(home) / "data" / "kitsune"
+    cache = Path(home) / "cache" / "kitsune" / "releases"
     data.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     tags = {"tags": [
@@ -123,7 +123,7 @@ def seed_profile(home, release_body, *, favorites, watching, cached, positions):
 
 
 def favorites_contains(home, release_id):
-    path = Path(home) / "data" / "kitsune-devel" / "tags.json"
+    path = Path(home) / "data" / "kitsune" / "tags.json"
     if not path.exists():
         return False
     try:
