@@ -1,90 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Card for one franchise in the discovery grid. Port of
-// src/kitsune/ui/widgets/franchise_card.py. Central resource registration is
-// coordinator-owned, so the card builds its widget tree in code instead of a
-// .blp template.
+// src/kitsune/ui/widgets/franchise_card.py and its Blueprint template
+// src/kitsune/ui/widgets/franchise_card.blp. Central resource registration is
+// coordinator-owned, and the card mirrors the template behavior exactly.
 
+[GtkTemplate (ui = "/net/armatik/Kitsune/franchise_card.ui")]
 public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
+    [GtkChild] private unowned Gtk.Picture picture;
+    [GtkChild] private unowned Gtk.Image placeholder;
+    [GtkChild] private unowned Adw.Spinner spinner;
+    [GtkChild] private unowned Gtk.Label title_label;
+    [GtkChild] private unowned Gtk.Label subtitle_label;
+
     public Franchise franchise { get; construct; }
     public ImageLoader image_loader { get; construct; }
     private GLib.Cancellable? image_cancellable = null;
     private bool disposed = false;
     private uint image_updates = 0;
 
-    private Gtk.Picture picture;
-    private Gtk.Image placeholder;
-    private Adw.Spinner spinner;
-    private Gtk.Label title_label;
-
     public string title_text () {
         return title_label.get_text ();
     }
-    private Gtk.Label subtitle_label;
 
     public FranchiseCard (Franchise franchise, ImageLoader image_loader) {
         Object (franchise: franchise, image_loader: image_loader);
     }
 
     construct {
+        // Cell highlight suppressed; the glow lives on the picture like
+        // ReleaseCard and GenreCard.
         add_css_class ("card-hover-cell");
+        picture.add_css_class ("card-hover-glow");
 
-        picture = new Gtk.Picture () {
-            can_shrink = true,
-            content_fit = Gtk.ContentFit.COVER,
-            hexpand = true,
-        };
-        placeholder = new Gtk.Image.from_icon_name ("image-x-generic-symbolic") {
-            pixel_size = 48,
-            halign = Gtk.Align.CENTER,
-            valign = Gtk.Align.CENTER,
-            hexpand = true,
-            visible = false,
-        };
-        spinner = new Adw.Spinner () {
-            halign = Gtk.Align.CENTER,
-            valign = Gtk.Align.CENTER,
-            hexpand = true,
-        };
-        var media_overlay = new Gtk.Overlay () {
-            hexpand = true,
-        };
-        media_overlay.set_child (picture);
-        media_overlay.add_overlay (placeholder);
-        media_overlay.add_overlay (spinner);
+        title_label.set_label (franchise.name);
 
-        title_label = new Gtk.Label (franchise.name) {
-            halign = Gtk.Align.START,
-            ellipsize = Pango.EllipsizeMode.END,
-            wrap = true,
-            xalign = 0,
-        };
-        subtitle_label = new Gtk.Label (subtitle_text ()) {
-            halign = Gtk.Align.START,
-            visible = subtitle_text ().length > 0,
-            css_classes = { "dim-label" },
-            ellipsize = Pango.EllipsizeMode.END,
-        };
-
-        var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
-            margin_start = 6,
-            margin_end = 6,
-            margin_top = 6,
-            margin_bottom = 6,
-        };
-        box.append (title_label);
-        box.append (subtitle_label);
-        var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-        root.append (media_overlay);
-        root.append (box);
-        set_child (root);
-        add_css_class ("card-hover-glow");
+        string subtitle = subtitle_text ();
+        if (subtitle.length > 0) {
+            subtitle_label.set_label (subtitle);
+            subtitle_label.set_visible (true);
+        }
 
         if (franchise.image != null && franchise.image.length > 0) {
             load_image.begin (franchise.image);
         } else {
-            spinner.visible = false;
-            placeholder.visible = true;
+            spinner.set_visible (false);
+            placeholder.set_visible (true);
         }
     }
 
@@ -115,11 +76,11 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
             return;
         }
         image_updates++;
-        spinner.visible = false;
+        spinner.set_visible (false);
         if (texture != null) {
             picture.set_paintable (texture);
         } else {
-            placeholder.visible = true;
+            placeholder.set_visible (true);
         }
     }
 

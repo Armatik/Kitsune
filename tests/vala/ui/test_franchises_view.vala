@@ -817,6 +817,98 @@ private void test_card_image_lifetime () {
     }
 }
 
+
+// The card layout must match the 1.0.0 franchise_card.blp template: 180x250
+// poster inside a clamped overlay, 6px margins/spacing, heading title and
+// caption subtitle inside a fixed 60px title area.
+private void test_card_layout_matches_template () {
+    var endpoints = make_endpoints ();
+    var directory = make_directory ("layout");
+    var loader = make_image_loader (directory);
+    var franchise = new Kitsune.Franchise ();
+    franchise.id = "layout";
+    franchise.name = "Layout";
+    franchise.first_year = 2006;
+    franchise.last_year = 2008;
+    franchise.total_releases = 3;
+    var card = new Kitsune.FranchiseCard (franchise, loader);
+
+    // The blueprint puts margins, width and spacing on the card's root box.
+    var root = card.get_first_child () as Gtk.Box;
+    assert (root != null);
+    assert (root.get_margin_start () == 6);
+    assert (root.get_margin_end () == 6);
+    assert (root.get_margin_top () == 6);
+    assert (root.get_margin_bottom () == 6);
+    assert (root.width_request == 180);
+    assert (root.get_orientation () == Gtk.Orientation.VERTICAL);
+    assert (root.get_spacing () == 6);
+
+    var media_clamp = root.get_first_child () as Adw.Clamp;
+    assert (media_clamp != null);
+    assert (media_clamp.get_maximum_size () == 180);
+    assert (media_clamp.get_valign () == Gtk.Align.START);
+    var overlay = media_clamp.get_child () as Gtk.Overlay;
+    assert (overlay != null);
+    assert (overlay.width_request == 180);
+    assert (overlay.height_request == 250);
+    var picture = overlay.get_child () as Gtk.Picture;
+    assert (picture != null);
+    assert (picture.width_request == 180);
+    assert (picture.height_request == 250);
+    assert (picture.get_content_fit () == Gtk.ContentFit.COVER);
+    assert (picture.has_css_class ("card"));
+    assert (picture.has_css_class ("card-hover-glow"));
+
+    // The main Picture precedes the overlays: placeholder then spinner.
+    var first_overlay = picture.get_next_sibling ();
+    assert (first_overlay is Gtk.Image);
+    var placeholder_image = first_overlay as Gtk.Image;
+    assert (placeholder_image.get_icon_name ()
+        == "net.armatik.Kitsune.image-missing-symbolic");
+    assert (placeholder_image.get_pixel_size () == 48);
+    assert (placeholder_image.get_halign () == Gtk.Align.CENTER);
+    assert (placeholder_image.get_valign () == Gtk.Align.CENTER);
+    assert (placeholder_image.get_visible ());
+    assert (placeholder_image.has_css_class ("dim-label"));
+    var second_overlay = first_overlay.get_next_sibling ();
+    assert (second_overlay is Adw.Spinner);
+    assert (second_overlay.get_next_sibling () == null);
+
+    var title_clamp = root.get_last_child () as Adw.Clamp;
+    assert (title_clamp != null);
+    assert (title_clamp.get_maximum_size () == 180);
+    assert (title_clamp.get_valign () == Gtk.Align.START);
+    var title_box = title_clamp.get_child () as Gtk.Box;
+    assert (title_box != null);
+    assert (title_box.height_request == 60);
+    var title_label = title_box.get_first_child () as Gtk.Label;
+    assert (title_label != null);
+    assert (title_label.get_label () == "Layout");
+    assert (title_label.get_wrap ());
+    assert (title_label.get_max_width_chars () == 14);
+    assert (title_label.get_lines () == 2);
+    assert (title_label.get_ellipsize () == Pango.EllipsizeMode.END);
+    assert (title_label.get_xalign () == 0);
+    assert (title_label.get_valign () == Gtk.Align.START);
+    assert (title_label.has_css_class ("heading"));
+    var subtitle_label = title_box.get_last_child () as Gtk.Label;
+    assert (subtitle_label != null);
+    assert (subtitle_label.get_label () == "2006–2008 / 3 titles");
+    assert (subtitle_label.get_xalign () == 0);
+    assert (subtitle_label.get_ellipsize () == Pango.EllipsizeMode.END);
+    assert (subtitle_label.get_max_width_chars () == 18);
+    assert (subtitle_label.get_valign () == Gtk.Align.START);
+    assert (subtitle_label.get_visible ());
+    assert (subtitle_label.has_css_class ("dim-label"));
+    assert (subtitle_label.has_css_class ("caption"));
+
+    card.dispose ();
+    endpoints.server.disconnect ();
+    remove_directory (directory);
+}
+
+
 private void test_narrow_forwarding () {
     var endpoints = make_endpoints ();
     var directory = make_directory ("narrow");
@@ -882,6 +974,8 @@ public int main (string[] args) {
         test_dispose_cancels_detail_fetch);
     Test.add_func ("/franchises/card-image-lifetime",
         test_card_image_lifetime);
+    Test.add_func ("/franchises/card-layout",
+        test_card_layout_matches_template);
     Test.add_func ("/franchises/narrow",
         test_narrow_forwarding);
     return Test.run ();
