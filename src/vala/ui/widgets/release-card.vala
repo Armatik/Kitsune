@@ -33,6 +33,8 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
             tags_handler = connect_tags_changed (library, this);
         }
 
+        add_css_class ("card-hover-cell");
+        picture_clipper.add_css_class ("card-hover-glow");
         picture_clipper.set_overflow (Gtk.Overflow.HIDDEN);
         title_label.set_label (release.name.main);
 

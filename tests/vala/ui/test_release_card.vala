@@ -95,6 +95,26 @@ private void cache_fixture_poster (GLib.File cache_root, string url) {
     }
 }
 
+private void cache_colored_poster (GLib.File cache_root, string url) {
+    string hash = GLib.Checksum.compute_for_string (GLib.ChecksumType.SHA256, url);
+    var file = cache_root.get_child (hash.substring (0, 16) + ".png");
+    var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 2, 1);
+    pixbuf.fill ((uint32) 0xe02030ff);
+    unowned uint8[] pixels = pixbuf.get_pixels ();
+    int blue = pixbuf.get_rowstride ();
+    pixels[blue] = 0x20;
+    pixels[blue + 1] = 0x40;
+    pixels[blue + 2] = 0xe0;
+    try {
+        uint8[] png;
+        pixbuf.save_to_bufferv (out png, "png", {}, {});
+        file.replace_contents (png, null, false,
+            GLib.FileCreateFlags.REPLACE_DESTINATION, null, null);
+    } catch (GLib.Error error) {
+        GLib.error ("Could not prepare colored poster fixture: %s", error.message);
+    }
+}
+
 private void remove_tree (GLib.File file) {
     try {
         var enumerator = file.enumerate_children ("standard::name,standard::type",
@@ -124,6 +144,21 @@ private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 2000)
         GLib.Thread.usleep (2000);
     }
     return true;
+}
+
+private bool texture_has_saturated_pixel (Gdk.Texture texture) {
+    int width = texture.get_width ();
+    int height = texture.get_height ();
+    uint8[] rgba = new uint8[width * height * 4];
+    texture.download (rgba, width * 4);
+    for (int offset = 0; offset < rgba.length; offset += 4) {
+        uint8 high = uint8.max (rgba[offset], uint8.max (rgba[offset + 1], rgba[offset + 2]));
+        uint8 low = uint8.min (rgba[offset], uint8.min (rgba[offset + 1], rgba[offset + 2]));
+        if (rgba[offset + 3] > 20 && high - low > 60) {
+            return true;
+        }
+    }
+    return false;
 }
 
 private Kitsune.Library temporary_library () {
@@ -199,6 +234,33 @@ private void test_cached_poster_replaces_spinner () {
     assert (ambilight_of (card).paintable == poster.paintable);
     assert (!spinner_of (card).visible);
     assert (!placeholder_of (card).visible);
+    remove_tree (cache);
+}
+
+private void test_colored_poster_produces_css_hover_ambilight () {
+    var cache = temporary_cache ();
+    string url = "https://example.invalid/colored-poster.png";
+    cache_colored_poster (cache, url);
+    var release = release_with_title ("Colored poster");
+    release.poster = url;
+    var card = new Kitsune.ReleaseCard (release, new Kitsune.ImageLoader (cache));
+    var poster = poster_of (card);
+    var ambilight = ambilight_of (card);
+    assert (spin_until (() => poster.paintable != null));
+    assert (ambilight.paintable == poster.paintable);
+    assert (texture_has_saturated_pixel ((Gdk.Texture) ambilight.paintable));
+
+    int css_errors = 0;
+    var provider = new Gtk.CssProvider ();
+    provider.parsing_error.connect ((section, error) => { css_errors++; });
+    provider.load_from_string (Kitsune.ValaApplication.STATIC_CSS);
+    assert (css_errors == 0);
+    string css = Kitsune.ValaApplication.STATIC_CSS.replace ("\n", " ").replace ("        ", " ");
+    assert (css.contains (".card-ambilight { filter: blur(14px) saturate(1.6) brightness(1.1); transform: translateY(6px) scale(1.04); opacity: 0; transition: opacity 200ms ease; }"));
+    assert (css.contains (".card-hover-cell:hover .card-ambilight { opacity: 0.85; }"));
+    assert (card.has_css_class ("card-hover-cell"));
+    assert (poster.get_parent ().has_css_class ("card-hover-glow"));
+    assert (ambilight.has_css_class ("card-ambilight"));
     remove_tree (cache);
 }
 
@@ -325,6 +387,7 @@ public int main (string[] args) {
     Test.add_func ("/release-card/title-subtitle-badges", test_title_subtitle_and_hidden_badges);
     Test.add_func ("/release-card/subtitle-parts", test_subtitle_parts_and_empty);
     Test.add_func ("/release-card/cached-poster", test_cached_poster_replaces_spinner);
+    Test.add_func ("/release-card/colored-css-hover-ambilight", test_colored_poster_produces_css_hover_ambilight);
     Test.add_func ("/release-card/preview-fallback", test_preview_is_used_and_poster_error_keeps_it);
     Test.add_func ("/release-card/poster-error", test_poster_error_shows_placeholder);
     Test.add_func ("/release-card/badges-overflow-live-updates", test_badges_overflow_and_live_library_updates);
