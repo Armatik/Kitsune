@@ -728,6 +728,7 @@ namespace Kitsune {
 
         public void recover_episode_index () throws GLib.Error {
             episode_index.recover_empty ();
+            release_cache.rebuild_episode_index ();
             refresh_status ();
         }
     }

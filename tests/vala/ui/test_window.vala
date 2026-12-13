@@ -969,6 +969,21 @@ private void test_storage_recovers_queue_and_index_and_resumes_drain () {
     assert (!f.library.writes_blocked);
 
     try {
+        var parser = new Json.Parser ();
+        parser.load_from_data ("{\"id\":42,\"episodes\":[{\"id\":\"episode-42\",\"ordinal\":1}] }");
+        f.library.release_cache.save (42, parser.get_root ());
+        parser.load_from_data ("{\"id\":43,\"episodes\":[{\"id\":\"episode-43\",\"ordinal\":2}] }");
+        f.library.release_cache.save (43, parser.get_root ());
+        f.library.paths.cache_dir.get_child ("releases").get_child ("44.json").replace_contents (
+            "broken cache\n".data, null, false, GLib.FileCreateFlags.NONE, null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    int release_id;
+    double ordinal;
+    assert (f.library.episode_index.lookup ("episode-42", out release_id, out ordinal));
+
+    try {
         index_file.replace_contents ("broken index\n".data, null, false, GLib.FileCreateFlags.NONE, null);
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
@@ -987,17 +1002,10 @@ private void test_storage_recovers_queue_and_index_and_resumes_drain () {
     assert_storage_backup (f.library, "pending_ops.json.corrupt-", "not json\n");
     assert_storage_backup (f.library, "episode_index.json.corrupt-", "broken index\n");
 
-    try {
-        var parser = new Json.Parser ();
-        parser.load_from_data ("{\"id\":42,\"episodes\":[{\"id\":\"episode-42\",\"ordinal\":1}] }");
-        f.library.release_cache.save (42, parser.get_root ());
-    } catch (GLib.Error error) {
-        GLib.Test.fail_printf ("%s", error.message);
-    }
-    int release_id;
-    double ordinal;
     assert (f.library.episode_index.lookup ("episode-42", out release_id, out ordinal));
     assert (release_id == 42 && ordinal == 1.0);
+    assert (f.library.episode_index.lookup ("episode-43", out release_id, out ordinal));
+    assert (release_id == 43 && ordinal == 2.0);
 
     int mutations_before = f.endpoints.non_get_count ();
     assert (f.engine.favorite_added (42));
