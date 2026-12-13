@@ -6,7 +6,7 @@
     "sdk-extensions": [
         "org.freedesktop.Sdk.Extension.rust-stable"
     ],
-    "command": "kitsune",
+    "command": "kitsune-vala",
     "finish-args": [
         "--share=ipc",
         "--socket=fallback-x11",
@@ -26,6 +26,9 @@
         {
             "name": "kitsune",
             "buildsystem": "meson",
+            "config-opts": [
+                "-Dvala=enabled"
+            ],
             "sources": [
                 {
                     "type": "dir",
