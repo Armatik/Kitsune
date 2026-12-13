@@ -1454,6 +1454,37 @@ private class LogoutMidPullCase : EngineCase {
         assert (f.queue.size == 0);
         assert (f.server.count_path ("GET", "/accounts/users/me/collections/ids") == 0);
         assert (f.server.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+        assert (f.started_count == 1 && f.complete_count == 1 && !f.last_complete_success);
+        f.cleanup ();
+    }
+}
+
+// The pre-logout guard rejects a completion before logout advances the epoch.
+private class PreLogoutMidPullCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.favorites_json = "[10]";
+        f.server.collections_json = "[[21,\"WATCHING\"]]";
+        f.server.hold_get_path = "/accounts/users/me/favorites/ids";
+        bool done = false;
+        bool result = true;
+        f.engine.initial_sync.begin (Kitsune.MergeStrategy.MERGE, null, (source, async_result) => {
+            result = f.engine.initial_sync.end (async_result);
+            done = true;
+        });
+        yield wait_until (() => f.server.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
+        f.session.pre_logout.emit ();
+        f.server.release_delayed ();
+        yield wait_until (() => done);
+        assert (!result);
+        assert (f.engine.last_sync == 0.0);
+        assert (!f.library.is_favorited (10));
+        assert (f.library.tags_snapshot ().release_ids_for_tag ("watching").length == 0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/collections/ids") == 0);
+        assert (f.server.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+        assert (f.started_count == 1 && f.complete_count == 1 && !f.last_complete_success);
         f.cleanup ();
     }
 }
@@ -1664,6 +1695,7 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/server-counts", () => { new ServerCountsCase ().execute (); });
     Test.add_func ("/sync-engine/push-watermark-writer", () => { new PushWatermarkWriterCase ().execute (); });
     Test.add_func ("/sync-engine/logout-mid-pull", () => { new LogoutMidPullCase ().execute (); });
+    Test.add_func ("/sync-engine/pre-logout-mid-pull", () => { new PreLogoutMidPullCase ().execute (); });
     Test.add_func ("/sync-engine/switch-mid-pull", () => { new SwitchMidPullCase ().execute (); });
     Test.add_func ("/sync-engine/switch-mid-reindex", () => { new SwitchMidReindexCase ().execute (); });
     Test.add_func ("/sync-engine/flush-timecodes", () => { new FlushTimecodesCase ().execute (); });
