@@ -707,7 +707,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             card = (width // 2, 200)
             fav = (width - 166, 28)
             back = (27, 27)
-            otp_button = (width // 2, 426)
+            otp_buttons = [(width // 2, 469), (width // 2, 522)]
             logout = (int(width * 0.694), 475)
             logout_ok = (324, 358)
 
@@ -774,9 +774,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             time.sleep(0.3)
             click(x11, *banner)
             time.sleep(0.8)
-            x11.scroll(5)
-            time.sleep(0.5)
-            drive_until(x11, [otp_button],
+            drive_until(x11, otp_buttons,
                         lambda: fixture.count("POST", "/accounts/otp/get") >= 1,
                         fixture.snapshot)
             wait_for(proc, "narrow OTP login",
