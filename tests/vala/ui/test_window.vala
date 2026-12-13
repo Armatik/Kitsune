@@ -5,6 +5,9 @@ private class WindowEndpoints : Object {
     internal string base_url;
     internal int catalog_requests = 0;
     internal bool fail_catalog_transport = false;
+    internal bool fail_profile_transport = false;
+    internal bool hold_profile = false;
+    private Soup.ServerMessage[] pending_profiles = {};
     internal string[] requests = {};
     internal string favorites_json = "[]";
     internal string collections_json = "[]";
@@ -43,6 +46,15 @@ private class WindowEndpoints : Object {
             }
         }
         return count;
+    }
+
+    internal void release_profiles () {
+        foreach (var message in pending_profiles) {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, profile_json.data);
+            server.unpause_message (message);
+        }
+        pending_profiles = {};
     }
 
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
@@ -130,6 +142,18 @@ private class WindowEndpoints : Object {
             return;
         }
         if (path == "/accounts/users/me/profile") {
+            if (fail_profile_transport) {
+                try {
+                    message.get_socket ().close ();
+                } catch (GLib.Error error) {
+                }
+                return;
+            }
+            if (hold_profile) {
+                server.pause_message (message);
+                pending_profiles += message;
+                return;
+            }
             if (profile_status == 200) {
                 message.set_status (200, null);
                 message.set_response ("application/json", Soup.MemoryUse.COPY, profile_json.data);
@@ -1373,6 +1397,104 @@ private void test_restored_token_validates_with_quiet_prefer_server () {
     window.destroy ();
 }
 
+private void test_restored_token_retries_after_transport_recovery_and_drains_queue () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.initialize_session ();
+    f.endpoints.fail_profile_transport = true;
+    f.endpoints.fail_catalog_transport = true;
+    f.endpoints.favorites_json = "[2]";
+    var payload = new Json.Node (Json.NodeType.OBJECT);
+    payload.set_object (new Json.Object ());
+    try {
+        f.queue.enqueue ("add_favorite", 44, 7, payload);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("queue setup failed: %s", error.message);
+    }
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1
+        && offline_banner (window).revealed));
+    assert (f.engine.queue_size == 1);
+
+    f.endpoints.fail_profile_transport = false;
+    f.endpoints.fail_catalog_transport = false;
+    GLib.Signal.emit_by_name (offline_banner (window), "button-clicked");
+    bool recovered = spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 2
+        && f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") >= 1
+        && f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") >= 1
+        && f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 1
+        && f.engine.queue_size == 0 && scheduler.starts == 1);
+    if (!recovered) {
+        foreach (var request in f.endpoints.requests) {
+            GLib.printerr ("recovery request: %s\n", request);
+        }
+        GLib.printerr ("recovery queue=%d scheduler=%d expired=%s\n", f.engine.queue_size,
+            scheduler.starts, f.session.is_expired.to_string ());
+    }
+    assert (recovered);
+    assert (auth_row (window).title == "Fox");
+    assert (find_auth_dialog () == null);
+    var alert = find_alert_dialog (window);
+    assert (alert == null || alert.heading != "Sync data");
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_restored_token_network_ok_does_not_duplicate_withheld_validation () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.initialize_session ();
+    f.endpoints.hold_profile = true;
+    f.endpoints.fail_catalog_transport = true;
+    var window = f.show_window ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1
+        && offline_banner (window).revealed));
+
+    f.endpoints.fail_catalog_transport = false;
+    GLib.Signal.emit_by_name (offline_banner (window), "button-clicked");
+    assert (spin_until (() => f.endpoints.catalog_requests == 2 && !offline_banner (window).revealed));
+    spin_until (() => false, 100);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 0);
+
+    f.endpoints.hold_profile = false;
+    f.endpoints.release_profiles ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") >= 1));
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_expired_restored_token_is_not_retried_on_network_ok () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.initialize_session ();
+    f.endpoints.profile_status = 401;
+    f.endpoints.fail_catalog_transport = true;
+    var window = f.show_window ();
+    assert (spin_until (() => f.session.is_expired && expired_banner (window).revealed
+        && offline_banner (window).revealed));
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1);
+
+    f.endpoints.profile_status = 200;
+    f.endpoints.fail_catalog_transport = false;
+    GLib.Signal.emit_by_name (offline_banner (window), "button-clicked");
+    assert (spin_until (() => f.endpoints.catalog_requests == 2 && !offline_banner (window).revealed));
+    spin_until (() => false, 100);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 0);
+    assert (f.session.is_expired && expired_banner (window).revealed);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_periodic_sync_prefers_server_and_skips_overlap () {
     critical_count = 0;
     var f = new WindowSessionFixture ();
@@ -2204,6 +2326,9 @@ public int main (string[] args) {
     Test.add_func ("/window/login-merge-count-failure", test_login_merge_count_failure_falls_back_to_merge);
     Test.add_func ("/window/login-merge-late-response", test_login_merge_response_after_logout_or_close_is_inert);
     Test.add_func ("/window/restored-prefer-server", test_restored_token_validates_with_quiet_prefer_server);
+    Test.add_func ("/window/restored-network-recovery", test_restored_token_retries_after_transport_recovery_and_drains_queue);
+    Test.add_func ("/window/restored-network-no-duplicate", test_restored_token_network_ok_does_not_duplicate_withheld_validation);
+    Test.add_func ("/window/restored-expired-no-retry", test_expired_restored_token_is_not_retried_on_network_ok);
     Test.add_func ("/window/periodic-prefer-server-no-overlap", test_periodic_sync_prefers_server_and_skips_overlap);
     Test.add_func ("/window/periodic-logout-late-tick", test_periodic_sync_logout_removes_timer_and_blocks_late_tick);
     Test.add_func ("/window/periodic-dispose-late-tick", test_periodic_sync_dispose_blocks_late_tick);

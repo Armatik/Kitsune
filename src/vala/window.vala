@@ -83,6 +83,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private bool merge_counts_pending = false;
     private uint merge_generation = 0;
     private bool restored_started = false;
+    private uint restored_session_generation = 0;
     // One-shot guard for the post-initial-sync drain kick.
     private bool merge_drain_pending = false;
     private bool periodic_sync_active = false;
@@ -203,7 +204,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         delete_tag_btn.visible = false;
 
         client.transport.network_error.connect (() => { offline_banner.revealed = true; });
-        client.transport.network_ok.connect (() => { offline_banner.revealed = false; });
+        client.transport.network_ok.connect (() => {
+            offline_banner.revealed = false;
+            if (session != null && session.is_logged_in && !session.is_expired && session.user == null) {
+                restore_session ();
+            }
+        });
         offline_banner.revealed = client.transport.offline;
         if (settings != null) {
             string[] navbar_keys = {
@@ -249,6 +255,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         }
         close_handler = close_request.connect (() => {
             stop_periodic_sync ();
+            invalidate_restored_session ();
             invalidate_merge_choice ();
             if (close_flush_running) {
                 return true;
@@ -281,30 +288,50 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     // Validates a restored token (quiet PREFER_SERVER pull on success). The
     // application starts session.initialize before constructing the window;
-    // when the token load finishes later it calls this again. Idempotent.
+    // when the token load finishes later it calls this again. A transport
+    // failure can be retried by network_ok after the in-flight attempt ends.
     public void restore_session () {
-        if (session == null || sync == null || restored_started || !session.is_logged_in) {
+        if (session == null || sync == null || restored_started || !session.is_logged_in ||
+            close_flush_running || periodic_sync_disposed) {
             return;
         }
         restored_started = true;
-        session.validate_session.begin (null, (obj, res) => {
+        uint generation = restored_session_generation;
+        var manager = session;
+        var engine = sync;
+        var window_reference = GLib.WeakRef (this);
+        manager.validate_session.begin (null, (obj, res) => {
+            User? user = null;
             try {
-                var user = session.validate_session.end (res);
-                if (user == null) {
-                    return;
-                }
-                update_auth_sidebar ();
-                if (profile_view != null) {
-                    profile_view.update_profile (user);
-                }
-                sync.pull_from_server.begin ((pull_obj, pull_res) => {
-                    sync.pull_from_server.end (pull_res);
-                });
+                user = manager.validate_session.end (res);
             } catch (GLib.Error error) {
-                // A 401 already surfaced through session_expired; other
-                // failures leave the restored token for the next sync.
+                var window = (Window?) window_reference.get ();
+                if (window != null && generation == window.restored_session_generation &&
+                    !window.close_flush_running && !window.periodic_sync_disposed &&
+                    manager.is_logged_in && !manager.is_expired && error is ApiError &&
+                    (error.code == ApiError.TRANSPORT || error.code == ApiError.TIMEOUT)) {
+                    window.restored_started = false;
+                }
+                return;
             }
+            var window = (Window?) window_reference.get ();
+            if (window == null || user == null || generation != window.restored_session_generation ||
+                window.close_flush_running || window.periodic_sync_disposed || !manager.is_logged_in) {
+                return;
+            }
+            window.update_auth_sidebar ();
+            if (window.profile_view != null) {
+                window.profile_view.update_profile (user);
+            }
+            engine.pull_from_server.begin ((pull_obj, pull_res) => {
+                engine.pull_from_server.end (pull_res);
+            });
         });
+    }
+
+    private void invalidate_restored_session () {
+        restored_session_generation++;
+        restored_started = false;
     }
 
     private void setup_auth_sidebar () {
@@ -587,6 +614,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     private void on_logged_out () {
         stop_periodic_sync ();
+        invalidate_restored_session ();
         invalidate_merge_choice ();
         merge_drain_pending = false;
         session_expired_banner.revealed = false;
@@ -1446,6 +1474,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     public override void dispose () {
         periodic_sync_disposed = true;
         stop_periodic_sync ();
+        invalidate_restored_session ();
         stop_active_player ();
         if (adult_settings_idle != 0) {
             GLib.Source.remove (adult_settings_idle);
