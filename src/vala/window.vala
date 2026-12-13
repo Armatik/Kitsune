@@ -51,6 +51,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     public PeriodicSyncScheduler periodic_sync_scheduler { get; construct; }
     public IdleScanScheduler idle_scan_scheduler { get; construct; }
     public PositionClock idle_scan_clock { get; construct; }
+    public PositionClock sync_clock { get; construct; }
 
     private CatalogView catalog_view;
     private FilterDialog? filter_dialog = null;
@@ -72,6 +73,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private Gtk.ListBox? narrow_auth_list = null;
     private ulong[] session_handlers = {};
     private ulong[] sync_handlers = {};
+    private double last_sync_error_toast_at = -1.0;
     private ulong close_handler = 0;
     private ulong narrow_auth_handler = 0;
     [CCode (cheader_filename = "gio/gsettings.h")]
@@ -125,13 +127,15 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                    PlayerBackend? player_backend = null,
                    PeriodicSyncScheduler? periodic_scheduler = null,
                    IdleScanScheduler? idle_scheduler = null,
-                   PositionClock? idle_clock = null) {
+                   PositionClock? idle_clock = null,
+                   PositionClock? sync_clock = null) {
         Object (client: client, image_loader: image_loader, library: library, settings: settings,
                 session: session, sync: sync, preview_image_loader: preview_image_loader,
                 player_backend: player_backend,
                 periodic_sync_scheduler: periodic_scheduler ?? new TimeoutPeriodicSyncScheduler (),
                 idle_scan_scheduler: idle_scheduler ?? new TimeoutIdleScanScheduler (),
-                idle_scan_clock: idle_clock ?? new PositionClock ());
+                idle_scan_clock: idle_clock ?? new PositionClock (),
+                sync_clock: sync_clock ?? new PositionClock ());
     }
 
     construct {
@@ -266,6 +270,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             });
             session_handlers += session.session_restored.connect (on_session_restored);
             sync_handlers += sync.sync_complete.connect (on_sync_complete);
+            sync_handlers += sync.sync_error.connect (on_sync_error);
             restore_session ();
         }
         close_handler = close_request.connect (() => {
@@ -684,6 +689,15 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         // an idle drain (backoff-only queue), so kicking on every completion
         // would feed back into an unbounded drain chain. Merge replay is
         // kicked one-shot at the MERGE initiation sites instead.
+    }
+
+    private void on_sync_error (string kind, int release_id, string error) {
+        double now = sync_clock.now ();
+        if (last_sync_error_toast_at >= 0 && now - last_sync_error_toast_at < 5.0) {
+            return;
+        }
+        last_sync_error_toast_at = now;
+        add_toast (new Adw.Toast (_("Failed to sync your change with the server")) { timeout = 4 });
     }
 
     private void ensure_profile_view () {
@@ -1252,7 +1266,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         nav_view.push (page);
     }
 
+    public signal void toast_shown (Adw.Toast toast);
+
     public void add_toast (Adw.Toast toast) {
+        toast_shown (toast);
         toast_overlay.add_toast (toast);
     }
 

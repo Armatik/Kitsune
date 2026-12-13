@@ -1153,6 +1153,53 @@ private void test_suggest_toast_moves_collection () {
     window.destroy ();
 }
 
+private class FakeSyncClock : Kitsune.PositionClock {
+    public double current = 100.0;
+    public override double now () { return current; }
+}
+
+private Adw.ToastOverlay? find_toast_overlay (Gtk.Widget root) {
+    var overlay = root as Adw.ToastOverlay;
+    if (overlay != null) {
+        return overlay;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_toast_overlay (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_sync_error_toast_throttled () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    var clock = new FakeSyncClock ();
+    f.sync_clock = clock;
+    var window = f.show_window (null, null, clock);
+
+    var overlay = find_toast_overlay (window);
+    assert (overlay != null);
+    var shown = new Adw.Toast[0];
+    window.toast_shown.connect ((toast) => { shown += toast; });
+
+    f.engine.sync_error ("add_favorite", 42, "boom");
+    assert (spin_until (() => shown.length == 1));
+    assert (shown[0].title == "Failed to sync your change with the server");
+    assert (shown[0].timeout == 4);
+
+    f.engine.sync_error ("add_favorite", 43, "boom again");
+    assert (shown.length == 1);
+
+    clock.current += 6.0;
+    f.engine.sync_error ("add_favorite", 44, "boom third");
+    assert (spin_until (() => shown.length == 2));
+
+    window.destroy ();
+    assert (critical_count == 0);
+}
+
 // --- Phase 4: session/sync integration ---
 
 [CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
@@ -1250,6 +1297,7 @@ private class WindowSessionFixture : Object {
     public Kitsune.SessionManager session;
     public FakeTokenStore store;
     public GLib.Settings settings;
+    public Kitsune.PositionClock? sync_clock = null;
 
     public WindowSessionFixture (string? corrupt_store = null,
                                  Kitsune.AtomicFileOperations? storage_operations = null) {
@@ -1301,7 +1349,8 @@ private class WindowSessionFixture : Object {
                                        Kitsune.PositionClock? idle_clock = null) {
         var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
         var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
-            library, settings, session, engine, null, null, periodic_scheduler, idle_scheduler, idle_clock);
+            library, settings, session, engine, null, null, periodic_scheduler, idle_scheduler, idle_clock,
+            sync_clock);
         window.present ();
         return window;
     }
@@ -2788,6 +2837,7 @@ public int main (string[] args) {
     Test.add_func ("/window/storage-recovery-rebuild-failure", test_storage_recovery_rebuild_failure_stays_visible);
     Test.add_func ("/window/storage-recovery-unknown-version", test_storage_recovery_preserves_unknown_queue_version);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
+    Test.add_func ("/window/sync-error-toast-throttled", test_sync_error_toast_throttled);
     Test.add_func ("/window/auth-rows-sync", test_auth_rows_keep_presentations_in_sync);
     Test.add_func ("/window/auth-row-fresh-dialog", test_auth_row_opens_fresh_dialog_per_open);
     Test.add_func ("/window/login-merge-choice", test_login_merge_choice_waits_then_merges);
