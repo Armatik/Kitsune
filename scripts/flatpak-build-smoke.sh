@@ -15,11 +15,22 @@ MANIFEST="$REPO_ROOT/build-aux/flatpak/net.armatik.Kitsune.json"
 WORKDIR="${TMPDIR:-/tmp}/kitsune-flatpak-smoke.$$"
 REPO="$WORKDIR/repo"
 BUILD="$WORKDIR/build"
+INSTALLED_BY_US=0
 
 cleanup() {
-  flatpak --user uninstall -y net.armatik.Kitsune >/dev/null 2>&1 || true
+  if [ "$INSTALLED_BY_US" -eq 1 ]; then
+    flatpak --user uninstall -y net.armatik.Kitsune >/dev/null 2>&1 || true
+  fi
   rm -rf "$WORKDIR"
 }
+
+# Preflight: abort before touching anything if the stable app is already
+# installed, so cleanup can never uninstall a pre-existing installation.
+if flatpak info --show-installed net.armatik.Kitsune >/dev/null 2>&1; then
+  echo "net.armatik.Kitsune is already installed; aborting to avoid a destructive collision with the stable install" >&2
+  exit 1
+fi
+
 trap cleanup EXIT
 
 command -v flatpak >/dev/null || { echo "flatpak not found" >&2; exit 1; }
@@ -32,12 +43,13 @@ flatpak-builder --repo="$REPO" --install-deps-from=flathub \
   "$BUILD" "$MANIFEST"
 
 flatpak --user --install-deps-from=flathub \
-  --repo="$REPO" --non-interactive install net.armatik.Kitsune
+  --repo="$REPO" --noninteractive install net.armatik.Kitsune
+INSTALLED_BY_US=1
 
 # --version exits before Adw.init()/GApplication startup, so this proves the
 # packaged native binary and its resources load without touching the real
 # profile or the network.
-out="$(flatpak run --non-interactive net.armatik.Kitsune --version)"
+out="$(flatpak run net.armatik.Kitsune --version)"
 [ "$out" = "1.0.0" ] || { echo "unexpected version output: $out" >&2; exit 1; }
 
 echo "flatpak smoke OK"

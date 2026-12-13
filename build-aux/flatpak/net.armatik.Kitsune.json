@@ -19,6 +19,9 @@
     "build-options": {
         "append-path": "/usr/lib/sdk/rust-stable/bin"
     },
+    "post-install": [
+        "sed -i 's/^Exec=kitsune$/Exec=kitsune-vala/' /app/share/applications/net.armatik.Kitsune.desktop"
+    ],
     "modules": [
         "python3-setuptools_rust.json",
         "python3-cffi.json",
