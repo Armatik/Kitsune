@@ -4,8 +4,9 @@
 #
 # Usage:
 #   . scripts/macos-bundle-env.sh <bundle-path>
-# Sets BUNDLE/CONTENTS/MACOS/RESOURCES/FRAMEWORKS/APP_BINARY/APP_ID/APP_NAME
-# and defines bundle_env_args (prints env -i argument lines).
+# Sets BUNDLE/CONTENTS/MACOS/RESOURCES/FRAMEWORKS/APP_BINARY/APP_LAUNCHER/
+# APP_ID/APP_NAME and defines bundle_env_args <home> <pixbuf-cache>, which
+# prints the env -i argument lines for the bundled app environment.
 
 MACOS_BUNDLE_ENV_SH=1
 
@@ -24,10 +25,13 @@ MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 FRAMEWORKS="$CONTENTS/Frameworks"
 APP_BINARY="$MACOS/kitsune-vala"
+APP_LAUNCHER="$MACOS/kitsune"
 
-# bundle_env_args prints the isolated environment for env -i.
+# bundle_env_args <home> <pixbuf-cache>
+# Prints one KEY=VALUE line per entry for use with env -i.
 bundle_env_args() {
     local home="$1"
+    local pixbuf_cache="$2"
     cat <<EOF
 HOME=$home
 TMPDIR=\${TMPDIR:-/tmp}
@@ -37,10 +41,11 @@ DYLD_FRAMEWORK_PATH=$FRAMEWORKS
 DYLD_LIBRARY_PATH=$FRAMEWORKS
 GSETTINGS_SCHEMA_DIR=$RESOURCES/glib-2.0/schemas
 XDG_DATA_DIRS=$RESOURCES
-GDK_PIXBUF_MODULE_FILE=\$GDK_PIXBUF_MODULE_FILE
+KITSUNE_LOCALEDIR=$RESOURCES/locale
+GIO_MODULES_PATH=$RESOURCES/glib-2.0/modules
+GDK_PIXBUF_MODULE_FILE=$pixbuf_cache
 GST_PLUGIN_PATH=$RESOURCES/gstreamer-1.0
 GST_PLUGIN_SYSTEM_PATH=
-GST_REGISTRY=$RESOURCES/gstreamer-1.0/registry.bin
 GST_PLUGIN_SCANNER=$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner
 SSL_CERT_FILE=$RESOURCES/ssl/cert.pem
 DCONF_PROFILE=/dev/null

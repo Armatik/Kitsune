@@ -11,15 +11,13 @@ BREW="${HOMEBREW_PREFIX:-/opt/homebrew}"
 APP_NAME="Kitsune"
 APP_ID="net.armatik.Kitsune"
 SMOKE_SECONDS="${SMOKE_SECONDS:-8}"
-TERM_VALUE="${TERM:-xterm-256color}"
-TMPDIR_VALUE="${TMPDIR:-/tmp}"
-
-. scripts/macos-bundle-env.sh "$APP"
 
 if [ ! -d "$APP" ]; then
     echo "ERROR: $APP not found. Run scripts/bundle-macos.sh first." >&2
     exit 1
 fi
+
+. scripts/macos-bundle-env.sh "$APP"
 
 if [ -z "$DMG" ]; then
     DMG="$(find dist -maxdepth 1 -name 'Kitsune-*.dmg' -type f -print 2>/dev/null \
@@ -86,7 +84,7 @@ make_pixbuf_cache() {
     local resources="$1"
     local template="$resources/gdk-pixbuf/loaders.cache"
     local cache
-    cache="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-pixbuf-cache)"
+    cache="$(mktemp -t kitsune-pixbuf-cache)"
 
     if grep -q "@RESOURCES@" "$template" 2>/dev/null; then
         sed "s|@RESOURCES@|$resources|g" "$template" > "$cache"
@@ -117,31 +115,17 @@ run_native_probe() {
     local app_path="$1"
     local label="$2"
     local binary="$app_path/Contents/MacOS/kitsune-vala"
-    local dir bundle resources frameworks pixbuf_cache log exit_code
+    local dir bundle resources pixbuf_cache log exit_code home
 
     dir="$(cd "$(dirname "$binary")" && pwd)"
     bundle="$(dirname "$dir")"
     resources="$bundle/Resources"
-    frameworks="$bundle/Frameworks"
     pixbuf_cache="$(make_pixbuf_cache "$resources")"
-    log="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-native-probe)"
+    log="$(mktemp -t kitsune-native-probe)"
+    home="$(mktemp -d)"
 
     set +e
-    env -i \
-        HOME="$HOME" \
-        TMPDIR="$TMPDIR_VALUE" \
-        TERM="$TERM_VALUE" \
-        PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-        DYLD_FRAMEWORK_PATH="$frameworks" \
-        DYLD_LIBRARY_PATH="$frameworks" \
-        GSETTINGS_SCHEMA_DIR="$resources/glib-2.0/schemas" \
-        XDG_DATA_DIRS="$resources" \
-        GDK_PIXBUF_MODULE_FILE="$pixbuf_cache" \
-        GST_PLUGIN_PATH="$resources/gstreamer-1.0" \
-        GST_PLUGIN_SYSTEM_PATH="" \
-        GST_PLUGIN_SCANNER="$resources/libexec/gstreamer-1.0/gst-plugin-scanner" \
-        SSL_CERT_FILE="$resources/ssl/cert.pem" \
-        DCONF_PROFILE=/dev/null \
+    env -i $(bundle_env_args "$home" "$pixbuf_cache") \
         "$binary" --version >"$log" 2>&1
     exit_code=$?
     set -e
@@ -153,14 +137,17 @@ run_native_probe() {
     sed -n '1,40p' "$log" | indent
 }
 
-# ── 1. Check for Homebrew leaks in dylibs ──────────────────────────────────────
+# ── 1. Check for Homebrew leaks in dylibs and bundled binaries ───────────────
 echo ""
 echo "-- Checking dylib install names..."
 LEAKS=$(find "$APP" -type f \( -name "*.dylib" -o -name "*.so" \) \
     -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "$2" && echo "$1"' _ {} "$BREW" \; 2>/dev/null)
-if [ -n "$LEAKS" ]; then
+SCANNER_LEAKS=$(find "$APP/Contents/Resources/libexec" -type f \
+    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "$2" && echo "$1"' _ {} "$BREW" \; 2>/dev/null)
+if [ -n "$LEAKS" ] || [ -n "$SCANNER_LEAKS" ]; then
     echo "FAIL: Found Homebrew path leaks:"
-    echo "$LEAKS" | while IFS= read -r f; do echo "  $f"; done
+    { [ -n "$LEAKS" ] && echo "$LEAKS"; [ -n "$SCANNER_LEAKS" ] && echo "$SCANNER_LEAKS"; } \
+        | while IFS= read -r f; do echo "  $f"; done
     exit 1
 fi
 echo "PASS: No Homebrew path leaks"
@@ -169,9 +156,11 @@ echo "PASS: No Homebrew path leaks"
 echo ""
 echo "-- Checking bundle structure..."
 for required in \
+    "$APP/Contents/MacOS/kitsune" \
     "$APP/Contents/MacOS/kitsune-vala" \
     "$APP/Contents/Info.plist" \
     "$APP/Contents/Resources/glib-2.0/schemas" \
+    "$APP/Contents/Resources/glib-2.0/modules" \
     "$APP/Contents/Resources/gstreamer-1.0" \
     "$APP/Contents/Resources/icons" \
     "$APP/Contents/Resources/app"; do
@@ -182,27 +171,23 @@ for required in \
 done
 echo "PASS: Bundle structure OK"
 
+# ── 2b. WebP loader present in the shipped cache ──────────────────────────────
+echo ""
+echo "-- Checking webp loader in loaders.cache..."
+if ! grep -q webp "$RESOURCES/gdk-pixbuf/loaders.cache"; then
+    echo "FAIL: webp loader missing from $RESOURCES/gdk-pixbuf/loaders.cache"
+    exit 1
+fi
+echo "PASS: webp loader present"
+
 # ── 3. Native executable runs in isolation ────────────────────────────────────
 echo ""
 echo "-- Testing native executable (isolated env)..."
 
-PROBE_LOG="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-probe)"
+PROBE_LOG="$(mktemp -t kitsune-probe)"
+PROBE_HOME="$(mktemp -d)"
 set +e
-env -i \
-    HOME="$HOME" \
-    TMPDIR="$TMPDIR_VALUE" \
-    TERM="$TERM_VALUE" \
-    PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    DYLD_FRAMEWORK_PATH="$FRAMEWORKS" \
-    DYLD_LIBRARY_PATH="$FRAMEWORKS" \
-    GSETTINGS_SCHEMA_DIR="$RESOURCES/glib-2.0/schemas" \
-    XDG_DATA_DIRS="$RESOURCES" \
-    GDK_PIXBUF_MODULE_FILE="$(make_pixbuf_cache "$RESOURCES")" \
-    GST_PLUGIN_PATH="$RESOURCES/gstreamer-1.0" \
-    GST_PLUGIN_SYSTEM_PATH="" \
-    GST_PLUGIN_SCANNER="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner" \
-    SSL_CERT_FILE="$RESOURCES/ssl/cert.pem" \
-    DCONF_PROFILE=/dev/null \
+env -i $(bundle_env_args "$PROBE_HOME" "$(make_pixbuf_cache "$RESOURCES")") \
     "$APP_BINARY" --version >"$PROBE_LOG" 2>&1
 PROBE_EXIT=$?
 set -e
@@ -221,23 +206,10 @@ echo "PASS: Native executable runs and reports its version"
 echo ""
 echo "-- Testing .app launcher startup (isolated env)..."
 
-LAUNCH_LOG="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-launcher)"
+LAUNCH_LOG="$(mktemp -t kitsune-launcher)"
+LAUNCH_HOME="$(mktemp -d)"
 set +e
-env -i \
-    HOME="$HOME" \
-    TMPDIR="$TMPDIR_VALUE" \
-    TERM="$TERM_VALUE" \
-    PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    DYLD_FRAMEWORK_PATH="$FRAMEWORKS" \
-    DYLD_LIBRARY_PATH="$FRAMEWORKS" \
-    GSETTINGS_SCHEMA_DIR="$RESOURCES/glib-2.0/schemas" \
-    XDG_DATA_DIRS="$RESOURCES" \
-    GDK_PIXBUF_MODULE_FILE="$(make_pixbuf_cache "$RESOURCES")" \
-    GST_PLUGIN_PATH="$RESOURCES/gstreamer-1.0" \
-    GST_PLUGIN_SYSTEM_PATH="" \
-    GST_PLUGIN_SCANNER="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner" \
-    SSL_CERT_FILE="$RESOURCES/ssl/cert.pem" \
-    DCONF_PROFILE=/dev/null \
+env -i $(bundle_env_args "$LAUNCH_HOME" "$(make_pixbuf_cache "$RESOURCES")") \
     "$APP_BINARY" >"$LAUNCH_LOG" 2>&1 &
 LAUNCH_PID=$!
 set -e
@@ -252,6 +224,8 @@ fi
 echo "PASS: Bundled launcher stayed alive for ${SMOKE_SECONDS}s"
 
 # ── 5. Launch the app from the DMG with macOS open ────────────────────────────
+# NOTE: the open -n leg cannot override HOME (LaunchServices), so the mounted
+# app may touch the real user profile; the probes above use temp HOMEs.
 echo ""
 echo "-- Testing DMG/open startup..."
 
@@ -260,7 +234,7 @@ if [ -z "$DMG" ] || [ ! -f "$DMG" ]; then
     exit 1
 fi
 
-ATTACH_LOG="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-dmg-attach)"
+ATTACH_LOG="$(mktemp -t kitsune-dmg-attach)"
 set +e
 hdiutil attach -nobrowse -readonly "$DMG" >"$ATTACH_LOG" 2>&1
 ATTACH_EXIT=$?
@@ -292,7 +266,7 @@ fi
 echo "    Mounted native probe:"
 run_native_probe "$MOUNTED_APP" "Mounted DMG app"
 
-OPEN_LOG="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-open)"
+OPEN_LOG="$(mktemp -t kitsune-open)"
 set +e
 /usr/bin/open -n "$MOUNTED_APP" >"$OPEN_LOG" 2>&1
 OPEN_EXIT=$?

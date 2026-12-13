@@ -32,7 +32,9 @@ if [ -d "$BUILD_DIR" ]; then
     PATH="$BREW/bin:$PATH" command meson configure "$BUILD_DIR" \
         -Dprefix="$(pwd)/$BUILD_DIR/testdir" \
         -Dbuildtype=release \
-        -Dvala=enabled 2>/dev/null || true
+        -Dvala=enabled || {
+            echo "WARNING: meson configure on reused $BUILD_DIR failed" >&2
+        }
 else
     PATH="$BREW/bin:$PATH" command meson setup "$BUILD_DIR" \
         --prefix="$(pwd)/$BUILD_DIR/testdir" \
@@ -53,10 +55,16 @@ cp -r "$BUILD_DIR/testdir/share/kitsune/." "$RESOURCES/app/"
 mkdir -p "$RESOURCES/locale" "$RESOURCES/glib-2.0"
 cp -r "$BUILD_DIR/testdir/share/locale/." "$RESOURCES/locale/" 2>/dev/null || true
 cp -r "$BUILD_DIR/testdir/share/glib-2.0/schemas" "$RESOURCES/glib-2.0/"
+gtk4_schemas_copied=0
 for schema in "$BREW/share/glib-2.0/schemas/org.gtk.gtk4.Settings"*.xml; do
-    [ -f "$schema" ] && cp "$schema" "$RESOURCES/glib-2.0/schemas/"
+    [ -f "$schema" ] && cp "$schema" "$RESOURCES/glib-2.0/schemas/" && gtk4_schemas_copied=1
 done
-"$BREW/bin/glib-compile-schemas" "$RESOURCES/glib-2.0/schemas/"
+[ "$gtk4_schemas_copied" -eq 1 ] || echo "  WARNING: no gtk4 settings schemas found in $BREW"
+"$BREW/bin/glib-compile-schemas" --strict "$RESOURCES/glib-2.0/schemas/"
+
+# GIO TLS backend modules (glib-networking) for Soup3 HTTPS
+mkdir -p "$RESOURCES/glib-2.0/modules"
+cp -r "$BREW/lib/glib-2.0/modules/." "$RESOURCES/glib-2.0/modules/" 2>/dev/null || true
 
 # ── 4. Copy icons ─────────────────────────────────────────────────────────────
 echo "==> Copying icons..."
@@ -80,10 +88,45 @@ cp "$ADWAITA_SRC/index.theme" "$RESOURCES/icons/Adwaita/" 2>/dev/null || true
 cp "$BREW/share/icons/hicolor/index.theme" "$RESOURCES/icons/hicolor/" 2>/dev/null || true
 "$BREW/bin/gtk4-update-icon-cache" -q -t -f "$RESOURCES/icons/hicolor" 2>/dev/null || true
 
-# ── 5. Install the native executable ─────────────────────────────────────────
-echo "==> Installing native executable..."
+# ── 5. Install the native executable and shell launcher ──────────────────────
+echo "==> Installing native executable and launcher..."
 cp "$VALA_BIN" "$MACOS/kitsune-vala"
 chmod +x "$MACOS/kitsune-vala"
+
+cat > "$MACOS/kitsune" << 'LAUNCHER_EOF'
+#!/usr/bin/env bash
+DIR="$(cd "$(dirname "$0")" && pwd)"
+BUNDLE="$(dirname "$DIR")"
+RESOURCES="$BUNDLE/Resources"
+FRAMEWORKS="$BUNDLE/Frameworks"
+
+LOADERS_CACHE_TEMPLATE="$RESOURCES/gdk-pixbuf/loaders.cache"
+LOADERS_CACHE_DIR="${TMPDIR:-/tmp}/net.armatik.Kitsune"
+LOADERS_CACHE="$LOADERS_CACHE_DIR/gdk-pixbuf-loaders.cache"
+mkdir -p "$LOADERS_CACHE_DIR" 2>/dev/null || true
+if grep -q "@RESOURCES@" "$LOADERS_CACHE_TEMPLATE" 2>/dev/null; then
+    sed "s|@RESOURCES@|$RESOURCES|g" "$LOADERS_CACHE_TEMPLATE" > "$LOADERS_CACHE" 2>/dev/null \
+        || LOADERS_CACHE="$LOADERS_CACHE_TEMPLATE"
+else
+    LOADERS_CACHE="$LOADERS_CACHE_TEMPLATE"
+fi
+
+export DYLD_FRAMEWORK_PATH="$FRAMEWORKS"
+export DYLD_LIBRARY_PATH="$FRAMEWORKS"
+export GSETTINGS_SCHEMA_DIR="$RESOURCES/glib-2.0/schemas"
+export XDG_DATA_DIRS="$RESOURCES"
+export KITSUNE_LOCALEDIR="$RESOURCES/locale"
+export GIO_MODULES_PATH="$RESOURCES/glib-2.0/modules"
+export GDK_PIXBUF_MODULE_FILE="$LOADERS_CACHE"
+export GST_PLUGIN_PATH="$RESOURCES/gstreamer-1.0"
+export GST_PLUGIN_SYSTEM_PATH=""
+export GST_PLUGIN_SCANNER="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner"
+export SSL_CERT_FILE="$RESOURCES/ssl/cert.pem"
+export DCONF_PROFILE=/dev/null
+
+exec "$DIR/kitsune-vala" "$@"
+LAUNCHER_EOF
+chmod +x "$MACOS/kitsune"
 
 # ── 6. Copy shared dylibs ────────────────────────────────────────────────────
 echo "==> Copying GTK4/Adwaita/JsonGLib/Soup/GStreamer dylibs..."
@@ -130,7 +173,6 @@ copy_dylib "graphene"    "libgraphene-1.0"
 copy_dylib "fontconfig"  "libfontconfig"
 copy_dylib "freetype"    "libfreetype"
 copy_dylib "gettext"     "libintl"
-copy_dylib "appstream"   "libappstream"
 copy_dylib "libpng"      "libpng16"
 copy_dylib "jpeg-turbo"  "libjpeg"
 copy_dylib "libtiff"     "libtiff"
@@ -144,8 +186,8 @@ copy_dylib "pixman"      "libpixman-1"
 copy_dylib "brotli"      "libbrotlidec"
 copy_dylib "brotli"      "libbrotlicommon"
 copy_dylib "libsoup"     "libsoup-3.0"
-copy_dylib "glib-networking" "libgiostream" || true
-copy_dylib "glib-networking" "libgiomodules" || true
+copy_dylib "glib-networking" "libgnutls-30" || true
+copy_dylib "gnutls"      "libgnutls" || true
 
 # GStreamer libraries — copy all libgst*.dylib from Homebrew
 find -L "$BREW/lib" -maxdepth 1 -type f -name "libgst*.dylib" \
@@ -176,7 +218,6 @@ SEARCH_FLAGS=(
     -s "$BREW/opt/libpng/lib"
     -s "$BREW/opt/jpeg-turbo/lib"
     -s "$BREW/opt/libtiff/lib"
-    -s "$BREW/opt/appstream/lib"
     -s "$BREW/opt/pcre2/lib"
     -s "$BREW/opt/lzo/lib"
     -s "$BREW/opt/pixman/lib"
@@ -223,9 +264,11 @@ GST_PLUGIN_FILES=()
 for plugin in "$GST_DEST"/*.dylib; do
     [ -f "$plugin" ] && GST_PLUGIN_FILES+=(-x "$plugin")
 done
+SCANNER_BIN="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner"
 
 dylibbundler -b -of \
     -x "$MACOS/kitsune-vala" \
+    -x "$SCANNER_BIN" \
     ${GST_PLUGIN_FILES[@]+"${GST_PLUGIN_FILES[@]}"} \
     ${FRAMEWORK_DYLIBS[@]+"${FRAMEWORK_DYLIBS[@]}"} \
     -d "$FRAMEWORKS/" \
@@ -248,7 +291,7 @@ dedup_rpaths() {
     done
 }
 
-find "$FRAMEWORKS" "$RESOURCES/gstreamer-1.0" \
+find "$FRAMEWORKS" "$RESOURCES/gstreamer-1.0" "$RESOURCES/libexec" \
      -type f \( -name "*.dylib" -o -name "*.so" \) \
      -print0 2>/dev/null | while IFS= read -r -d '' f; do
     dedup_rpaths "$f"
@@ -298,13 +341,15 @@ while IFS= read -r -d '' file; do
         install_name_tool -id "@executable_path/../Frameworks/$base" "$file" 2>/dev/null || true
     fi
 
-    otool -L "$file" 2>/dev/null | awk '/^\t\/opt\/homebrew/ {print $1}' | while read -r dep; do
-        dep_base=$(basename "$dep")
-        install_name_tool -change "$dep" "@executable_path/../Frameworks/$dep_base" "$file" 2>/dev/null || true
-    done
+    otool -L "$file" 2>/dev/null \
+        | awk -v brew="$BREW" 'index($0, "\t" brew) == 1 {print $1}' \
+        | while read -r dep; do
+            dep_base=$(basename "$dep")
+            install_name_tool -change "$dep" "@executable_path/../Frameworks/$dep_base" "$file" 2>/dev/null || true
+        done
     FIXED_COUNT=$((FIXED_COUNT + 1))
-done < <(find "$FRAMEWORKS" "$RESOURCES/gstreamer-1.0" "$RESOURCES/gdk-pixbuf" \
-    -type f \( -name "*.dylib" -o -name "*.so" \) -print0 2>/dev/null)
+done < <(find "$FRAMEWORKS" "$RESOURCES/gstreamer-1.0" "$RESOURCES/gdk-pixbuf" "$RESOURCES/libexec" \
+    -type f \( -name "*.dylib" -o -name "*.so" -o -name "gst-plugin-scanner" \) -print0 2>/dev/null)
 echo "   Processed $FIXED_COUNT files"
 
 # ── 9. Create Info.plist ─────────────────────────────────────────────────────
@@ -315,7 +360,7 @@ cat > "$CONTENTS/Info.plist" << PLIST_EOF
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleExecutable</key>       <string>kitsune-vala</string>
+  <key>CFBundleExecutable</key>       <string>kitsune</string>
   <key>CFBundleIdentifier</key>       <string>$APP_ID</string>
   <key>CFBundleName</key>             <string>Kitsune</string>
   <key>CFBundleDisplayName</key>      <string>Kitsune</string>
@@ -386,7 +431,7 @@ while IFS= read -r -d '' binary; do
                 link_dylib_alias "$dep_base" "$(basename "$target")"
             fi
         done
-done < <(find "$FRAMEWORKS" "$RESOURCES/gstreamer-1.0" "$RESOURCES/gdk-pixbuf" \
+done < <(find "$FRAMEWORKS" "$RESOURCES/gstreamer-1.0" "$RESOURCES/gdk-pixbuf" "$RESOURCES/libexec" \
     -type f \( -name "*.dylib" -o -name "*.so" \) -print0 2>/dev/null)
 
 echo "   Created $ALIAS_COUNT aliases"
@@ -397,8 +442,13 @@ find "$FRAMEWORKS" "$CONTENTS" \
     \( -name "*.dylib" -o -name "*.so" \) \
     -exec codesign --force --sign - {} \; 2>/dev/null || true
 codesign --force --sign - "$MACOS/kitsune-vala" 2>/dev/null || true
+codesign --force --sign - "$MACOS/kitsune" 2>/dev/null || true
 codesign --force --deep --sign - "$APP" 2>/dev/null \
     && echo "   Signed (ad-hoc)" || echo "   WARNING: codesign failed"
+codesign --verify --deep --strict "$APP" || {
+    echo "ERROR: codesign --verify failed" >&2
+    exit 1
+}
 
 # ── 12. Summary & DMG ─────────────────────────────────────────────────────────
 echo ""

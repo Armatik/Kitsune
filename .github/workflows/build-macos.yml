@@ -41,8 +41,8 @@ jobs:
             /opt/homebrew/Cellar/gst-plugins-rs
             /opt/homebrew/Cellar/gst-libav
             /opt/homebrew/Cellar/libsoup
+            /opt/homebrew/Cellar/glib-networking
             /opt/homebrew/Cellar/blueprint-compiler
-            /opt/homebrew/Cellar/appstream
           key: brew-kitsune-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/build-macos.yml') }}
 
       - name: Install dependencies
@@ -51,6 +51,7 @@ jobs:
             vala json-glib \
             gtk4 libadwaita \
             gobject-introspection \
+            glib-networking \
             gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav \
             gst-plugins-rs \
             libsoup \
@@ -58,9 +59,14 @@ jobs:
             meson ninja \
             adwaita-icon-theme \
             dylibbundler librsvg \
-            appstream \
             gettext \
             webp-pixbuf-loader || true
+          # Build-only Python deps for the root meson.build Python gate
+          # (find_installation modules gi/cairo/keyring). No Python runtime
+          # is shipped in the bundle; remove once the production switch drops
+          # the root Meson Python gate.
+          brew install pygobject3 py3cairo || true
+          "$(brew --prefix)/bin/python3" -m pip install keyring --break-system-packages --quiet || true
           # postinstall registers the loader with gdk-pixbuf; it fails
           # non-fatally on CI runners, so retry and suppress the exit
           brew postinstall webp-pixbuf-loader || true
