@@ -443,19 +443,199 @@ private void test_delete_failure_keeps_current_tag_visible () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private Adw.ExpanderRow? expander_by_title (Gtk.Widget root, string title) {
+    var row = root as Adw.ExpanderRow;
+    if (row != null && row.title == title) {
+        return row;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = expander_by_title (child, title);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Label? label_with_text (Gtk.Widget root, string text) {
+    var label = root as Gtk.Label;
+    if (label != null && label.label == text) {
+        return label;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = label_with_text (child, text);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Adw.ActionRow? action_row_by_title (Gtk.Widget root, string title) {
+    var row = root as Adw.ActionRow;
+    if (row != null && row.title == title) {
+        return row;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = action_row_by_title (child, title);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private int count_named_widgets (Gtk.Widget root, string icon_name) {
+    int count = 0;
+    var image = root as Gtk.Image;
+    var button = root as Gtk.Button;
+    if ((image != null && image.icon_name == icon_name) ||
+        (button != null && button.icon_name == icon_name)) {
+        count++;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        count += count_named_widgets (child, icon_name);
+    }
+    return count;
+}
+
+private int count_buttons_with_css (Gtk.Widget root, string css_class) {
+    int count = 0;
+    var button = root as Gtk.Button;
+    if (button != null && button.has_css_class (css_class)) {
+        count++;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        count += count_buttons_with_css (child, css_class);
+    }
+    return count;
+}
+
+private Gtk.Widget? mini_card (Gtk.Widget root, int release_id) {
+    if (root.get_data<int> ("tag-release-id") == release_id) {
+        return root;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = mini_card (child, release_id);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.GestureClick? first_click_gesture (Gtk.Widget root) {
+    var controllers = root.observe_controllers ();
+    for (uint index = 0; index < controllers.get_n_items (); index++) {
+        var gesture = controllers.get_item (index) as Gtk.GestureClick;
+        if (gesture != null) {
+            return gesture;
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = first_click_gesture (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.ScrolledWindow? ancestor_scroller (Gtk.Widget widget) {
+    for (var parent = widget.get_parent (); parent != null; parent = parent.get_parent ()) {
+        var scrolled = parent as Gtk.ScrolledWindow;
+        if (scrolled != null) {
+            return scrolled;
+        }
+    }
+    return null;
+}
+
+private void test_list_rows_expand_cache_and_preserve_refresh_state () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {1, 2});
+    seed_cache (library, 1, RELEASE_1_JSON);
+    var endpoints = new TagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (GLib.File.new_for_path (directory));
+    Kitsune.TagCard.synced = true;
+    var view = new Kitsune.TagsView (library, client, loader);
+    view.set_view_mode (true);
+    var window = show_widget (view);
+    window.set_default_size (900, 500);
+
+    var custom = expander_by_title (view, "Smoke tag");
+    var favorites = expander_by_title (view, "Favorites");
+    assert (custom != null && favorites != null);
+    assert (label_with_text (custom, "2") != null);
+    assert (label_with_text (favorites, "0") != null);
+    assert (count_buttons_with_css (favorites, "error") == 0);
+    assert (count_named_widgets (favorites, "net.armatik.Kitsune.cloud-filled-symbolic") == 1);
+    assert (count_buttons_with_css (custom, "error") == 1);
+    assert (count_named_widgets (custom, "net.armatik.Kitsune.cloud-filled-symbolic") == 0);
+
+    var planned = expander_by_title (view, "Planned");
+    planned.expanded = true;
+    var empty = action_row_by_title (planned, "No releases");
+    assert (empty != null);
+    planned.expanded = false;
+
+    custom.expanded = true;
+    var cached = mini_card (custom, 1);
+    assert (cached != null);
+    assert (label_with_text (cached, "Cached title") != null);
+    assert (find_descendant (cached, typeof (Gtk.Picture)) != null);
+    assert (mini_card (custom, 2) == null);
+    assert (endpoints.release_requests == 0);
+
+    var scroller = ancestor_scroller (custom);
+    assert (scroller != null);
+    var adjustment = scroller.get_vadjustment ();
+    assert (spin_until (() => adjustment.get_upper () > adjustment.get_page_size ()));
+    double target = double.min (35.0, adjustment.get_upper () - adjustment.get_page_size ());
+    adjustment.set_value (target);
+    view.refresh ();
+    custom = expander_by_title (view, "Smoke tag");
+    assert (custom != null);
+    assert (spin_until (() => custom.expanded && mini_card (custom, 1) != null));
+    assert (spin_until (() => adjustment.get_value () == target));
+    assert (endpoints.release_requests == 0);
+
+    int activations = 0;
+    view.release_activated.connect ((release) => {
+        assert (release.id == 1);
+        activations++;
+    });
+    cached = mini_card (custom, 1);
+    var gesture = first_click_gesture (cached);
+    assert (gesture != null);
+    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
+    assert (activations == 1);
+    Kitsune.TagCard.synced = false;
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 private void test_tags_changed_subscription_does_not_retain_view () {
     var directory = StoreTest.make_directory ();
     var library = make_library (directory);
+    seed_custom_tag (library, new int[] {1});
+    seed_cache (library, 1, RELEASE_1_JSON);
     var endpoints = new TagEndpoints ();
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var loader = new Kitsune.ImageLoader (GLib.File.new_for_path (directory));
     Kitsune.TagsView? view = new Kitsune.TagsView (library, client, loader);
+    view.set_view_mode (true);
     Gtk.Window? window = show_widget (view);
+    var row = expander_by_title (view, "Smoke tag");
+    row.expanded = true;
+    row = null;
     var weak_ref = GLib.WeakRef (view);
     window.destroy ();
     window = null;
     view = null;
-    assert (weak_ref.get () == null);
+    assert (spin_until (() => weak_ref.get () == null));
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
@@ -504,6 +684,7 @@ public int main (string[] args) {
     Test.add_func ("/tags-view/map-reload", test_map_reloads_changed_membership);
     Test.add_func ("/tags-view/delete-confirm", test_delete_current_tag_confirms_and_returns);
     Test.add_func ("/tags-view/delete-blocked", test_delete_failure_keeps_current_tag_visible);
+    Test.add_func ("/tags-view/list-expand-refresh-activate", test_list_rows_expand_cache_and_preserve_refresh_state);
     Test.add_func ("/tags-view/weak-subscription", test_tags_changed_subscription_does_not_retain_view);
     Test.add_func ("/tags-view/add-card-create", test_add_card_creates_tag);
     return Test.run ();

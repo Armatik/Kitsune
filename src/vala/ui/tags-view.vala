@@ -1,6 +1,102 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
+    private class TagMiniCard : Gtk.Box {
+        public signal void activated (Release release);
+        public Release release { get; construct; }
+
+        private ImageLoader image_loader;
+        private Gtk.Picture picture;
+        private GLib.Cancellable cancellable;
+        private AdultContentPolicy? adult_policy = null;
+        private ulong adult_policy_handler = 0;
+        private bool disposed = false;
+
+        public TagMiniCard (Release release, ImageLoader image_loader) {
+            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 4,
+                width_request: 120, release: release);
+            this.image_loader = image_loader;
+            cancellable = new GLib.Cancellable ();
+            set_data<int> ("tag-release-id", release.id);
+
+            var clipper = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
+                width_request = 120,
+                height_request = 170,
+                overflow = Gtk.Overflow.HIDDEN,
+                css_classes = { "card" }
+            };
+            picture = new Gtk.Picture () {
+                content_fit = Gtk.ContentFit.COVER,
+                hexpand = true,
+                vexpand = true
+            };
+            clipper.append (picture);
+            append (clipper);
+            append (new Gtk.Label (release.name.main) {
+                xalign = 0,
+                max_width_chars = 14,
+                ellipsize = Pango.EllipsizeMode.END,
+                css_classes = { "caption" }
+            });
+
+            var gesture = new Gtk.GestureClick ();
+            gesture.released.connect (on_gesture_released);
+            add_controller (gesture);
+            realize.connect (() => {
+                if (adult_policy == null) {
+                    var window = get_root () as Kitsune.Window;
+                    if (window != null) {
+                        set_adult_policy (window.poster_policy);
+                    }
+                }
+            });
+            if (release.poster != null) {
+                load_poster.begin (release.poster);
+            }
+        }
+
+        private void on_gesture_released (int n_press, double x, double y) {
+            activated (release);
+        }
+
+        private void set_adult_policy (AdultContentPolicy? policy) {
+            if (adult_policy_handler != 0 && adult_policy != null) {
+                GLib.SignalHandler.disconnect (adult_policy, adult_policy_handler);
+                adult_policy_handler = 0;
+            }
+            adult_policy = policy;
+            if (adult_policy != null) {
+                adult_policy_handler = adult_policy.changed.connect (apply_adult_policy);
+            }
+            apply_adult_policy ();
+        }
+
+        private void apply_adult_policy () {
+            if (adult_policy != null) {
+                adult_policy.apply_poster (picture, release);
+            }
+        }
+
+        private async void load_poster (string url) {
+            var texture = yield image_loader.load_with (url, cancellable);
+            if (!disposed && texture != null) {
+                picture.paintable = texture;
+            }
+        }
+
+        public override void dispose () {
+            if (!disposed) {
+                disposed = true;
+                cancellable.cancel ();
+                if (adult_policy_handler != 0 && adult_policy != null) {
+                    GLib.SignalHandler.disconnect (adult_policy, adult_policy_handler);
+                    adult_policy_handler = 0;
+                }
+            }
+            base.dispose ();
+        }
+    }
+
     public class TagsView : Gtk.Box, RefreshableView {
         private const string TAGS_CSS =
             ".tag-add-card { border: 2px dashed alpha(currentColor, 0.15); border-radius: 12px; background: none; }";
@@ -14,8 +110,12 @@ namespace Kitsune {
         private ApiClient client;
         private ImageLoader image_loader;
         private Gtk.Stack nav_stack;
+        private Gtk.Stack mode_stack;
         private ContentGrid card_grid;
+        private Gtk.ScrolledWindow list_scroll;
+        private Gtk.Box list_container;
         private Tag? _current_tag = null;
+        private string? expanded_tag_id = null;
         private bool narrow = false;
         private ulong tags_handler = 0;
 
@@ -48,7 +148,23 @@ namespace Kitsune {
             };
             card_grid = new ContentGrid ();
             card_grid.child_activated.connect (on_card_activated);
-            nav_stack.add_named (card_grid, "main");
+            list_scroll = new Gtk.ScrolledWindow () {
+                hscrollbar_policy = Gtk.PolicyType.NEVER,
+                vexpand = true
+            };
+            list_container = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) {
+                margin_start = 24,
+                margin_end = 24,
+                margin_top = 12,
+                margin_bottom = 12
+            };
+            list_scroll.child = list_container;
+            mode_stack = new Gtk.Stack () {
+                transition_type = Gtk.StackTransitionType.CROSSFADE
+            };
+            mode_stack.add_named (card_grid, "cards");
+            mode_stack.add_named (list_scroll, "list");
+            nav_stack.add_named (mode_stack, "main");
             nav_stack.add_named (new Gtk.Box (Gtk.Orientation.VERTICAL, 0), "releases");
             append (nav_stack);
             tags_handler = connect_tags_changed (library, this);
@@ -86,7 +202,7 @@ namespace Kitsune {
                 return;
             }
             is_list_mode = list_mode;
-            populate ();
+            mode_stack.visible_child_name = list_mode ? "list" : "cards";
         }
 
         public void go_back () {
@@ -98,6 +214,7 @@ namespace Kitsune {
         public void set_narrow (bool narrow) {
             this.narrow = narrow;
             card_grid.set_narrow (narrow);
+            list_container.margin_bottom = narrow ? 64 : 12;
             var releases = nav_stack.get_child_by_name ("releases") as TagReleasesView;
             if (releases != null) {
                 releases.set_narrow (narrow);
@@ -113,11 +230,8 @@ namespace Kitsune {
         private void populate () {
             card_grid.clear (true);
             var snapshot = library.tags_snapshot ();
-            if (is_list_mode) {
-                populate_list (snapshot);
-            } else {
-                populate_cards (snapshot);
-            }
+            populate_cards (snapshot);
+            populate_list (snapshot);
             card_grid.append_child (make_add_card ());
         }
 
@@ -132,28 +246,159 @@ namespace Kitsune {
         }
 
         private void populate_list (TagsSnapshot? snapshot) {
-            if (snapshot == null) {
+            var adjustment = list_scroll.get_vadjustment ();
+            double saved_scroll = adjustment.get_value ();
+            string? saved_expanded_tag_id = expanded_tag_id;
+            for (var child = list_container.get_first_child (); child != null;
+                 child = list_container.get_first_child ()) {
+                list_container.remove (child);
+            }
+            expanded_tag_id = saved_expanded_tag_id;
+            if (snapshot != null) {
+                foreach (var tag in snapshot.get_tags ()) {
+                    var block = new Gtk.ListBox () {
+                        selection_mode = Gtk.SelectionMode.NONE,
+                        css_classes = { "boxed-list" }
+                    };
+                    block.append (create_list_row (tag));
+                    list_container.append (block);
+                }
+            }
+            schedule_list_restore (this, saved_scroll);
+        }
+
+        private Adw.ExpanderRow create_list_row (Tag tag) {
+            var row = new Adw.ExpanderRow () { title = TagStyle.display_name (tag) };
+            row.add_prefix (TagStyle.create_icon (tag, 24));
+            row.add_suffix (new Gtk.Label (tag.get_releases ().length.to_string ()) {
+                valign = Gtk.Align.CENTER,
+                css_classes = { "dim-label" }
+            });
+            if (!tag.builtin) {
+                var button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.user-trash-symbolic") {
+                    valign = Gtk.Align.CENTER,
+                    css_classes = { "flat", "error" }
+                };
+                connect_delete_button (button, this, tag);
+                row.add_suffix (button);
+            } else if (TagCard.synced) {
+                row.add_suffix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.cloud-filled-symbolic") {
+                    pixel_size = 14,
+                    valign = Gtk.Align.CENTER,
+                    tooltip_text = _("Synced with your AniLibria account"),
+                    css_classes = { "dim-label" }
+                });
+            }
+            row.set_data<Tag> ("tag", tag);
+            row.set_data<string> ("tag-id", tag.id);
+            row.set_data<bool> ("loaded", false);
+            row.notify["expanded"].connect ((object, pspec) => {
+                on_row_expanded (object as Adw.ExpanderRow);
+            });
+            return row;
+        }
+
+        private static void connect_delete_button (Gtk.Button button, TagsView view, Tag tag) {
+            var reference = GLib.WeakRef (view);
+            button.clicked.connect (() => {
+                var target = reference.get () as TagsView;
+                if (target != null) {
+                    target.confirm_delete_tag (tag);
+                }
+            });
+        }
+
+        private void on_row_expanded (Adw.ExpanderRow row) {
+            string tag_id = row.get_data<string> ("tag-id");
+            if (row.expanded) {
+                expanded_tag_id = tag_id;
+            } else if (expanded_tag_id == tag_id) {
+                expanded_tag_id = null;
+            }
+            if (!row.expanded || row.get_data<bool> ("loaded")) {
                 return;
             }
-            foreach (var tag in snapshot.get_tags ()) {
-                var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12) {
-                    margin_start = 12, margin_end = 12, margin_top = 10, margin_bottom = 10
-                };
-                row.append (TagStyle.create_icon (tag, 24));
-                row.append (new Gtk.Label (TagStyle.display_name (tag)) {
-                    xalign = 0, hexpand = true
-                });
-                var button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.user-trash-symbolic") {
-                    tooltip_text = _("Delete Tag"),
-                    valign = Gtk.Align.CENTER
-                };
-                button.add_css_class ("flat");
-                button.clicked.connect (() => { confirm_delete_tag (tag); });
-                row.append (button);
-                var child = new Gtk.FlowBoxChild () { child = row };
-                child.set_data<Tag> ("tag", tag);
-                card_grid.append_child (child);
+            row.set_data<bool> ("loaded", true);
+            var snapshot = library.tags_snapshot ();
+            int[] release_ids = snapshot == null ? new int[0] : snapshot.release_ids_for_tag (tag_id);
+            if (release_ids.length == 0) {
+                row.add_row (new Adw.ActionRow () { title = _("No releases") });
+                return;
             }
+
+            var scroll = new Gtk.ScrolledWindow () {
+                hscrollbar_policy = Gtk.PolicyType.AUTOMATIC,
+                vscrollbar_policy = Gtk.PolicyType.NEVER,
+                height_request = 220
+            };
+            var strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12) {
+                margin_start = 12,
+                margin_end = 12,
+                margin_top = 8,
+                margin_bottom = 8
+            };
+            foreach (var release_id in release_ids) {
+                var cached = library.release_cache.get (release_id);
+                if (cached == null) {
+                    continue;
+                }
+                try {
+                    var card = new TagMiniCard (new Release.from_json (cached), image_loader);
+                    card.activated.connect ((release) => { release_activated (release); });
+                    strip.append (card);
+                } catch (CoreError error) {
+                }
+            }
+            scroll.child = strip;
+            row.add_row (scroll);
+        }
+
+        private static void schedule_list_restore (TagsView view, double saved_scroll) {
+            var reference = GLib.WeakRef (view);
+            GLib.Idle.add (() => {
+                var target = reference.get () as TagsView;
+                if (target == null) {
+                    return GLib.Source.REMOVE;
+                }
+                if (target.expanded_tag_id != null) {
+                    var row = find_list_row (target.list_container, target.expanded_tag_id);
+                    if (row != null) {
+                        row.expanded = true;
+                    }
+                }
+                var adjustment = target.list_scroll.get_vadjustment ();
+                adjustment.set_value (double.min (saved_scroll,
+                    double.max (0.0, adjustment.get_upper () - adjustment.get_page_size ())));
+                schedule_scroll_restore (target, saved_scroll);
+                return GLib.Source.REMOVE;
+            }, GLib.Priority.LOW);
+        }
+
+        private static void schedule_scroll_restore (TagsView view, double saved_scroll) {
+            var reference = GLib.WeakRef (view);
+            GLib.Idle.add (() => {
+                var target = reference.get () as TagsView;
+                if (target != null) {
+                    var adjustment = target.list_scroll.get_vadjustment ();
+                    adjustment.set_value (double.min (saved_scroll,
+                        double.max (0.0, adjustment.get_upper () - adjustment.get_page_size ())));
+                }
+                return GLib.Source.REMOVE;
+            }, GLib.Priority.LOW);
+        }
+
+        private static Adw.ExpanderRow? find_list_row (Gtk.Widget root, string tag_id) {
+            var row = root as Adw.ExpanderRow;
+            if (row != null && row.get_data<string> ("tag-id") == tag_id) {
+                return row;
+            }
+            for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+                var found = find_list_row (child, tag_id);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
         }
 
         private Gtk.FlowBoxChild make_add_card () {

@@ -2650,6 +2650,91 @@ private void test_preferences_presenter_retains_single_dialog_and_action () {
     assert (critical_count == 0);
 }
 
+private Adw.ExpanderRow? window_expander_by_title (Gtk.Widget root, string title) {
+    var row = root as Adw.ExpanderRow;
+    if (row != null && row.title == title) {
+        return row;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = window_expander_by_title (child, title);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Widget? window_mini_card (Gtk.Widget root, int release_id) {
+    if (root.get_data<int> ("tag-release-id") == release_id) {
+        return root;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = window_mini_card (child, release_id);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.GestureClick? window_mini_gesture (Gtk.Widget root) {
+    var controllers = root.observe_controllers ();
+    for (uint index = 0; index < controllers.get_n_items (); index++) {
+        var gesture = controllers.get_item (index) as Gtk.GestureClick;
+        if (gesture != null) {
+            return gesture;
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = window_mini_gesture (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_tags_list_mini_card_uses_adult_gated_release_route () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-tags-list-XXXXXX");
+    var library = make_window_library (directory);
+    var tag = library.create_tag ("List route", "emoji", "🦊");
+    assert (tag != null);
+    assert (library.set_membership (tag.id, 42, true));
+    var release = playable_release (true);
+    try {
+        library.release_cache.save (42, release.to_json ());
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    settings.set_boolean ("adult-warning-disabled", false);
+    settings.set_string ("tags-view-mode", "list");
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    sidebar_list (window).select_row (sidebar_row (sidebar_list (window), "Favorites and Tags"));
+    var tags = find_descendant (window, typeof (Kitsune.TagsView)) as Kitsune.TagsView;
+    assert (tags != null && tags.is_list_mode);
+    var row = window_expander_by_title (tags, "List route");
+    assert (row != null);
+    row.expanded = true;
+    var mini = window_mini_card (row, 42);
+    assert (mini != null);
+    var gesture = window_mini_gesture (mini);
+    assert (gesture != null);
+
+    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
+    assert (!(navigation_view (window).visible_page is Kitsune.ReleaseView));
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    GLib.Signal.emit_by_name (dialog, "response", "continue");
+    assert (spin_until (() => navigation_view (window).visible_page is Kitsune.ReleaseView));
+    var release_view = navigation_view (window).visible_page as Kitsune.ReleaseView;
+    assert (release_view.release.id == 42);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -2677,6 +2762,7 @@ public int main (string[] args) {
     Test.add_func ("/window/initial-visible-tab", test_initial_tab_follows_visible_settings_and_defaults_to_catalog);
     Test.add_func ("/window/tags-navigation", test_tags_tab_navigation_and_header_matrix);
     Test.add_func ("/window/tags-live-view-mode", test_tags_view_mode_setting_updates_existing_view);
+    Test.add_func ("/window/tags-list-adult-release-route", test_tags_list_mini_card_uses_adult_gated_release_route);
     Test.add_func ("/window/narrow-bottom-bar", test_narrow_bottom_bar_switches_tabs);
     Test.add_func ("/window/narrow-mobile-settings", test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab);
     Test.add_func ("/window/tag-pill-page", test_tag_pill_pushes_tag_releases_page);
