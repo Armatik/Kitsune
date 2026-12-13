@@ -93,6 +93,8 @@ namespace Kitsune {
         private Adw.Spinner spinner;
         private double[] speeds = { 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5 };
         private string[] available_qualities = {};
+        private ulong[] settings_handlers = {};
+        private bool rotation_available = false;
 
         public PlayerView (Release release, Episode episode, Library? library,
                            SyncEngine? sync, GLib.Settings settings,
@@ -136,6 +138,7 @@ namespace Kitsune {
             setup_input ();
             connect_player_signals ();
             close_btn.visible = settings.get_boolean ("player-show-close-button");
+            connect_settings ();
             buffering = true;
             play_btn.set_child (spinner);
             map.connect (on_first_map);
@@ -156,14 +159,49 @@ namespace Kitsune {
 
         private void setup_rotation () {
             rotate_setting_on = settings.get_boolean ("player-show-rotate-button");
+            rotate_btn.visible = false;
+            var reference = GLib.WeakRef (this);
             DisplayRotator.check_available ((available) => {
-                if (!available) {
+                var current = reference.get () as PlayerView;
+                if (current == null) {
                     return;
                 }
-                if (rotate_setting_on) {
-                    rotate_btn.visible = true;
+                current.rotation_available = available;
+                if (available) {
+                    current.rotator = new DisplayRotator ();
                 }
-                rotator = new DisplayRotator ();
+                current.update_rotate_visibility ();
+            });
+        }
+
+        private void update_rotate_visibility () {
+            rotate_btn.visible = rotation_available && rotate_setting_on;
+        }
+
+        private void connect_settings () {
+            settings_handlers += settings.changed["player-show-close-button"].connect (() => {
+                close_btn.visible = settings.get_boolean ("player-show-close-button");
+            });
+            settings_handlers += settings.changed["player-show-rotate-button"].connect (() => {
+                rotate_setting_on = settings.get_boolean ("player-show-rotate-button");
+                update_rotate_visibility ();
+            });
+            settings_handlers += settings.changed["preferred-quality"].connect (() => {
+                string preferred = settings.get_string ("preferred-quality");
+                for (int index = 0; index < available_qualities.length; index++) {
+                    if (available_qualities[index] == preferred && quality_dropdown.selected != index) {
+                        quality_dropdown.selected = index;
+                        break;
+                    }
+                }
+            });
+            settings_handlers += settings.changed["volume"].connect (() => {
+                double volume = settings.get_double ("volume");
+                if (player != null) {
+                    player.set_volume (volume);
+                }
+                update_volume_icon (volume);
+                volume_scale.set_value (volume);
             });
         }
 
@@ -411,6 +449,10 @@ namespace Kitsune {
         }
 
         public override void dispose () {
+            foreach (var handler in settings_handlers) {
+                GLib.SignalHandler.disconnect (settings, handler);
+            }
+            settings_handlers = {};
             cleanup_player ();
             base.dispose ();
         }

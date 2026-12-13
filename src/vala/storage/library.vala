@@ -666,11 +666,10 @@ namespace Kitsune {
                 mutations += new TimecodeMutation (release_id, entry.episode_id, 0.0, false);
             }
             // One bulk writer call before the local clear; skipped entirely
-            // when no valid key produced a mutation.
-            if (mutations.length == 0) {
-                return true;
-            }
-            if (!writer.timecodes_saved (mutations)) {
+            // when no valid key produced a mutation, but the local clear
+            // still runs after the fresh writable preflight so the UI never
+            // reports a cleared store that still holds entries.
+            if (mutations.length > 0 && !writer.timecodes_saved (mutations)) {
                 return false;
             }
             try {

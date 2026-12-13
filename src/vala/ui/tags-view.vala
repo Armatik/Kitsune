@@ -78,7 +78,14 @@ namespace Kitsune {
         }
 
         public void toggle_mode () {
-            is_list_mode = !is_list_mode;
+            set_view_mode (!is_list_mode);
+        }
+
+        public void set_view_mode (bool list_mode) {
+            if (is_list_mode == list_mode) {
+                return;
+            }
+            is_list_mode = list_mode;
             populate ();
         }
 

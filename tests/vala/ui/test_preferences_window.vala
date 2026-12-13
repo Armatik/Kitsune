@@ -673,13 +673,53 @@ private void test_clear_positions_malformed_keys () {
     write_file (positions_file, Json.to_string (root, false));
     assert (library.positions.load ().snapshot.keys.length == 1);
 
-    // Writer skipped entirely: no bulk call and no new writer calls
-    // beyond the seed operations.
+    // Writer skipped entirely (zero valid mutations), but the local clear
+    // still runs after the fresh writable preflight: the store file is
+    // removed and exactly one positions_changed(0) fires.
     int seed_calls = writer.calls.length;
+    int position_signals = 0;
+    int signal_id = -1;
+    library.positions_changed.connect ((release_id) => {
+        position_signals++; signal_id = release_id;
+    });
     assert (library.clear_all_positions ());
     assert (writer.bulk_timecode_calls == 0);
     assert (writer.calls.length == seed_calls);
     assert (queue.size == 4);
+    assert (!positions_file.query_exists ());
+    assert (position_signals == 1 && signal_id == 0);
+    remove_tree (directory);
+}
+
+// Snapshot nonempty but every entry lacks an episode ID: the writer is
+// skipped, yet the local clear runs and emits positions_changed(0).
+private void test_clear_positions_episodeless_only () {
+    string directory = temp_directory ("kitsune-p1b-pos-episodeless");
+    var writer = new ClearRecordingWriter ();
+    var ops = new ClearCountingOperations ();
+    var library = make_clear_library (directory, writer, ops);
+    var queue = make_clear_queue (library);
+    writer.queue = queue;
+    assert (library.positions.save_position (7, 3.0, 45.0, null));
+    var positions_file = library.paths.data_dir.get_child ("watch_positions.json");
+    assert (library.positions.load ().snapshot.keys.length == 1);
+    int seed_calls = writer.calls.length;
+    int position_signals = 0;
+    int signal_id = -1;
+    library.positions_changed.connect ((release_id) => {
+        position_signals++; signal_id = release_id;
+    });
+    int warnings = 0;
+    library.storage_warning.connect ((w) => { warnings++; });
+
+    assert (library.clear_all_positions ());
+    assert (writer.bulk_timecode_calls == 0);
+    assert (writer.calls.length == seed_calls);
+    assert (queue.size == 0);
+    assert (!positions_file.query_exists ());
+    assert (library.positions.snapshot ().size == 0);
+    assert (position_signals == 1 && signal_id == 0);
+    assert (warnings == 0);
     remove_tree (directory);
 }
 
@@ -1770,6 +1810,7 @@ public int main (string[] args) {
     Test.add_func ("/preferences/clear-positions-cancelled", test_clear_positions_cancelled_no_byte_change);
     Test.add_func ("/preferences/clear-positions-blocked", test_clear_positions_blocked_states);
     Test.add_func ("/preferences/clear-positions-malformed-keys", test_clear_positions_malformed_keys);
+    Test.add_func ("/preferences/clear-positions-episodeless-only", test_clear_positions_episodeless_only);
     Test.add_func ("/preferences/clear-positions-local-failure", test_clear_positions_local_failure);
     Test.add_func ("/preferences/clear-positions-empty", test_clear_positions_empty_noop);
     Test.add_func ("/preferences/clear-tags-success", test_clear_tags_success);

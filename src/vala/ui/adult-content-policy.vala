@@ -28,10 +28,13 @@ namespace Kitsune {
         private Adw.AlertDialog? dialog = null;
         private Gtk.CheckButton? dialog_check = null;
         private bool disposed = false;
+        private bool pending_revert = false;
+        private bool suppress_settings_changed = false;
 
         public AdultContentPolicy (Gtk.Window parent, GLib.Settings settings) {
             this.parent = parent;
             this.settings = settings;
+            settings.changed.connect (on_settings_changed);
         }
 
         ~AdultContentPolicy () {
@@ -80,7 +83,9 @@ namespace Kitsune {
                 return;
             }
             disposed = true;
+            settings.changed.disconnect (on_settings_changed);
             pending = {};
+            revert_pending_checkbox ();
             var check = dialog_check;
             dialog_check = null;
             if (check != null) {
@@ -145,7 +150,8 @@ namespace Kitsune {
                 return;
             }
             if (!warning_disabled ()) {
-                settings.set_boolean (SETTINGS_KEY, true);
+                pending_revert = true;
+                set_warning_disabled (true);
             }
             changed ();
         }
@@ -168,8 +174,10 @@ namespace Kitsune {
             current.hide ();
             current.destroy ();
             if (response != "continue") {
+                revert_pending_checkbox ();
                 return;
             }
+            pending_revert = false;
             foreach (var entry in entries) {
                 if (disposed) {
                     break;
@@ -181,6 +189,33 @@ namespace Kitsune {
             }
             if (!disposed) {
                 changed ();
+            }
+        }
+
+        private void revert_pending_checkbox () {
+            if (!pending_revert) {
+                return;
+            }
+            pending_revert = false;
+            if (warning_disabled ()) {
+                set_warning_disabled (false);
+                changed ();
+            }
+        }
+
+        private void set_warning_disabled (bool value) {
+            suppress_settings_changed = true;
+            settings.set_boolean (SETTINGS_KEY, value);
+            suppress_settings_changed = false;
+        }
+
+        private void on_settings_changed (string key) {
+            if (key != SETTINGS_KEY || suppress_settings_changed
+                || !pending_revert) {
+                return;
+            }
+            if (!warning_disabled ()) {
+                pending_revert = false;
             }
         }
     }

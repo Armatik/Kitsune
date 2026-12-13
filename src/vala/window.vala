@@ -86,6 +86,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private string[] narrow_tab_ids = {};
     private Gtk.Button[] narrow_tab_buttons = {};
     private ulong[] navbar_handlers = {};
+    private ulong tags_mode_handler = 0;
     private Gtk.GestureClick? drag_handle_gesture = null;
     private Adw.Banner? storage_banner = null;
     private ulong warning_handler = 0;
@@ -154,6 +155,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         var search = new GLib.SimpleAction ("search", null);
         search.activate.connect (() => { on_search_clicked (); });
         add_action (search);
+        var preferences = new GLib.SimpleAction ("preferences", null);
+        preferences.activate.connect (() => { show_preferences (); });
+        add_action (preferences);
         var shortcut_controller = new Gtk.ShortcutController ();
         shortcut_controller.scope = Gtk.ShortcutScope.MANAGED;
         shortcut_controller.add_shortcut (new Gtk.Shortcut (
@@ -201,6 +205,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 navbar_handlers += g_signal_connect_data (settings, "changed::" + key,
                     on_navbar_settings_changed, null, 0x00000003);
             }
+            tags_mode_handler = settings.changed["tags-view-mode"].connect (() => {
+                if (tags_view != null) {
+                    tags_view.set_view_mode (settings.get_string ("tags-view-mode") == "list");
+                    update_mode_button ();
+                }
+            });
             switch_tab (sidebar_tab_ids[0]);
         }
         nav_view.pushed.connect (() => update_content_header ());
@@ -694,8 +704,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         tags_view.release_activated.connect (show_release);
         tags_view.navigation_changed.connect (() => { update_content_header (); });
         tags_view.set_narrow (narrow);
-        if (settings != null && settings.get_string ("tags-view-mode") == "list") {
-            tags_view.toggle_mode ();
+        if (settings != null) {
+            tags_view.set_view_mode (settings.get_string ("tags-view-mode") == "list");
         }
         content_stack.add_named (tags_view, "tags");
     }
@@ -1353,6 +1363,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             }
         }
         navbar_handlers = {};
+        if (tags_mode_handler != 0 && settings != null) {
+            GLib.SignalHandler.disconnect (settings, tags_mode_handler);
+            tags_mode_handler = 0;
+        }
         filter_metadata_generation++;
         if (filter_metadata_cancellable != null) {
             filter_metadata_cancellable.cancel ();

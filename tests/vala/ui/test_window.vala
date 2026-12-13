@@ -646,6 +646,40 @@ private void test_tags_tab_navigation_and_header_matrix () {
     window.destroy ();
 }
 
+private void test_tags_view_mode_setting_updates_existing_view () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-tags-live-mode-XXXXXX");
+    var library = make_window_library (directory);
+    var tag = library.create_tag ("Live mode", "emoji", "🦊");
+    assert (tag != null);
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    assert (find_descendant (window, typeof (Kitsune.TagsView)) == null);
+
+    sidebar_list (window).select_row (sidebar_row (sidebar_list (window), "Favorites and Tags"));
+    var tags = find_descendant (window, typeof (Kitsune.TagsView)) as Kitsune.TagsView;
+    assert (tags != null && !tags.is_list_mode);
+    var grid = find_descendant (tags, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    Gtk.Widget? selected = grid.get_first_child ();
+    while (selected != null && !(selected is Kitsune.TagCard &&
+           (selected as Kitsune.TagCard).tag.id == tag.id)) {
+        selected = selected.get_next_sibling ();
+    }
+    assert (selected != null);
+    GLib.Signal.emit_by_name (grid, "child-activated", selected);
+    assert (tags.in_releases);
+    settings.set_string ("tags-view-mode", "list");
+    assert (find_descendant (window, typeof (Kitsune.TagsView)) == tags);
+    assert (tags.is_list_mode);
+    assert (tags.in_releases && tags.current_tag_name == "Live mode");
+    settings.set_string ("tags-view-mode", "cards");
+    assert (find_descendant (window, typeof (Kitsune.TagsView)) == tags);
+    assert (!tags.is_list_mode);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_narrow_bottom_bar_switches_tabs () {
     critical_count = 0;
     string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
@@ -1902,6 +1936,7 @@ public int main (string[] args) {
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);
     Test.add_func ("/window/initial-visible-tab", test_initial_tab_follows_visible_settings_and_defaults_to_catalog);
     Test.add_func ("/window/tags-navigation", test_tags_tab_navigation_and_header_matrix);
+    Test.add_func ("/window/tags-live-view-mode", test_tags_view_mode_setting_updates_existing_view);
     Test.add_func ("/window/narrow-bottom-bar", test_narrow_bottom_bar_switches_tabs);
     Test.add_func ("/window/narrow-mobile-settings", test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab);
     Test.add_func ("/window/tag-pill-page", test_tag_pill_pushes_tag_releases_page);

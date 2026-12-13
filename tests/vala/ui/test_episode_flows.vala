@@ -246,6 +246,10 @@ private bool card_check_visible (Gtk.Widget card) {
 }
 
 private bool card_progress_visible (Gtk.Widget card) {
+    return card_progress_bar (card) != null;
+}
+
+private Gtk.ProgressBar? card_progress_bar (Gtk.Widget card) {
     for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         var box = child as Gtk.Box;
@@ -255,10 +259,10 @@ private bool card_progress_visible (Gtk.Widget card) {
         var separator = box.get_first_child () as Gtk.Box;
         if (separator != null &&
             has_class (separator.get_css_classes (), "episode-separator")) {
-            return true;
+            return box.get_first_child ().get_next_sibling () as Gtk.ProgressBar;
         }
     }
-    return false;
+    return null;
 }
 
 private void test_card_geometry_overlays_and_blur () {
@@ -274,19 +278,22 @@ private void test_card_geometry_overlays_and_blur () {
         var ep = episode ("Beginning", 1.0, 125);
         ep.preview = fixture.base_url + "/a.png";
         card.set_episode (ep, 0.0, true);
+        assert (!card_progress_visible (card));
         // Unwatched + blur setting: blur lands on the picture only.
         assert (card_has_blur (card_picture (card)));
         assert (!card_non_picture_has_blur (card));
 
-        // Watched episode: check overlay, no progress, no blur.
+        // Watched episode: check overlay and a full progress bar, no blur.
         card.set_episode (ep, -1.0, true);
         assert (card_check_visible (card));
-        assert (!card_progress_visible (card));
+        assert (card_progress_visible (card));
+        assert (card_progress_bar (card).fraction == 1.0);
         assert (!card_has_blur (card_picture (card)));
 
-        // Partial progress: progress overlay, no check, no blur.
+        // Partial progress: proportional overlay, no check, no blur.
         card.set_episode (ep, 62.0, true);
         assert (card_progress_visible (card));
+        assert (card_progress_bar (card).fraction == 62.0 / 125.0);
         assert (!card_check_visible (card));
         assert (!card_has_blur (card_picture (card)));
 

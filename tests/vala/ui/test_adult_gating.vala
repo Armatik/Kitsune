@@ -281,6 +281,125 @@ private void test_checkbox_persists_and_blur_clears () {
     window.destroy ();
 }
 
+private void test_cancel_restores_setting_and_blur () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (13, true);
+    var picture = make_picture ();
+    policy.apply_poster (picture, release);
+
+    int changed = 0;
+    int calls = 0;
+    policy.changed.connect (() => changed++);
+    policy.with_release_access (release, () => calls++);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    var check = dialog.get_extra_child () as Gtk.CheckButton;
+    assert_nonnull (check);
+    check.active = true;
+    assert (settings.get_boolean ("adult-warning-disabled"));
+    assert (changed == 1);
+    assert (!policy.should_blur (release));
+
+    answer_dialog (dialog, "cancel");
+
+    assert (calls == 0);
+    assert (!policy.is_accepted (release.id));
+    assert (!settings.get_boolean ("adult-warning-disabled"));
+    assert (changed == 2);
+    assert (policy.should_blur (release));
+    policy.apply_poster (picture, release);
+    assert (has_class (picture, "adult-blur"));
+
+    // A second dialog can still persist the checkbox on Continue.
+    policy.with_release_access (release, () => calls++);
+    assert (spin_until_dialog (window) == 0);
+    dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    check = dialog.get_extra_child () as Gtk.CheckButton;
+    assert_nonnull (check);
+    check.active = true;
+    answer_dialog (dialog, "continue");
+    assert (calls == 1);
+    assert (settings.get_boolean ("adult-warning-disabled"));
+    assert (policy.is_accepted (release.id));
+
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_continue_persists_setting_after_dispose () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (15, true);
+
+    policy.with_release_access (release, () => {});
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "continue", true);
+    assert (settings.get_boolean ("adult-warning-disabled"));
+
+    policy.dispose ();
+    assert (settings.get_boolean ("adult-warning-disabled"));
+    window.destroy ();
+}
+
+private void test_external_setting_last_writer_wins_on_cancel () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (16, true);
+
+    policy.with_release_access (release, () => {});
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    var check = dialog.get_extra_child () as Gtk.CheckButton;
+    assert_nonnull (check);
+    check.active = true;
+    assert (settings.get_boolean ("adult-warning-disabled"));
+
+    settings.set_boolean ("adult-warning-disabled", false);
+    settings.set_boolean ("adult-warning-disabled", true);
+    answer_dialog (dialog, "cancel");
+
+    assert (settings.get_boolean ("adult-warning-disabled"));
+    policy.dispose ();
+    window.destroy ();
+}
+
+private void test_dispose_reverts_pending_checkbox () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    var release = make_release (14, true);
+
+    int changed = 0;
+    int calls = 0;
+    policy.changed.connect (() => changed++);
+    policy.with_release_access (release, () => calls++);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    var check = dialog.get_extra_child () as Gtk.CheckButton;
+    assert_nonnull (check);
+    check.active = true;
+    assert (settings.get_boolean ("adult-warning-disabled"));
+    assert (changed == 1);
+
+    policy.dispose ();
+
+    assert (!settings.get_boolean ("adult-warning-disabled"));
+    assert (changed == 2);
+    assert (calls == 0);
+    assert (!policy.is_accepted (release.id));
+    window.destroy ();
+}
+
 private void test_picture_only_css () {
     var settings = memory_settings ();
     var window = make_window ();
@@ -743,6 +862,10 @@ public int main (string[] args) {
     Test.add_func ("/adult-gating/accept-once-and-remember", test_accept_runs_callback_once_and_remembers);
     Test.add_func ("/adult-gating/coalescing", test_coalescing_single_dialog);
     Test.add_func ("/adult-gating/checkbox-persistence", test_checkbox_persists_and_blur_clears);
+    Test.add_func ("/adult-gating/cancel-restores-setting", test_cancel_restores_setting_and_blur);
+    Test.add_func ("/adult-gating/continue-persists-after-dispose", test_continue_persists_setting_after_dispose);
+    Test.add_func ("/adult-gating/external-last-writer", test_external_setting_last_writer_wins_on_cancel);
+    Test.add_func ("/adult-gating/dispose-reverts-checkbox", test_dispose_reverts_pending_checkbox);
     Test.add_func ("/adult-gating/picture-only-css", test_picture_only_css);
     Test.add_func ("/adult-gating/callback-closure-ownership", test_callback_closure_is_owned_until_completion);
     Test.add_func ("/adult-gating/dispose-in-callback", test_dispose_in_callback_stops_remaining_callbacks_and_changed);

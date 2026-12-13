@@ -143,10 +143,12 @@ namespace Kitsune {
             picture.set_paintable (null);
             remove_fallback ();
             spinner.visible = episode.preview != null;
-            check_box.visible = WatchPositions.is_completed (position, (double) (episode.duration ?? 0));
-            if (position > 0.0 && episode.duration != null && episode.duration > 0 &&
-                !WatchPositions.is_completed (position, episode.duration)) {
-                double fraction = double.max (0.0, double.min (1.0, position / episode.duration));
+            bool completed = WatchPositions.is_completed (position, (double) (episode.duration ?? 0));
+            check_box.visible = completed;
+            if (position != 0.0 && episode.duration != null && episode.duration > 0) {
+                double fraction = completed
+                    ? 1.0
+                    : double.max (0.0, double.min (1.0, position / episode.duration));
                 progress_bar.set_fraction (fraction);
                 progress_box.visible = true;
             } else {

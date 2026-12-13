@@ -481,6 +481,15 @@ public int main (string[] args) {
     Test.add_func ("/release-actions/torrent-row-actions", () => {
         test_torrent_row_actions ();
     });
+    Test.add_func ("/release-actions/torrent-download-cancel-dispose-silent", () => {
+        test_torrent_download_cancellation_and_dispose_are_silent ();
+    });
+    Test.add_func ("/release-actions/torrent-download-dismissed-silent-other-errors-toast", () => {
+        test_torrent_download_dismissed_is_silent_but_other_errors_toast ();
+    });
+    Test.add_func ("/release-actions/magnet-supersede-dispose-late-inert", () => {
+        test_magnet_supersede_and_dispose_ignore_late_completion ();
+    });
     Test.add_func ("/release-actions/genre-identity", () => {
         test_genre_identity ();
     });
@@ -959,6 +968,70 @@ private class R3Endpoints : Object {
     }
 }
 
+private class R3PendingAction : Object {
+    internal GLib.SourceFunc resume;
+    internal GLib.Cancellable? cancellable;
+    internal bool result = false;
+    internal GLib.Error? error = null;
+
+    internal R3PendingAction (owned GLib.SourceFunc resume, GLib.Cancellable? cancellable) {
+        this.resume = (owned) resume;
+        this.cancellable = cancellable;
+    }
+}
+
+private class R3DeferredReleaseView : Kitsune.ReleaseView {
+    internal GLib.GenericArray<R3PendingAction> downloads = new GLib.GenericArray<R3PendingAction> ();
+    internal GLib.GenericArray<R3PendingAction> magnets = new GLib.GenericArray<R3PendingAction> ();
+
+    internal R3DeferredReleaseView (Kitsune.Release release, Kitsune.ApiClient client,
+                                    Kitsune.ImageLoader loader, Kitsune.Library? library,
+                                    GLib.Settings settings, Kitsune.MagnetLauncher launcher,
+                                    Kitsune.TorrentActions actions) {
+        base (release, client, loader, library, settings, loader, null, launcher, actions);
+    }
+
+    protected override async bool download_torrent (Kitsune.TorrentActions actions,
+        Kitsune.Torrent torrent, Kitsune.ApiTransport transport,
+        GLib.Cancellable? cancellable) throws GLib.Error {
+        var pending_action = new R3PendingAction (download_torrent.callback, cancellable);
+        downloads.add (pending_action);
+        yield;
+        if (pending_action.error != null) {
+            throw pending_action.error;
+        }
+        return pending_action.result;
+    }
+
+    protected override async bool launch_torrent_magnet (Kitsune.TorrentActions actions,
+        string uri) throws GLib.Error {
+        var pending_action = new R3PendingAction (launch_torrent_magnet.callback, null);
+        magnets.add (pending_action);
+        yield;
+        if (pending_action.error != null) {
+            throw pending_action.error;
+        }
+        return pending_action.result;
+    }
+
+    internal void complete_download (int index, bool result, GLib.Error? error = null) {
+        complete (downloads, index, result, error);
+    }
+
+    internal void complete_magnet (int index, bool result, GLib.Error? error = null) {
+        complete (magnets, index, result, error);
+    }
+
+    private void complete (GLib.GenericArray<R3PendingAction> pending, int index,
+                           bool result, GLib.Error? error) {
+        var action = pending.get (index);
+        pending.remove_index (index);
+        action.result = result;
+        action.error = error;
+        action.resume ();
+    }
+}
+
 private class R3FailingLauncher : Object, Kitsune.MagnetLauncher {
     public int launches = 0;
     public async bool launch (string uri) throws GLib.Error {
@@ -981,7 +1054,7 @@ private class R3Fixture : Object {
     internal Kitsune.ReleaseView view;
 
     internal R3Fixture (GLib.Settings? settings = null, bool with_library = true,
-                        Kitsune.MagnetLauncher? launcher = null) {
+                        Kitsune.MagnetLauncher? launcher = null, bool deferred_actions = false) {
         endpoints = new R3Endpoints ();
         client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
         data_dir = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-r3-data-XXXXXX")).get_path ();
@@ -1005,10 +1078,15 @@ private class R3Fixture : Object {
         window.set_default_size (1200, 900);
         var actions = new Kitsune.TorrentActions (null, this.launcher);
         var rel = r3_release ();
-        view = new Kitsune.ReleaseView (rel, client, loader, library,
-            this.settings, loader, null, this.launcher, actions);
-        navigation.push (view);
-        window.present ();
+        if (deferred_actions) {
+            view = new R3DeferredReleaseView (rel, client, loader, library,
+                this.settings, this.launcher, actions);
+        } else {
+            view = new Kitsune.ReleaseView (rel, client, loader, library,
+                this.settings, loader, null, this.launcher, actions);
+            navigation.push (view);
+            window.present ();
+        }
     }
 
     internal void cleanup () {
@@ -1195,6 +1273,111 @@ private void test_torrent_row_actions () {
         } finally {
             failing_fixture.cleanup ();
         }
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_torrent_download_cancellation_and_dispose_are_silent () {
+    var fixture = new R3Fixture (null, false, null, true);
+    var actions = fixture.view as R3DeferredReleaseView;
+    assert (actions != null);
+    try {
+        r3_show_torrents (fixture.view);
+        var list = r3_torrents_list (fixture.view);
+        var download = r3_find_by_icon (list, "folder-download-symbolic") as Gtk.Button;
+        assert (download != null);
+        Adw.Toast? toast = null;
+        int toast_count = 0;
+        fixture.view.toast_requested.connect ((t) => {
+            toast = t;
+            toast_count++;
+        });
+
+        download.clicked ();
+        assert (r3_spin_until (() => actions.downloads.length == 1));
+        download.clicked ();
+        assert (r3_spin_until (() => actions.downloads.length == 2));
+        var superseded = actions.downloads.get (0);
+        assert (superseded.cancellable != null && superseded.cancellable.is_cancelled ());
+        actions.complete_download (1, true);
+        assert (r3_spin_until (() => toast_count == 1));
+        actions.complete_download (0, false, new GLib.IOError.CANCELLED ("Superseded"));
+        r3_spin_until (() => false, 100);
+        assert (toast_count == 1);
+        assert (toast.get_title () == "Torrent saved");
+
+        download.clicked ();
+        assert (r3_spin_until (() => actions.downloads.length == 1));
+        fixture.view.dispose ();
+        actions.complete_download (0, true);
+        r3_spin_until (() => false, 100);
+        assert (toast_count == 1);
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_torrent_download_dismissed_is_silent_but_other_errors_toast () {
+    var fixture = new R3Fixture (null, false, null, true);
+    var actions = fixture.view as R3DeferredReleaseView;
+    assert (actions != null);
+    try {
+        r3_show_torrents (fixture.view);
+        var list = r3_torrents_list (fixture.view);
+        var download = r3_find_by_icon (list, "folder-download-symbolic") as Gtk.Button;
+        assert (download != null);
+        Adw.Toast? toast = null;
+        int toast_count = 0;
+        fixture.view.toast_requested.connect ((t) => {
+            toast = t;
+            toast_count++;
+        });
+
+        download.clicked ();
+        assert (r3_spin_until (() => actions.downloads.length == 1));
+        actions.complete_download (0, false, new Gtk.DialogError.DISMISSED ("User dismissed"));
+        r3_spin_until (() => false, 100);
+        assert (toast_count == 0);
+
+        download.clicked ();
+        assert (r3_spin_until (() => actions.downloads.length == 1));
+        actions.complete_download (0, false, new GLib.IOError.FAILED ("Injected failure"));
+        assert (r3_spin_until (() => toast_count == 1));
+        assert (toast != null && toast.get_title () == "Download failed");
+    } finally {
+        fixture.cleanup ();
+    }
+}
+
+private void test_magnet_supersede_and_dispose_ignore_late_completion () {
+    var fixture = new R3Fixture (null, false, null, true);
+    var actions = fixture.view as R3DeferredReleaseView;
+    assert (actions != null);
+    try {
+        r3_show_torrents (fixture.view);
+        var list = r3_torrents_list (fixture.view);
+        var magnet = r3_find_by_icon (list, "net.armatik.Kitsune.magnet-symbolic") as Gtk.Button;
+        assert (magnet != null);
+        int toast_count = 0;
+        fixture.view.toast_requested.connect ((t) => toast_count++);
+
+        magnet.clicked ();
+        assert (r3_spin_until (() => actions.magnets.length == 1));
+        magnet.clicked ();
+        assert (r3_spin_until (() => actions.magnets.length == 2));
+        actions.complete_magnet (1, true);
+        assert (r3_spin_until (() => toast_count == 1));
+        actions.complete_magnet (0, true);
+        r3_spin_until (() => false, 100);
+        assert (toast_count == 1);
+
+        magnet.clicked ();
+        assert (r3_spin_until (() => actions.magnets.length == 1));
+        fixture.view.dispose ();
+        actions.complete_magnet (0, true);
+        r3_spin_until (() => false, 100);
+        assert (toast_count == 1);
     } finally {
         fixture.cleanup ();
     }

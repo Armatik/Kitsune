@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+[CCode (cname = "g_memory_settings_backend_new", cheader = "#define G_SETTINGS_ENABLE_BACKEND\n#include <gio/gsettingsbackend.h>\n#undef G_SETTINGS_ENABLE_BACKEND")]
+private extern GLib.SettingsBackend player_memory_settings_backend ();
+
 private class FakeBackend : Object, Kitsune.PlayerBackend {
     public string[] calls = {};
     public double position = 0.0;
@@ -171,6 +174,38 @@ private static Gtk.Button? find_button_by_label (Gtk.Widget root, string label) 
     return null;
 }
 
+private const string PLAYER_MOCK_DISPLAY_XML = """
+<node>
+  <interface name='org.gnome.Mutter.DisplayConfig'>
+    <method name='GetCurrentState'>
+      <arg type='(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssa{sv})a{sv})a{sv})' direction='out'/>
+    </method>
+  </interface>
+</node>
+""";
+
+[DBus (name = "org.gnome.Mutter.DisplayConfig")]
+private class PlayerMockDisplayConfig : GLib.Object {
+    public int state_requests = 0;
+
+    [DBus (signature = "(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssa{sv})a{sv})a{sv})")]
+    public GLib.Variant get_current_state () throws GLib.Error {
+        state_requests++;
+        var monitors = new GLib.VariantBuilder (new GLib.VariantType (
+            "a((ssss)a(siiddada{sv})a{sv})"));
+        var logicals = new GLib.VariantBuilder (new GLib.VariantType (
+            "a(iiduba(ssa{sv})a{sv})"));
+        var props = new GLib.VariantBuilder (new GLib.VariantType ("a{sv}"));
+        var state = new GLib.VariantBuilder (new GLib.VariantType (
+            "(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssa{sv})a{sv})a{sv})"));
+        state.add_value (new GLib.Variant.uint32 (1));
+        state.add_value (monitors.end ());
+        state.add_value (logicals.end ());
+        state.add_value (props.end ());
+        return state.end ();
+    }
+}
+
 int main (string[] args) {
     Test.init (ref args);
     string? display = GLib.Environment.get_variable ("DISPLAY");
@@ -257,6 +292,90 @@ int main (string[] args) {
             window.destroy ();
         } catch (GLib.Error e) {
             GLib.Test.fail_printf ("fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/live-preferences", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+                player_memory_settings_backend ());
+            settings.set_boolean ("player-show-close-button", false);
+            settings.set_string ("preferred-quality", "720");
+            settings.set_double ("volume", 0.8);
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var close = find_button_by_icon (view, "net.armatik.Kitsune.window-close-symbolic");
+            assert (!close.visible);
+            settings.set_boolean ("player-show-close-button", true);
+            assert (close.visible);
+            settings.set_boolean ("player-show-close-button", false);
+            assert (!close.visible);
+
+            var quality = find_dropdown_nth (view, 1);
+            assert (quality.selected == 0);
+            settings.set_string ("preferred-quality", "480");
+            assert (quality.selected == 1);
+            assert (count_calls (backend, "play_uri:https://cdn.example/480.m3u8") == 1);
+            settings.set_double ("volume", 0.35);
+            assert (backend.volume == 0.35);
+            assert (find_scale_nth (view, 1).get_value () == 0.35);
+            view.dispose ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("live preferences fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/live-rotate-visibility", () => {
+        try {
+            var connection = GLib.Bus.get_sync (GLib.BusType.SESSION, null);
+            var mock = new PlayerMockDisplayConfig ();
+            uint registration = connection.register_object (
+                "/org/gnome/Mutter/DisplayConfig", mock);
+            bool acquired = false;
+            uint owner = GLib.Bus.own_name (GLib.BusType.SESSION,
+                "org.gnome.Mutter.DisplayConfig", GLib.BusNameOwnerFlags.NONE,
+                null, () => { acquired = true; }, null);
+            while (!acquired) {
+                GLib.MainContext.default ().iteration (true);
+            }
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+                player_memory_settings_backend ());
+            settings.set_boolean ("player-show-rotate-button", false);
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                null, null, settings, backend);
+            var rotate = find_button_by_tooltip (view, "Rotate screen");
+            assert (!rotate.visible);
+            settings.set_boolean ("player-show-rotate-button", true);
+            int64 deadline = GLib.get_monotonic_time () + 3000000;
+            while (!rotate.visible && GLib.get_monotonic_time () < deadline) {
+                GLib.MainContext.default ().iteration (false);
+                GLib.Thread.usleep (2000);
+            }
+            assert (rotate.visible);
+            settings.set_boolean ("player-show-rotate-button", false);
+            assert (!rotate.visible);
+            deadline = GLib.get_monotonic_time () + 3000000;
+            while (mock.state_requests == 0 && GLib.get_monotonic_time () < deadline) {
+                GLib.MainContext.default ().iteration (false);
+                GLib.Thread.usleep (2000);
+            }
+            assert (mock.state_requests == 1);
+            view.dispose ();
+            GLib.Bus.unown_name (owner);
+            connection.unregister_object (registration);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("live rotation fixture error: %s", e.message);
         }
     });
 

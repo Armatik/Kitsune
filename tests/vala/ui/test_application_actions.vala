@@ -152,7 +152,7 @@ private void exercise_application (Kitsune.ValaApplication app) {
     assert (app.lookup_action ("preferences") != null);
     assert (app.lookup_action ("about") != null);
     assert (app.lookup_action ("quit") != null);
-    assert (window.lookup_action ("preferences") == null);
+    assert (window.lookup_action ("preferences") != null);
 
     string cache_base = GLib.Path.build_filename (
         GLib.Environment.get_user_cache_dir (), "kitsune-devel");
@@ -173,8 +173,8 @@ private void exercise_application (Kitsune.ValaApplication app) {
 
     var menu = actions_main_menu (window);
     assert (menu != null && menu.menu_model != null);
-    assert (actions_menu_model_has_action (menu.menu_model, "app.preferences"));
-    app.activate_action ("preferences", null);
+    assert (actions_menu_model_has_action (menu.menu_model, "win.preferences"));
+    window.activate_action ("preferences", null);
     var first_preferences = actions_find (window, typeof (Kitsune.PreferencesWindow)) as Kitsune.PreferencesWindow;
     assert (first_preferences != null);
     var poster_row = first_preferences.get_template_child (typeof (Kitsune.PreferencesWindow),

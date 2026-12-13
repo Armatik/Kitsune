@@ -100,6 +100,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private Gtk.Button? header_retry = null;
     private Gtk.Box? episodes_error_widget = null;
     private GLib.Cancellable? request_cancellable = null;
+    private GLib.Cancellable? torrent_download_cancellable = null;
+    private uint torrent_download_generation = 0;
+    private uint torrent_magnet_generation = 0;
     private bool deferred_done = false;
     private bool narrow_mode = false;
     private uint refresh_generation = 0;
@@ -208,6 +211,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         related_posters = new GLib.GenericArray<RelatedPoster> ();
         poster_generation++;
         cancel_requests ();
+        cancel_torrent_actions ();
         cancel_accent ();
         if (refresh_timer != 0) {
             GLib.Source.remove (refresh_timer);
@@ -331,6 +335,15 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (request_cancellable != null) {
             request_cancellable.cancel ();
             request_cancellable = null;
+        }
+    }
+
+    private void cancel_torrent_actions () {
+        torrent_download_generation++;
+        torrent_magnet_generation++;
+        if (torrent_download_cancellable != null) {
+            torrent_download_cancellable.cancel ();
+            torrent_download_cancellable = null;
         }
     }
 
@@ -867,31 +880,66 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         return new TorrentActions (torrent_window, magnet_launcher);
     }
 
+    protected virtual async bool download_torrent (TorrentActions actions, Torrent torrent,
+        ApiTransport transport, GLib.Cancellable? cancellable) throws GLib.Error {
+        return yield actions.download (torrent, transport, cancellable);
+    }
+
+    protected virtual async bool launch_torrent_magnet (TorrentActions actions,
+        string uri) throws GLib.Error {
+        return yield actions.launch_magnet (uri);
+    }
+
     private void on_torrent_download (Torrent torrent) {
+        if (disposed) {
+            return;
+        }
+        torrent_download_generation++;
+        uint generation = torrent_download_generation;
+        if (torrent_download_cancellable != null) {
+            torrent_download_cancellable.cancel ();
+        }
+        var cancellable = new GLib.Cancellable ();
+        torrent_download_cancellable = cancellable;
         var actions = resolve_torrent_actions ();
         var transport = client.transport;
-        actions.download.begin (torrent, transport, null, (source, result) => {
+        download_torrent.begin (actions, torrent, transport, cancellable, (source, result) => {
+            if (disposed || generation != torrent_download_generation ||
+                cancellable != torrent_download_cancellable) {
+                return;
+            }
+            torrent_download_cancellable = null;
             try {
-                bool saved = actions.download.end (result);
+                bool saved = download_torrent.end (result);
                 if (saved) {
                     toast_requested (new Adw.Toast ("Torrent saved") { timeout = 4 });
                 }
             } catch (GLib.Error error) {
-                toast_requested (new Adw.Toast ("Download failed") { timeout = 4 });
+                if (!error.matches (GLib.IOError.quark (), GLib.IOError.CANCELLED) &&
+                    !error.matches (Gtk.DialogError.quark (), Gtk.DialogError.DISMISSED)) {
+                    toast_requested (new Adw.Toast ("Download failed") { timeout = 4 });
+                }
             }
         });
     }
 
     private void on_torrent_magnet (Torrent torrent) {
+        if (disposed) {
+            return;
+        }
+        uint generation = ++torrent_magnet_generation;
         var actions = resolve_torrent_actions ();
         if (!TorrentActions.valid_magnet (torrent.magnet)) {
             toast_requested (new Adw.Toast ("No magnet link") { timeout = 4 });
             return;
         }
-        actions.launch_magnet.begin (torrent.magnet, (source, result) => {
+        launch_torrent_magnet.begin (actions, torrent.magnet, (source, result) => {
+            if (disposed || generation != torrent_magnet_generation) {
+                return;
+            }
             bool opened = false;
             try {
-                opened = actions.launch_magnet.end (result);
+                opened = launch_torrent_magnet.end (result);
             } catch (GLib.Error error) {
                 opened = false;
             }
