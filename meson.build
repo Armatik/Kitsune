@@ -8,7 +8,8 @@ i18n = import('i18n')
 gnome = import('gnome')
 python = import('python')
 
-py_installation = python.find_installation('python3', modules: ['gi', 'cairo', 'keyring'])
+python_modules = get_option('vala').enabled() ? [] : ['gi', 'cairo', 'keyring']
+py_installation = python.find_installation('python3', modules: python_modules)
 
 APPLICATION_ID = 'net.armatik.Kitsune'
 

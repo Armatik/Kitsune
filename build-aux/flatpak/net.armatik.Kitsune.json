@@ -3,9 +3,6 @@
     "runtime": "org.gnome.Platform",
     "runtime-version": "49",
     "sdk": "org.gnome.Sdk",
-    "sdk-extensions": [
-        "org.freedesktop.Sdk.Extension.rust-stable"
-    ],
     "command": "kitsune-vala",
     "finish-args": [
         "--share=ipc",
@@ -16,21 +13,15 @@
         "--socket=pulseaudio",
         "--talk-name=org.freedesktop.secrets"
     ],
-    "build-options": {
-        "append-path": "/usr/lib/sdk/rust-stable/bin"
-    },
-    "post-install": [
-        "sed -i 's/^Exec=kitsune$/Exec=kitsune-vala/' /app/share/applications/net.armatik.Kitsune.desktop"
-    ],
     "modules": [
-        "python3-setuptools_rust.json",
-        "python3-cffi.json",
-        "python3-keyring.json",
         {
             "name": "kitsune",
             "buildsystem": "meson",
             "config-opts": [
                 "-Dvala=enabled"
+            ],
+            "post-install": [
+                "sed -i 's/^Exec=kitsune$/Exec=kitsune-vala/' /app/share/applications/net.armatik.Kitsune.desktop"
             ],
             "sources": [
                 {
