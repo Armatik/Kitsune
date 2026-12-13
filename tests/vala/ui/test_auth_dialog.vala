@@ -405,7 +405,7 @@ private void fill_credentials (Kitsune.AuthDialog dialog, string login, string p
     password_entry.set_text (password);
 }
 
-private void test_template_children_and_social_disabled () {
+private void test_template_children () {
     var f = make_fixture ();
     var dialog = new Kitsune.AuthDialog (f.session);
     // Adw.Dialog assembles its widget tree when presented.
@@ -417,21 +417,16 @@ private void test_template_children_and_social_disabled () {
     assert (find_descendant (dialog, typeof (Gtk.Entry)) != null);
     assert (find_descendant (dialog, typeof (Gtk.PasswordEntry)) != null);
     assert (find_descendant (dialog, typeof (Gtk.Picture)) != null);
-    assert (find_descendant (dialog, typeof (Gtk.Grid)) != null);
     assert (find_descendant (dialog, typeof (Gtk.Stack)) != null);
     assert (find_descendant (dialog, typeof (Gtk.LinkButton)) != null);
     assert (find_button (dialog, "Sign in") != null);
     // Logo comes from the embedded GResource, never from the network.
     var logo = find_descendant (dialog, typeof (Gtk.Image)) as Gtk.Image;
     assert (logo != null && logo.get_paintable () != null);
-
-    string[] social_labels = { "VK", "Google", "Discord", "Patreon" };
-    foreach (var label in social_labels) {
-        var button = find_button (dialog, label);
-        assert (button != null);
-        assert (!button.get_sensitive ());
-        // Even a forced clicked emission must not reach the network.
-        GLib.Signal.emit_by_name (button, "clicked");
+    // Social login was removed entirely.
+    string[] removed_labels = { "VK", "Google", "Discord", "Patreon" };
+    foreach (var label in removed_labels) {
+        assert (find_button (dialog, label) == null);
     }
     spin_for (100);
     assert (f.request_count_is (0));
@@ -805,48 +800,13 @@ private void test_dispose_after_held_login_does_not_authenticate () {
     assert (!f.session.is_expired);
 }
 
-private void test_narrow_400_social_2x2_links_vertical () {
+// Links must stay on one horizontal line at every dialog width now that the
+// social grid (and its breakpoint) is gone.
+private void test_links_horizontal_at_dialog_width () {
     var f = make_fixture ();
     var dialog = new Kitsune.AuthDialog (f.session);
     var window = present_dialog (dialog, 400);
-    assert (spin_until (() => dialog.get_current_breakpoint () != null));
-    var social_grid = find_descendant (dialog, typeof (Gtk.Grid)) as Gtk.Grid;
-    var vk = find_button (dialog, "VK");
-    var google = find_button (dialog, "Google");
-    var discord = find_button (dialog, "Discord");
-    var patreon = find_button (dialog, "Patreon");
-    var layout = social_grid.get_layout_manager () as Gtk.GridLayout;
-    var vk_child = layout.get_layout_child (vk) as Gtk.GridLayoutChild;
-    var google_child = layout.get_layout_child (google) as Gtk.GridLayoutChild;
-    var discord_child = layout.get_layout_child (discord) as Gtk.GridLayoutChild;
-    var patreon_child = layout.get_layout_child (patreon) as Gtk.GridLayoutChild;
-    assert (vk_child.row == 0 && vk_child.column == 0);
-    assert (google_child.row == 0 && google_child.column == 1);
-    assert (discord_child.row == 1 && discord_child.column == 0);
-    assert (patreon_child.row == 1 && patreon_child.column == 1);
-    var register_link =
-        find_descendant (dialog, typeof (Gtk.LinkButton)) as Gtk.LinkButton;
-    var links_box = register_link.get_parent () as Gtk.Box;
-    assert (links_box.get_orientation () == Gtk.Orientation.VERTICAL);
-    dialog.close ();
-    window.destroy ();
-}
-
-private void test_wide_480_social_row_links_horizontal () {
-    var f = make_fixture ();
-    var dialog = new Kitsune.AuthDialog (f.session);
-    var window = present_dialog (dialog, 480);
-    // Adw.Dialog evaluates breakpoints against its content width.
-    dialog.set_content_width (480);
-    assert (spin_until (() => dialog.get_current_breakpoint () == null));
-    var social_grid = find_descendant (dialog, typeof (Gtk.Grid)) as Gtk.Grid;
-    var discord = find_button (dialog, "Discord");
-    var patreon = find_button (dialog, "Patreon");
-    var layout = social_grid.get_layout_manager () as Gtk.GridLayout;
-    var discord_child = layout.get_layout_child (discord) as Gtk.GridLayoutChild;
-    var patreon_child = layout.get_layout_child (patreon) as Gtk.GridLayoutChild;
-    assert (discord_child.row == 0 && discord_child.column == 2);
-    assert (patreon_child.row == 0 && patreon_child.column == 3);
+    assert (spin_until (() => dialog.get_mapped ()));
     var register_link =
         find_descendant (dialog, typeof (Gtk.LinkButton)) as Gtk.LinkButton;
     var links_box = register_link.get_parent () as Gtk.Box;
@@ -861,7 +821,7 @@ public int main (string[] args) {
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
-    Test.add_func ("/auth-dialog/template-children-social-disabled", test_template_children_and_social_disabled);
+    Test.add_func ("/auth-dialog/template-children", test_template_children);
     Test.add_func ("/auth-dialog/empty-fields-toast-no-http", test_empty_fields_show_toast_and_no_http);
     Test.add_func ("/auth-dialog/wrong-credentials", test_wrong_credentials_reenable_and_error);
     Test.add_func ("/auth-dialog/login-success-password-spaces", test_login_success_preserves_password_spaces);
@@ -876,7 +836,6 @@ public int main (string[] args) {
     Test.add_func ("/auth-dialog/close-stops-otp-timers", test_close_stops_otp_poll_and_countdown_timers);
     Test.add_func ("/auth-dialog/dispose-cancels", test_dispose_without_closed_cancels_cancellable);
     Test.add_func ("/auth-dialog/dispose-after-held-login", test_dispose_after_held_login_does_not_authenticate);
-    Test.add_func ("/auth-dialog/narrow-400-layout", test_narrow_400_social_2x2_links_vertical);
-    Test.add_func ("/auth-dialog/wide-480-layout", test_wide_480_social_row_links_horizontal);
+    Test.add_func ("/auth-dialog/links-horizontal-at-width", test_links_horizontal_at_dialog_width);
     return Test.run ();
 }

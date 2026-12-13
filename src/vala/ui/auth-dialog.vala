@@ -37,14 +37,6 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     [GtkChild] private unowned Gtk.Entry login_entry;
     [GtkChild] private unowned Gtk.PasswordEntry password_entry;
     [GtkChild] private unowned Gtk.Button login_button;
-    [GtkChild] private unowned Gtk.Grid social_grid;
-    [GtkChild] private unowned Gtk.Box links_box;
-    [GtkChild] private unowned Gtk.LinkButton register_link;
-    [GtkChild] private unowned Gtk.LinkButton forgot_link;
-    [GtkChild] private unowned Gtk.Button vk_button;
-    [GtkChild] private unowned Gtk.Button google_button;
-    [GtkChild] private unowned Gtk.Button discord_button;
-    [GtkChild] private unowned Gtk.Button patreon_button;
     [GtkChild] private unowned Gtk.Button otp_button;
     [GtkChild] private unowned Gtk.Stack otp_stack;
     [GtkChild] private unowned Gtk.Label otp_code_label;
@@ -90,12 +82,6 @@ public class Kitsune.AuthDialog : Adw.Dialog {
 
         toolbar.set_top_bar_style (Adw.ToolbarStyle.FLAT);
         toolbar.set_extend_content_to_top_edge (true);
-
-        // Narrow: social buttons 2x2, links vertical. Wide: one row, horizontal.
-        var breakpoint = new Adw.Breakpoint (Adw.BreakpointCondition.parse ("max-width: 450sp"));
-        breakpoint.apply.connect (on_narrow_apply);
-        breakpoint.unapply.connect (on_narrow_unapply);
-        add_breakpoint (breakpoint);
 
         // Logo from the embedded GResource only; the hero picture stays a
         // transparent placeholder so the dialog never contacts the CDN.
@@ -272,28 +258,6 @@ public class Kitsune.AuthDialog : Adw.Dialog {
             otp_poll_id = 0;
         }
         otp_code = null;
-    }
-
-    private void on_narrow_apply () {
-        var layout = social_grid.get_layout_manager () as Gtk.GridLayout;
-        var discord_child = layout.get_layout_child (discord_button) as Gtk.GridLayoutChild;
-        discord_child.row = 1;
-        discord_child.column = 0;
-        var patreon_child = layout.get_layout_child (patreon_button) as Gtk.GridLayoutChild;
-        patreon_child.row = 1;
-        patreon_child.column = 1;
-        links_box.set_orientation (Gtk.Orientation.VERTICAL);
-    }
-
-    private void on_narrow_unapply () {
-        var layout = social_grid.get_layout_manager () as Gtk.GridLayout;
-        var discord_child = layout.get_layout_child (discord_button) as Gtk.GridLayoutChild;
-        discord_child.row = 0;
-        discord_child.column = 2;
-        var patreon_child = layout.get_layout_child (patreon_button) as Gtk.GridLayoutChild;
-        patreon_child.row = 0;
-        patreon_child.column = 3;
-        links_box.set_orientation (Gtk.Orientation.HORIZONTAL);
     }
 
     private void show_toast (string message) {

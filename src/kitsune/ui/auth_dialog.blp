@@ -94,54 +94,6 @@ template $KitsuneAuthDialog: Adw.Dialog {
               margin-bottom: 4;
             }
 
-            // Social buttons — repositioned via breakpoint
-            Gtk.Grid social_grid {
-              row-spacing: 4;
-              column-spacing: 4;
-              column-homogeneous: true;
-
-              Gtk.Button vk_button {
-                label: "VK";
-                hexpand: true;
-                sensitive: false;
-                tooltip-text: _("Authorization via this method is unavailable");
-                styles ["flat"]
-                layout { row: 0; column: 0; }
-              }
-
-              Gtk.Button google_button {
-                label: "Google";
-                hexpand: true;
-                sensitive: false;
-                tooltip-text: _("Authorization via this method is unavailable");
-                styles ["flat"]
-                layout { row: 0; column: 1; }
-              }
-
-              Gtk.Button discord_button {
-                label: "Discord";
-                hexpand: true;
-                sensitive: false;
-                tooltip-text: _("Authorization via this method is unavailable");
-                styles ["flat"]
-                layout { row: 0; column: 2; }
-              }
-
-              Gtk.Button patreon_button {
-                label: "Patreon";
-                hexpand: true;
-                sensitive: false;
-                tooltip-text: _("Authorization via this method is unavailable");
-                styles ["flat"]
-                layout { row: 0; column: 3; }
-              }
-            }
-
-            Gtk.Separator {
-              margin-top: 4;
-              margin-bottom: 4;
-            }
-
             // OTP button
             Gtk.Button otp_button {
               height-request: 52;
