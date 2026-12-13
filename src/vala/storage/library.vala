@@ -113,6 +113,7 @@ namespace Kitsune {
             if (index_state.warning != null) {
                 storage_warning (index_state.warning);
             }
+            blocked = blocked || !index_state.can_write;
             writes_blocked = blocked;
         }
 
@@ -722,6 +723,11 @@ namespace Kitsune {
 
         public void recover_positions () throws GLib.Error {
             positions.recover_fresh ();
+            refresh_status ();
+        }
+
+        public void recover_episode_index () throws GLib.Error {
+            episode_index.recover_empty ();
             refresh_status ();
         }
     }

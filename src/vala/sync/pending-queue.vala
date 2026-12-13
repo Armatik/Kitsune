@@ -36,11 +36,29 @@ namespace Kitsune {
             this.target = target;
             this.clock = clock ?? new PositionClock ();
             store = new PendingQueueStore (target, writer);
+            reload ();
+        }
+
+        private void reload () {
             var loaded = store.load_store ();
             blocked = loaded.sync_blocked;
-            if (loaded.snapshot != null) {
-                operations = loaded.snapshot.get_operations ();
+            operations = loaded.snapshot != null
+                ? loaded.snapshot.get_operations ()
+                : new PendingOperation[0];
+            in_flight.remove_all ();
+        }
+
+        public PendingQueueLoadResult load_status () {
+            return store.load_store ();
+        }
+
+        public void recover_empty () throws GLib.Error {
+            if (store.load_store ().status != StorageStatus.CORRUPT) {
+                throw new GLib.IOError.PERMISSION_DENIED (
+                    "Pending queue recovery requires quarantined corruption");
             }
+            store.recover_empty ();
+            reload ();
         }
 
         public bool sync_blocked {

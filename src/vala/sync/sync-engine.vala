@@ -65,6 +65,16 @@ namespace Kitsune {
         public bool is_syncing { get { return draining || pull_running; } }
         public double last_sync { get; internal set; }
 
+        public PendingQueueLoadResult queue_status () {
+            return queue.load_status ();
+        }
+
+        public void recover_queue () throws GLib.Error {
+            queue.recover_empty ();
+            queue_changed (queue.size);
+            schedule_drain ();
+        }
+
         public bool needs_reindex {
             get {
                 int stored = 0;

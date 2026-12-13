@@ -1234,6 +1234,17 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             storage_banner.title = _("Library storage is read-only");
             storage_banner.revealed = true;
         }
+        if (sync != null) {
+            var queue_state = sync.queue_status ();
+            if (queue_state.warning != null) {
+                pending_warnings++;
+                storage_banner.title = queue_state.warning;
+                storage_banner.revealed = true;
+            } else if (queue_state.sync_blocked) {
+                storage_banner.title = _("Pending queue is read-only");
+                storage_banner.revealed = true;
+            }
+        }
     }
 
     private static ulong connect_storage_warning (Library library, Window window) {
@@ -1261,7 +1272,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void on_storage_recover_clicked () {
         ConfirmationDialog.confirm (this,
             _("Reset Library Storage?"),
-            _("Corrupted library files were preserved as .corrupt backups. Resetting starts with empty favorites and watch progress. This cannot be undone."), () => {
+            _("Corrupted library files were preserved as .corrupt backups. Resetting starts with empty favorites, watch progress, and pending sync operations, and rebuilds the episode index. Unknown future versions are left untouched. This cannot be undone."), () => {
                 bool failed = false;
                 try {
                     if (!library.tags_store.load_store ().can_write) {
@@ -1279,9 +1290,26 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     failed = true;
                     GLib.warning ("Watch-position recovery failed: %s", error.message);
                 }
+                try {
+                    if (library.episode_index.load_store ().status == StorageStatus.CORRUPT) {
+                        library.recover_episode_index ();
+                    }
+                } catch (GLib.Error error) {
+                    failed = true;
+                    GLib.warning ("Episode-index recovery failed: %s", error.message);
+                }
+                try {
+                    if (sync != null && sync.queue_status ().status == StorageStatus.CORRUPT) {
+                        sync.recover_queue ();
+                    }
+                } catch (GLib.Error error) {
+                    failed = true;
+                    GLib.warning ("Pending-queue recovery failed: %s", error.message);
+                }
                 pending_warnings = 0;
                 library.refresh_status ();
-                if (!failed && pending_warnings == 0 && !library.writes_blocked) {
+                bool queue_blocked = sync != null && sync.queue_status ().sync_blocked;
+                if (!failed && pending_warnings == 0 && !library.writes_blocked && !queue_blocked) {
                     storage_banner.revealed = false;
                 }
                 if (failed) {

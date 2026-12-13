@@ -920,6 +920,123 @@ private void test_storage_warning_banner_and_explicit_recovery () {
     window.destroy ();
 }
 
+private void assert_storage_backup (Kitsune.Library library, string prefix, string original) {
+    try {
+        var enumerator = library.paths.data_dir.enumerate_children (
+            GLib.FileAttribute.STANDARD_NAME, GLib.FileQueryInfoFlags.NONE);
+        GLib.FileInfo info;
+        int matches = 0;
+        while ((info = enumerator.next_file ()) != null) {
+            string name = info.get_name ();
+            if (!name.has_prefix (prefix)) {
+                continue;
+            }
+            matches++;
+            uint8[] bytes;
+            string etag;
+            library.paths.data_dir.get_child (name).load_contents (null, out bytes, out etag);
+            assert (((string) bytes).substring (0, bytes.length) == original);
+        }
+        assert (matches == 1);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+}
+
+private string read_storage_file (GLib.File file) {
+    try {
+        uint8[] bytes;
+        string etag;
+        file.load_contents (null, out bytes, out etag);
+        return ((string) bytes).substring (0, bytes.length);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+        assert_not_reached ();
+    }
+}
+
+private void test_storage_recovers_queue_and_index_and_resumes_drain () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ("pending-queue");
+    var index_file = f.library.paths.data_dir.get_child ("episode_index.json");
+    f.login_direct ();
+    var window = f.show_window ();
+    Adw.Banner? banner = null;
+    find_storage_banner (window, ref banner);
+    assert (banner != null);
+    assert (spin_until (() => banner.revealed));
+    assert (f.queue.sync_blocked);
+    assert (!f.library.writes_blocked);
+
+    try {
+        index_file.replace_contents ("broken index\n".data, null, false, GLib.FileCreateFlags.NONE, null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    f.library.refresh_status ();
+    assert (f.library.writes_blocked);
+    assert (Kitsune.EpisodeIndexStore.load (index_file).status == Kitsune.StorageStatus.CORRUPT);
+
+    GLib.Signal.emit_by_name (banner, "button-clicked");
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
+    assert (spin_until (() => !f.queue.sync_blocked && !banner.revealed));
+    assert (!f.library.writes_blocked);
+    assert (Kitsune.EpisodeIndexStore.load (index_file).status == Kitsune.StorageStatus.READY);
+    assert_storage_backup (f.library, "pending_ops.json.corrupt-", "not json\n");
+    assert_storage_backup (f.library, "episode_index.json.corrupt-", "broken index\n");
+
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data ("{\"id\":42,\"episodes\":[{\"id\":\"episode-42\",\"ordinal\":1}] }");
+        f.library.release_cache.save (42, parser.get_root ());
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    int release_id;
+    double ordinal;
+    assert (f.library.episode_index.lookup ("episode-42", out release_id, out ordinal));
+    assert (release_id == 42 && ordinal == 1.0);
+
+    int mutations_before = f.endpoints.non_get_count ();
+    assert (f.engine.favorite_added (42));
+    assert (spin_until (() => f.engine.queue_size == 0 && f.endpoints.non_get_count () > mutations_before));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_storage_recovery_preserves_unknown_queue_version () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ("unknown-queue");
+    var queue_file = f.library.paths.data_dir.get_child ("pending_ops.json");
+    string original = read_storage_file (queue_file);
+    var index_file = f.library.paths.data_dir.get_child ("episode_index.json");
+    try {
+        index_file.replace_contents ("broken index\n".data, null, false, GLib.FileCreateFlags.NONE, null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    f.library.refresh_status ();
+    f.login_direct ();
+    var window = f.show_window ();
+    Adw.Banner? banner = null;
+    find_storage_banner (window, ref banner);
+    assert (banner != null && banner.revealed);
+
+    GLib.Signal.emit_by_name (banner, "button-clicked");
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
+    assert (spin_until (() => Kitsune.EpisodeIndexStore.load (index_file).status == Kitsune.StorageStatus.READY));
+    assert (banner.revealed);
+    assert (f.queue.sync_blocked);
+    assert (read_storage_file (queue_file) == original);
+    assert (Kitsune.EpisodeIndexStore.load (index_file).status == Kitsune.StorageStatus.READY);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void find_storage_banner (Gtk.Widget root, ref Adw.Banner? found) {
     if (found != null) {
         return;
@@ -1015,7 +1132,7 @@ private class WindowSessionFixture : Object {
     public FakeTokenStore store;
     public GLib.Settings settings;
 
-    public WindowSessionFixture () {
+    public WindowSessionFixture (string? corrupt_store = null) {
         try {
             directory = GLib.DirUtils.make_tmp ("kitsune-window-session-XXXXXX");
             endpoints = new WindowEndpoints ();
@@ -1030,6 +1147,14 @@ private class WindowSessionFixture : Object {
             }
             if (!paths.cache_dir.query_exists ()) {
                 paths.cache_dir.make_directory_with_parents ();
+            }
+            if (corrupt_store != null) {
+                string contents = corrupt_store == "unknown-queue"
+                    ? "{\"version\":999,\"ops\":[],\"future\":true}\n"
+                    : "not json\n";
+                string name = corrupt_store == "episode-index" ? "episode_index.json" : "pending_ops.json";
+                paths.data_dir.get_child (name).replace_contents (
+                    contents.data, null, false, GLib.FileCreateFlags.NONE, null);
             }
             library = new Kitsune.Library (paths, null, settings);
             queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"));
@@ -2355,6 +2480,8 @@ public int main (string[] args) {
     Test.add_func ("/window/unrelated-pop-keeps-player-active", test_unrelated_pop_keeps_player_active);
     Test.add_func ("/window/adult-gate", test_adult_gate);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
+    Test.add_func ("/window/storage-recovery-queue-index-drain", test_storage_recovers_queue_and_index_and_resumes_drain);
+    Test.add_func ("/window/storage-recovery-unknown-version", test_storage_recovery_preserves_unknown_queue_version);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
     Test.add_func ("/window/auth-rows-sync", test_auth_rows_keep_presentations_in_sync);
     Test.add_func ("/window/auth-row-fresh-dialog", test_auth_row_opens_fresh_dialog_per_open);
