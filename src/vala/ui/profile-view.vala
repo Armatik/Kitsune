@@ -199,7 +199,7 @@ public class Kitsune.ProfileView : Gtk.Box {
         };
         total_label = new Gtk.Label ("");
         total_box.append (total_label);
-        total_box.append (new Gtk.Label ("Total titles") {
+        total_box.append (new Gtk.Label (_("Total titles")) {
             css_classes = { "caption", "dim-label" },
             wrap = true, max_width_chars = 12, justify = Gtk.Justification.CENTER
         });
@@ -210,7 +210,7 @@ public class Kitsune.ProfileView : Gtk.Box {
         };
         episodes_label = new Gtk.Label ("");
         episodes_box.append (episodes_label);
-        episodes_box.append (new Gtk.Label ("Episodes watched") {
+        episodes_box.append (new Gtk.Label (_("Episodes watched")) {
             css_classes = { "caption", "dim-label" },
             wrap = true, max_width_chars = 12, justify = Gtk.Justification.CENTER
         });
@@ -234,7 +234,7 @@ public class Kitsune.ProfileView : Gtk.Box {
             var parsed = new GLib.DateTime.from_iso8601 (
                 user.created_at.replace ("Z", "+00:00"), null);
             if (parsed != null) {
-                member_since_label.label = "Member since %s".printf (parsed.format ("%B %Y"));
+                member_since_label.label = _("Member since %s").printf (parsed.format ("%B %Y"));
             }
         }
     }
@@ -285,13 +285,12 @@ public class Kitsune.ProfileView : Gtk.Box {
     }
 
     public void set_sync_time (string time_str) {
-        sync_time_label.label = time_str.length > 0 ? "Synced at %s".printf (time_str) : "";
+        sync_time_label.label = time_str.length > 0 ? _("Synced at %s").printf (time_str) : "";
     }
 
     public static string pending_count_text (int count) {
-        return count == 1
-            ? "1 operation waiting to sync"
-            : "%d operations waiting to sync".printf (count);
+        return GLib.ngettext ("{n} operation waiting to sync",
+            "{n} operations waiting to sync", (ulong) count).replace ("{n}", count.to_string ());
     }
 
     private void refresh_indicator () {
@@ -303,7 +302,7 @@ public class Kitsune.ProfileView : Gtk.Box {
         }
         error_row.visible = has_errors;
         if (has_errors) {
-            string error = sync.last_queue_error ?? "Unknown error";
+            string error = sync.last_queue_error ?? _("Unknown error");
             error_text_label.label = error.length > 80 ? error.substring (0, 80) : error;
         }
         retry_button.visible = has_errors;
@@ -335,7 +334,7 @@ public class Kitsune.ProfileView : Gtk.Box {
             } else {
                 var root = get_root () as Kitsune.Window;
                 if (root != null) {
-                    root.add_toast (new Adw.Toast ("Sync failed"));
+                    root.add_toast (new Adw.Toast (_("Sync failed")));
                 }
             }
             refresh_counts ();
@@ -366,10 +365,10 @@ public class Kitsune.ProfileView : Gtk.Box {
 
     private void confirm_clear_data () {
         var dialog = new Adw.AlertDialog (
-            "Clear Local Data?",
-            "Watch progress and list memberships (favorites, collections) will be removed from this device. Custom tags, image cache and your account are kept. Synced data will be downloaded again.");
-        dialog.add_response ("cancel", "Cancel");
-        dialog.add_response ("clear", "Clear Data");
+            _("Clear Local Data?"),
+            _("Watch progress and list memberships (favorites, collections) will be removed from this device. Custom tags, image cache and your account are kept. Synced data will be downloaded again."));
+        dialog.add_response ("cancel", _("Cancel"));
+        dialog.add_response ("clear", _("Clear Data"));
         dialog.set_response_appearance ("clear", Adw.ResponseAppearance.DESTRUCTIVE);
         dialog.set_default_response ("cancel");
         dialog.set_close_response ("cancel");
@@ -389,10 +388,10 @@ public class Kitsune.ProfileView : Gtk.Box {
 
     private void confirm_logout () {
         var dialog = new Adw.AlertDialog (
-            "Log Out?",
-            "Your watch progress, favorites and collections will be removed from this device. Anything not yet synced to the server will be lost.");
-        dialog.add_response ("cancel", "Cancel");
-        dialog.add_response ("logout", "Log Out");
+            _("Log Out?"),
+            _("Your watch progress, favorites and collections will be removed from this device. Anything not yet synced to the server will be lost."));
+        dialog.add_response ("cancel", _("Cancel"));
+        dialog.add_response ("logout", _("Log Out"));
         dialog.set_response_appearance ("logout", Adw.ResponseAppearance.DESTRUCTIVE);
         dialog.set_default_response ("cancel");
         dialog.set_close_response ("cancel");

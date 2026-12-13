@@ -50,7 +50,7 @@ namespace Kitsune {
                 visible = false,
             };
             var back = new Gtk.Button.from_icon_name ("go-previous-symbolic") {
-                tooltip_text = "Back",
+                tooltip_text = _("Back"),
             };
             back.clicked.connect (() => { go_back (); });
             header.append (back);
@@ -98,7 +98,7 @@ namespace Kitsune {
             pending_items = {};
             grid.clear ();
             if (items.length == 0) {
-                grid.show_end ("No items");
+                grid.show_end (_("No items"));
                 return;
             }
             pending_items = sort_items (items);

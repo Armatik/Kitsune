@@ -36,7 +36,7 @@ namespace Kitsune {
         }
 
         public string item_label () {
-            return "Password for '%s' on '%s'".printf (username, service);
+            return _("Password for '%s' on '%s'").printf (username, service);
         }
 
         private TimeoutSource arm_operation_timeout (Cancellable cancellable) {

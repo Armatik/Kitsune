@@ -89,7 +89,7 @@ namespace Kitsune {
 
         public SearchDialog (ApiClient client, ImageLoader images, Library? library,
                              GLib.Settings settings, AdultContentPolicy? adult_policy = null) {
-            Object (content_width: 460, content_height: 520, title: "Search");
+            Object (content_width: 460, content_height: 520, title: _("Search"));
             this.client = client;
             this.images = images;
             this.library = library;
@@ -187,7 +187,7 @@ namespace Kitsune {
                 margin_start = 12, margin_end = 12, margin_top = 10, margin_bottom = 10
             };
             search_entry = new Gtk.SearchEntry () {
-                placeholder_text = "Search anime...", hexpand = true
+                placeholder_text = _("Search anime..."), hexpand = true
             };
             search_entry.search_changed.connect (() => {
                 if (suppress_entry) {
@@ -202,7 +202,7 @@ namespace Kitsune {
                 apply_query (text);
             });
             search_row.append (search_entry);
-            var cancel = new Gtk.Button.with_label ("Cancel");
+            var cancel = new Gtk.Button.with_label (_("Cancel"));
             cancel.add_css_class ("flat");
             cancel.clicked.connect (close_explicit);
             search_row.append (cancel);
@@ -216,18 +216,18 @@ namespace Kitsune {
             header.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             root.append (header);
 
-            error_banner = new Adw.Banner ("Search is unavailable. Local results are still shown.") {
-                revealed = false, button_label = "Retry"
+            error_banner = new Adw.Banner (_("Search is unavailable. Local results are still shown.")) {
+                revealed = false, button_label = _("Retry")
             };
             error_banner.button_clicked.connect (retry_search);
             root.append (error_banner);
-            quick_play_banner = new Adw.Banner ("Unable to start playback. Try again.") {
+            quick_play_banner = new Adw.Banner (_("Unable to start playback. Try again.")) {
                 revealed = false
             };
             root.append (quick_play_banner);
 
             stack = new Gtk.Stack () { vexpand = true, hhomogeneous = false };
-            stack.add_named (make_empty_page ("Search anime, genres, franchises and tags", false), "empty");
+            stack.add_named (make_empty_page (_("Search anime, genres, franchises and tags"), false), "empty");
 
             scrolled = new Gtk.ScrolledWindow () {
                 hscrollbar_policy = Gtk.PolicyType.NEVER, vexpand = true
@@ -240,7 +240,7 @@ namespace Kitsune {
             listbox.row_activated.connect (on_row_activated);
             scrolled.set_child (listbox);
             stack.add_named (scrolled, "results");
-            stack.add_named (make_empty_page ("No Results", true), "no-results");
+            stack.add_named (make_empty_page (_("No Results"), true), "no-results");
             root.append (stack);
             set_child (root);
             stack.set_visible_child_name ("empty");
@@ -264,7 +264,7 @@ namespace Kitsune {
                 };
                 title.add_css_class ("title-3");
                 box.append (title);
-                var subtitle = new Gtk.Label ("Try a different search query") {
+                var subtitle = new Gtk.Label (_("Try a different search query")) {
                     wrap = true, justify = Gtk.Justification.CENTER
                 };
                 subtitle.add_css_class ("dim-label");
@@ -390,10 +390,10 @@ namespace Kitsune {
 
         private static string category_label (string category) {
             switch (category) {
-                case "anime": return "Anime";
-                case "genres": return "Genres";
-                case "franchises": return "Franchises";
-                case "tags": return "Tags";
+                case "anime": return _("Anime");
+                case "genres": return _("Genres");
+                case "franchises": return _("Franchises");
+                case "tags": return _("Tags");
                 default: return category;
             }
         }
@@ -562,10 +562,10 @@ namespace Kitsune {
                 parts += meta.year.to_string ();
             }
             if (meta.episodes_total != null && meta.episodes_total > 0) {
-                parts += "%d ep.".printf (meta.episodes_total);
+                parts += _("%d ep.").printf (meta.episodes_total);
             }
             if (meta.is_ongoing) {
-                parts += "ongoing";
+                parts += _("ongoing");
             }
             if (parts.length > 0) {
                 var metadata = new Gtk.Label (string.joinv (" · ", parts)) {
@@ -667,8 +667,8 @@ namespace Kitsune {
         private Gtk.Widget make_quick_play_button (ReleaseMeta meta, QuickPlayDecision decision) {
             var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { valign = Gtk.Align.CENTER };
             bar.add_css_class ("search-episode-bar");
-            string title = decision.kind == QuickPlayKind.CONTINUE ? "Episode" : "New episode";
-            var label = new Gtk.Label ("%s %s".printf (title, ordinal_text (decision.ordinal))) {
+            string title = decision.kind == QuickPlayKind.CONTINUE ? _("Episode %s") : _("New episode %s");
+            var label = new Gtk.Label (title.printf (ordinal_text (decision.ordinal))) {
                 hexpand = true, xalign = 0
             };
             label.add_css_class ("caption");
@@ -723,7 +723,8 @@ namespace Kitsune {
                 parts += "%d–%d".printf (franchise.first_year, franchise.last_year);
             }
             if (franchise.total_releases != null && franchise.total_releases > 0) {
-                parts += "%d titles".printf (franchise.total_releases);
+                parts += GLib.ngettext ("%d title", "%d titles", (ulong) franchise.total_releases)
+                    .printf (franchise.total_releases);
             }
             if (parts.length > 0) {
                 var label = new Gtk.Label (string.joinv (" · ", parts)) { xalign = 0 };

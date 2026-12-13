@@ -22,7 +22,8 @@ public class Kitsune.GenreCard : Gtk.FlowBoxChild {
 
         title_label.set_label (genre.name);
         if (genre.total_releases > 0) {
-            subtitle_label.set_label ("%d titles".printf (genre.total_releases));
+            subtitle_label.set_label (GLib.ngettext ("%d title", "%d titles", genre.total_releases)
+                .printf (genre.total_releases));
             subtitle_label.set_visible (true);
         }
 

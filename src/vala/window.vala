@@ -177,8 +177,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         refresh_btn.visible = true;
         back_btn.visible = false;
         narrow_back_btn.visible = false;
-        wide_content_title.title = "Catalog";
-        narrow_content_title.title = "Catalog";
+        wide_content_title.title = _("Catalog");
+        narrow_content_title.title = _("Catalog");
 
         catalog_view = new CatalogView (client, image_loader);
         catalog_view.release_activated.connect (show_release);
@@ -187,8 +187,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         // Lazy discovery placeholders: the concrete views are built on the
         // first tab switch (library-backed), the labels are the fallback for
         // library-less windows.
-        content_stack.add_named (new Gtk.Label ("Genres") { vexpand = true }, "genres");
-        content_stack.add_named (new Gtk.Label ("Franchises") { vexpand = true }, "franchises");
+        content_stack.add_named (new Gtk.Label (_("Genres")) { vexpand = true }, "genres");
+        content_stack.add_named (new Gtk.Label (_("Franchises")) { vexpand = true }, "franchises");
         rebuild_navigation ();
         mode_btn.visible = false;
         add_tag_btn.visible = false;
@@ -359,24 +359,24 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             narrow_auth_row.title = nick;
             narrow_auth_avatar.set_text (nick);
         } else {
-            auth_row.title = "Login";
+            auth_row.title = _("Login");
             auth_row.subtitle = "";
             auth_avatar.set_text ("");
-            narrow_auth_row.title = "Login";
+            narrow_auth_row.title = _("Login");
             narrow_auth_avatar.set_text ("");
         }
     }
 
     private string format_last_sync () {
         if (sync == null || sync.last_sync <= 0) {
-            return "Not synced yet";
+            return _("Not synced yet");
         }
         var when = new GLib.DateTime.from_unix_local ((int64) sync.last_sync);
         var now = new GLib.DateTime.now_local ();
         if (when.get_year () == now.get_year () && when.get_day_of_year () == now.get_day_of_year ()) {
-            return "Synced at %s".printf (when.format ("%H:%M"));
+            return _("Synced at %s").printf (when.format ("%H:%M"));
         }
-        return "Synced %s".printf (when.format ("%b %d %H:%M"));
+        return _("Synced %s").printf (when.format ("%b %d %H:%M"));
     }
 
     private void show_auth_dialog () {
@@ -562,7 +562,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             var button = new Gtk.Button () { css_classes = { "flat", "nav-tab" } };
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { halign = Gtk.Align.CENTER };
             box.append (new Gtk.Image.from_icon_name (NavbarRegistry.icon_for (tab_id)));
-            box.append (new Gtk.Label (tab_id == "tags" ? "Favorites" : NavbarRegistry.label_for (tab_id)) {
+            box.append (new Gtk.Label (tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id)) {
                 css_classes = { "caption" }
             });
             button.child = box;
@@ -597,7 +597,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER
                 };
                 box.append (new Gtk.Image.from_icon_name (NavbarRegistry.icon_for (tab_id)));
-                box.append (new Gtk.Label (tab_id == "tags" ? "Favorites" : NavbarRegistry.label_for (tab_id)) {
+                box.append (new Gtk.Label (tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id)) {
                     css_classes = { "caption" }
                 });
                 button.child = box;
@@ -614,7 +614,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             list.add_css_class ("navigation-sidebar");
             foreach (var tab_id in sheet_ids) {
                 var row = new Adw.ActionRow () {
-                    title = tab_id == "tags" ? "Favorites" : NavbarRegistry.label_for (tab_id),
+                    title = tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id),
                     icon_name = NavbarRegistry.icon_for (tab_id),
                     activatable = true
                 };
@@ -643,7 +643,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         var menu = new Gtk.ListBox () { selection_mode = Gtk.SelectionMode.NONE };
         menu.add_css_class ("navigation-sidebar");
         var preferences = new Adw.ActionRow () {
-            title = "Preferences",
+            title = _("Preferences"),
             icon_name = "preferences-system-symbolic",
             activatable = true
         };
@@ -655,7 +655,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         });
         menu.append (preferences);
         var about = new Adw.ActionRow () {
-            title = "About Kitsune",
+            title = _("About Kitsune"),
             icon_name = "help-about-symbolic",
             activatable = true
         };
@@ -803,13 +803,13 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         bool tags_in_releases = tab == "tags" && tags_view != null && tags_view.in_releases;
         bool genres_in_releases = tab == "genres" && genres_view != null && genres_view.in_releases;
         bool franchises_in_releases = tab == "franchises" && franchises_view != null && franchises_view.in_releases;
-        string title = tab == "tags" ? "Favorites and Tags" : "Catalog";
+        string title = tab == "tags" ? _("Favorites and Tags") : _("Catalog");
         if (tab == "profile") {
-            title = "Profile";
+            title = _("Profile");
         } else if (tab == "genres") {
-            title = "Genres";
+            title = _("Genres");
         } else if (tab == "franchises") {
-            title = "Franchises";
+            title = _("Franchises");
         }
         if (at_main && tags_in_releases) {
             title = tags_view.current_tag_name;
@@ -1042,7 +1042,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void setup_storage_banner () {
-        storage_banner = new Adw.Banner ("") { revealed = false, button_label = "Recover" };
+        storage_banner = new Adw.Banner ("") { revealed = false, button_label = _("Recover") };
         storage_banner.button_clicked.connect (on_storage_recover_clicked);
         var box = nav_view.get_parent () as Gtk.Box;
         box.insert_child_after (storage_banner, nav_view);
@@ -1050,7 +1050,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         suggest_handler = connect_collection_suggested (library, this);
         library.refresh_status ();
         if (library.writes_blocked && !storage_banner.revealed) {
-            storage_banner.title = "Library storage is read-only";
+            storage_banner.title = _("Library storage is read-only");
             storage_banner.revealed = true;
         }
     }
@@ -1079,11 +1079,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     private void on_storage_recover_clicked () {
         var dialog = new Adw.AlertDialog (null, null) {
-            heading = "Reset Library Storage?",
-            body = "Corrupted library files were preserved as .corrupt backups. Resetting starts with empty favorites and watch progress. This cannot be undone."
+            heading = _("Reset Library Storage?"),
+            body = _("Corrupted library files were preserved as .corrupt backups. Resetting starts with empty favorites and watch progress. This cannot be undone.")
         };
-        dialog.add_response ("cancel", "Cancel");
-        dialog.add_response ("reset", "Reset");
+        dialog.add_response ("cancel", _("Cancel"));
+        dialog.add_response ("reset", _("Reset"));
         dialog.set_response_appearance ("reset", Adw.ResponseAppearance.DESTRUCTIVE);
         dialog.set_default_response ("cancel");
         dialog.set_close_response ("cancel");
@@ -1112,7 +1112,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     storage_banner.revealed = false;
                 }
                 if (failed) {
-                    add_toast (new Adw.Toast ("Recovery failed; the storage warning stays visible"));
+                    add_toast (new Adw.Toast (_("Recovery failed; the storage warning stays visible")));
                 }
                 if (tags_view != null) {
                     tags_view.refresh ();
@@ -1140,9 +1140,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             }
         }
         string text = title.length > 0
-            ? "«%s» — move to %s?".printf (title, target)
-            : "Move to %s?".printf (target);
-        var toast = new Adw.Toast (text) { button_label = "Move", timeout = 15 };
+            ? _("«%s» — move to %s?").printf (title, target)
+            : _("Move to %s?").printf (target);
+        var toast = new Adw.Toast (text) { button_label = _("Move"), timeout = 15 };
         toast.button_clicked.connect (() => {
             if (action.from_tag == null) {
                 library.set_membership (action.to_tag, action.release_id, true);
@@ -1504,7 +1504,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         mode_btn.icon_name = tags_view.is_list_mode
             ? "net.armatik.Kitsune.view-grid-symbolic"
             : "net.armatik.Kitsune.view-list-symbolic";
-        mode_btn.tooltip_text = tags_view.is_list_mode ? "Card view" : "List view";
+        mode_btn.tooltip_text = tags_view.is_list_mode ? _("Card view") : _("List view");
     }
     [GtkCallback]
     private void on_session_banner_login () {

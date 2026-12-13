@@ -66,7 +66,7 @@ namespace Kitsune {
                 loaded_release_ids += release_id;
             }
             if (release_ids.length == 0) {
-                grid.show_end ("No releases in this tag yet");
+                grid.show_end (_("No releases in this tag yet"));
                 return;
             }
             grid.set_spinner_visible (true);

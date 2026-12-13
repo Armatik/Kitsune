@@ -33,13 +33,13 @@ namespace Kitsune {
                 width_request = 240
             };
             var search_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
-            search = new Gtk.SearchEntry () { placeholder_text = "Search tags…", hexpand = true };
+            search = new Gtk.SearchEntry () { placeholder_text = _("Search tags…"), hexpand = true };
             search.search_changed.connect (on_search_changed);
             search_row.append (search);
             var add_btn = new Gtk.Button.from_icon_name ("list-add-symbolic") {
                 css_classes = { "suggested-action" },
                 valign = Gtk.Align.CENTER,
-                tooltip_text = "Create new tag"
+                tooltip_text = _("Create new tag")
             };
             add_btn.clicked.connect (on_create_clicked);
             search_row.append (add_btn);
@@ -55,8 +55,8 @@ namespace Kitsune {
             not_found = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
                 margin_top = 12, margin_bottom = 8, visible = false
             };
-            not_found.append (new Gtk.Label ("Tag not found") { css_classes = { "dim-label" } });
-            not_found.append (new Gtk.Label ("Press + to create it") { css_classes = { "dim-label", "caption" } });
+            not_found.append (new Gtk.Label (_("Tag not found")) { css_classes = { "dim-label" } });
+            not_found.append (new Gtk.Label (_("Press + to create it")) { css_classes = { "dim-label", "caption" } });
             box.append (not_found);
 
             child = box;

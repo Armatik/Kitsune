@@ -83,7 +83,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private ulong episodes_view_handler = 0;
     private ulong blur_handler = 0;
     private string[] episodes_filter_names = { "all", "watched", "unwatched" };
-    private string[] episodes_filter_labels = { "All", "Watched", "Unwatched" };
+    private string[] episodes_filter_labels = { N_("All"), N_("Watched"), N_("Unwatched") };
     private string watch_filter = "all";
     private string search_text = "";
     private bool sort_newest_first = false;
@@ -476,23 +476,23 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             margin_top = 12
         };
         if (release.type.length > 0) {
-            meta_box.append (meta_row ("Type", release.type));
+            meta_box.append (meta_row (_("Type"), release.type));
         }
         if (release.year > 0) {
-            meta_box.append (meta_row ("Year", release.year.to_string ()));
+            meta_box.append (meta_row (_("Year"), release.year.to_string ()));
         }
         if (release.season != null && release.season.length > 0) {
-            meta_box.append (meta_row ("Season", release.season));
+            meta_box.append (meta_row (_("Season"), release.season));
         }
         if (release.age_rating.length > 0) {
-            meta_box.append (meta_row ("Age rating", format_age_rating (release.age_rating)));
+            meta_box.append (meta_row (_("Age rating"), format_age_rating (release.age_rating)));
         }
         if (release.episodes_total != null) {
-            meta_box.append (meta_row ("Episodes", release.episodes_total.to_string ()));
+            meta_box.append (meta_row (_("Episodes"), release.episodes_total.to_string ()));
         }
-        meta_box.append (meta_row ("Status", release.is_ongoing ? "Ongoing" : "Completed"));
+        meta_box.append (meta_row (_("Status"), release.is_ongoing ? _("Ongoing") : _("Completed")));
         if (release.is_ongoing && release.publish_day.length > 0) {
-            meta_box.append (meta_row ("Release day", release.publish_day));
+            meta_box.append (meta_row (_("Release day"), release.publish_day));
         }
         info_box.append (meta_box);
     }
@@ -656,7 +656,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         foreach (var torrent in release.torrents) {
             string[] title_parts = {};
             if (torrent.episode_range.length > 0) {
-                title_parts += "Episodes: %s".printf (torrent.episode_range);
+                title_parts += _("Episodes: %s").printf (torrent.episode_range);
             }
             if (torrent.codec.length > 0) {
                 title_parts += torrent.codec;
@@ -675,7 +675,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 subtitle_parts += "✓%d".printf (torrent.completed_times);
             }
             if (torrent.is_hardsub) {
-                subtitle_parts += "Hardsub";
+                subtitle_parts += _("Hardsub");
             }
             var row = new Adw.ActionRow () {
                 title = title_parts.length > 0 ? string.joinv ("  ", title_parts) : torrent.label,
@@ -685,14 +685,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             var download_button = new Gtk.Button.from_icon_name ("folder-download-symbolic") {
                 valign = Gtk.Align.CENTER,
                 css_classes = { "flat" },
-                tooltip_text = "Download torrent"
+                tooltip_text = _("Download torrent")
             };
             connect_torrent_download_button (download_button, this, torrent);
             row.add_suffix (download_button);
             var magnet_button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.magnet-symbolic") {
                 valign = Gtk.Align.CENTER,
                 css_classes = { "flat" },
-                tooltip_text = "Open magnet link"
+                tooltip_text = _("Open magnet link")
             };
             connect_torrent_magnet_button (magnet_button, this, torrent);
             row.add_suffix (magnet_button);
@@ -749,12 +749,12 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             meta += franchise.first_year.to_string ();
         }
         if (franchise.total_releases != null) {
-            meta += franchise.total_releases > 1
-                ? "%d seasons".printf (franchise.total_releases)
-                : "1 season";
+            meta += GLib.ngettext ("%d season", "%d seasons", franchise.total_releases)
+                .printf (franchise.total_releases);
         }
         if (franchise.total_episodes != null) {
-            meta += "%d episodes".printf (franchise.total_episodes);
+            meta += GLib.ngettext ("%d episode", "%d episodes", franchise.total_episodes)
+                .printf (franchise.total_episodes);
         }
         if (franchise.total_duration != null) {
             meta += franchise.total_duration;
@@ -837,7 +837,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             parts += related.type;
         }
         if (related.episodes_total != null) {
-            parts += "%d episodes".printf (related.episodes_total);
+            parts += GLib.ngettext ("%d episode", "%d episodes", related.episodes_total)
+                .printf (related.episodes_total);
         }
         return string.joinv (" • ", parts);
     }
@@ -912,12 +913,12 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             try {
                 bool saved = download_torrent.end (result);
                 if (saved) {
-                    toast_requested (new Adw.Toast ("Torrent saved") { timeout = 4 });
+                    toast_requested (new Adw.Toast (_("Torrent saved")) { timeout = 4 });
                 }
             } catch (GLib.Error error) {
                 if (!error.matches (GLib.IOError.quark (), GLib.IOError.CANCELLED) &&
                     !error.matches (Gtk.DialogError.quark (), Gtk.DialogError.DISMISSED)) {
-                    toast_requested (new Adw.Toast ("Download failed") { timeout = 4 });
+                    toast_requested (new Adw.Toast (_("Download failed")) { timeout = 4 });
                 }
             }
         });
@@ -930,7 +931,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         uint generation = ++torrent_magnet_generation;
         var actions = resolve_torrent_actions ();
         if (!TorrentActions.valid_magnet (torrent.magnet)) {
-            toast_requested (new Adw.Toast ("No magnet link") { timeout = 4 });
+            toast_requested (new Adw.Toast (_("No magnet link")) { timeout = 4 });
             return;
         }
         launch_torrent_magnet.begin (actions, torrent.magnet, (source, result) => {
@@ -943,8 +944,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             } catch (GLib.Error error) {
                 opened = false;
             }
-            toast_requested (new Adw.Toast (opened ? "Magnet link opened"
-                : "Magnet launch failed") { timeout = 4 });
+            toast_requested (new Adw.Toast (opened ? _("Magnet link opened")
+                : _("Magnet launch failed")) { timeout = 4 });
         });
     }
 
@@ -1171,7 +1172,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             header_status.append (header_error);
         }
         if (release.episodes.length > 0) {
-            header_retry = new Gtk.Button.with_label ("Retry") {
+            header_retry = new Gtk.Button.with_label (_("Retry")) {
                 valign = Gtk.Align.CENTER,
                 css_classes = { "flat" }
             };
@@ -1189,10 +1190,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             };
             image.add_css_class ("error");
             episodes_error_widget.append (image);
-            episodes_error_widget.append (new Gtk.Label ("Failed to load") {
+            episodes_error_widget.append (new Gtk.Label (_("Failed to load")) {
                 css_classes = { "dim-label" }
             });
-            var button = new Gtk.Button.with_label ("Retry") {
+            var button = new Gtk.Button.with_label (_("Retry")) {
                 halign = Gtk.Align.CENTER,
                 css_classes = { "pill" }
             };
@@ -1343,10 +1344,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
 
     private static string tab_label (string name) {
         switch (name) {
-            case "related": return "Related";
-            case "team": return "Team";
-            case "torrents": return "Torrents";
-            default: return "Episodes";
+            case "related": return _("Related");
+            case "team": return _("Team");
+            case "torrents": return _("Torrents");
+            default: return _("Episodes");
         }
     }
 
@@ -1416,7 +1417,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         tag_split_btn.icon_name = is_fav
             ? "net.armatik.Kitsune.starred-symbolic"
             : "net.armatik.Kitsune.non-starred-symbolic";
-        tag_split_btn.tooltip_text = is_fav ? "Remove from favorites" : "Add to favorites";
+        tag_split_btn.tooltip_text = is_fav ? _("Remove from favorites") : _("Add to favorites");
         if (is_fav) {
             tag_split_btn.add_css_class ("favorite-active");
         } else {
@@ -1460,7 +1461,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
 
     private void on_collection_moved (string from_tag, string to_tag) {
         var toast = new Adw.Toast (
-            "Moved to \"%s\" (removed from \"%s\")".printf (
+            _("Moved to \"%s\" (removed from \"%s\")").printf (
                 TagStyle.collection_name (to_tag), TagStyle.collection_name (from_tag))) {
             timeout = 4
         };
@@ -1511,16 +1512,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         });
         episodes_controls.spacing = 6;
         episodes_filter = new Adw.ToggleGroup ();
-        episodes_filter.add (new Adw.Toggle () { name = "all", label = "All" });
-        episodes_filter.add (new Adw.Toggle () { name = "watched", label = "Watched" });
-        episodes_filter.add (new Adw.Toggle () { name = "unwatched", label = "Unwatched" });
+        episodes_filter.add (new Adw.Toggle () { name = "all", label = _("All") });
+        episodes_filter.add (new Adw.Toggle () { name = "watched", label = _("Watched") });
+        episodes_filter.add (new Adw.Toggle () { name = "unwatched", label = _("Unwatched") });
         episodes_filter.active_name = "all";
         episodes_filter_handler = connect_episodes_filter (episodes_filter, this);
         episodes_controls.append (episodes_filter);
 
         episodes_filter_menu = new Gtk.MenuButton () {
             icon_name = "net.armatik.Kitsune.funnel-symbolic",
-            tooltip_text = "Filter episodes",
+            tooltip_text = _("Filter episodes"),
             visible = false
         };
         episodes_filter_menu_list = new Gtk.ListBox () {
@@ -1547,14 +1548,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         };
         episodes_sort_button = new Gtk.Button () {
             icon_name = "view-sort-descending-symbolic",
-            tooltip_text = "Newest first"
+            tooltip_text = _("Newest first")
         };
         episodes_sort_button.clicked.connect (() => {
             sort_newest_first = !sort_newest_first;
             episodes_sort_button.icon_name = sort_newest_first
                 ? "view-sort-ascending-symbolic"
                 : "view-sort-descending-symbolic";
-            episodes_sort_button.tooltip_text = sort_newest_first ? "Oldest first" : "Newest first";
+            episodes_sort_button.tooltip_text = sort_newest_first ? _("Oldest first") : _("Newest first");
             populate_episodes ();
         });
         sort_box.append (episodes_sort_button);
@@ -1564,12 +1565,12 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         episodes_view_toggle.add (new Adw.Toggle () {
             name = "list",
             icon_name = "net.armatik.Kitsune.view-list-symbolic",
-            tooltip = "List view"
+            tooltip = _("List view")
         });
         episodes_view_toggle.add (new Adw.Toggle () {
             name = "grid",
             icon_name = "net.armatik.Kitsune.view-grid-symbolic",
-            tooltip = "Grid view"
+            tooltip = _("Grid view")
         });
         episodes_view_toggle.active_name = episodes_view_mode;
         episodes_view_handler = connect_episodes_view_toggle (episodes_view_toggle, this);
@@ -1578,11 +1579,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         var mark_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { css_classes = { "linked" } };
         episodes_mark_box = mark_box;
         var mark_all = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
-            tooltip_text = "Mark all as watched"
+            tooltip_text = _("Mark all as watched")
         };
         mark_all.clicked.connect (on_mark_all_watched);
         var unmark_all = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.cross-large-symbolic") {
-            tooltip_text = "Unmark all"
+            tooltip_text = _("Unmark all")
         };
         unmark_all.clicked.connect (on_unmark_all);
         mark_box.append (mark_all);
@@ -1638,7 +1639,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
         for (uint index = 0; index < episodes_filter_names.length; index++) {
             var row = new Adw.ActionRow () {
-                title = episodes_filter_labels[index],
+                title = _(episodes_filter_labels[index]),
                 activatable = true
             };
             if (episodes_filter_names[index] == watch_filter) {
@@ -1664,12 +1665,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             return;
         }
         var dialog = new Adw.AlertDialog (null, null) {
-            heading = "Clear Watch Progress?",
-            body = "Progress for all %d episodes will be removed, including partially watched positions. This cannot be undone."
-                .printf (release.episodes.length)
+            heading = _("Clear Watch Progress?"),
+            body = GLib.ngettext (
+                "Progress for %d episode will be removed, including partially watched positions. This cannot be undone.",
+                "Progress for all %d episodes will be removed, including partially watched positions. This cannot be undone.",
+                release.episodes.length).printf (release.episodes.length)
         };
-        dialog.add_response ("cancel", "Cancel");
-        dialog.add_response ("clear", "Clear Progress");
+        dialog.add_response ("cancel", _("Cancel"));
+        dialog.add_response ("clear", _("Clear Progress"));
         dialog.set_response_appearance ("clear", Adw.ResponseAppearance.DESTRUCTIVE);
         dialog.set_default_response ("cancel");
         dialog.set_close_response ("cancel");
@@ -1697,8 +1700,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (!in_watched) {
             return;
         }
-        var toast = new Adw.Toast ("Remove this title from “Watched”?") {
-            button_label = "Remove",
+        var toast = new Adw.Toast (_("Remove this title from “Watched”?")) {
+            button_label = _("Remove"),
             timeout = 15
         };
         toast.button_clicked.connect (() => {

@@ -148,7 +148,7 @@ namespace Kitsune {
             string ordinal = episode.ordinal == (int) episode.ordinal
                 ? ((int) episode.ordinal).to_string ()
                 : episode.ordinal.to_string ();
-            title_label.label = "%s — Episode %s".printf (release.name.main, ordinal);
+            title_label.label = _("%s — Episode %s").printf (release.name.main, ordinal);
         }
 
         private void setup_paintable () {
@@ -233,7 +233,7 @@ namespace Kitsune {
             }
             playback_started = true;
             if (player == null) {
-                on_error (null, "Player backend unavailable");
+                on_error (null, _("Player backend unavailable"));
                 return;
             }
             buffering = true;
@@ -241,7 +241,7 @@ namespace Kitsune {
             string quality = settings.get_string ("preferred-quality");
             string? url = episode.hls_url (quality);
             if (url == null) {
-                on_error (player, "No playable stream for this episode");
+                on_error (player, _("No playable stream for this episode"));
                 return;
             }
             if (library != null) {
@@ -408,7 +408,7 @@ namespace Kitsune {
             buffering = false;
             play_btn.set_icon_name ("net.armatik.Kitsune.media-playback-start-symbolic");
             play_btn.sensitive = false;
-            toast_requested (new Adw.Toast ("Playback error: %s".printf (
+            toast_requested (new Adw.Toast (_("Playback error: %s").printf (
                 GLib.Markup.escape_text (message))));
         }
 
@@ -774,11 +774,11 @@ namespace Kitsune {
             var op = episode.opening;
             var ed = episode.ending;
             if (op != null && op.start <= position && position < op.stop) {
-                skip_btn.label = "Skip Intro";
+                skip_btn.label = _("Skip Intro");
                 skip_btn.visible = true;
                 skip_target = op.stop;
             } else if (ed != null && ed.start <= position && position < ed.stop) {
-                skip_btn.label = "Skip Outro";
+                skip_btn.label = _("Skip Outro");
                 skip_btn.visible = true;
                 skip_target = ed.stop;
             } else {

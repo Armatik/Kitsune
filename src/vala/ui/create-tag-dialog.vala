@@ -22,9 +22,9 @@ namespace Kitsune {
                     Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
                 css_registered = true;
             }
-            var dialog = new Adw.AlertDialog ("New Tag", null);
-            dialog.add_response ("cancel", "Cancel");
-            dialog.add_response ("create", "Create");
+            var dialog = new Adw.AlertDialog (_("New Tag"), null);
+            dialog.add_response ("cancel", _("Cancel"));
+            dialog.add_response ("create", _("Create"));
             dialog.set_response_appearance ("create", Adw.ResponseAppearance.SUGGESTED);
             dialog.set_default_response ("create");
             dialog.set_close_response ("cancel");
@@ -45,8 +45,8 @@ namespace Kitsune {
             string emoji_value = "⭐";
 
             var type_toggle = new Adw.ToggleGroup () { homogeneous = true };
-            type_toggle.add (new Adw.Toggle () { name = "emoji", label = "Emoji" });
-            type_toggle.add (new Adw.Toggle () { name = "color", label = "Color" });
+            type_toggle.add (new Adw.Toggle () { name = "emoji", label = _("Emoji") });
+            type_toggle.add (new Adw.Toggle () { name = "color", label = _("Color") });
             type_toggle.active_name = "emoji";
             content.append (type_toggle);
 
@@ -99,7 +99,7 @@ namespace Kitsune {
             chooser_stack.add_named (emoji_btn, "emoji");
             chooser_stack.add_named (color_menu_btn, "color");
 
-            var name_row = new Adw.EntryRow () { title = "Tag name" };
+            var name_row = new Adw.EntryRow () { title = _("Tag name") };
             if (prefill_name.length > 0) {
                 name_row.text = prefill_name;
             }
@@ -111,7 +111,7 @@ namespace Kitsune {
             name_group.add (name_row);
             content.append (name_group);
 
-            var dup_label = new Gtk.Label ("A tag with this name already exists") {
+            var dup_label = new Gtk.Label (_("A tag with this name already exists")) {
                 css_classes = { "error", "caption" },
                 visible = false, wrap = true, max_width_chars = 24, xalign = 0
             };
@@ -171,13 +171,13 @@ namespace Kitsune {
                     icon_value = emoji_value;
                     emoji_btn.label = emoji_value;
                     chooser_stack.visible_child_name = "emoji";
-                    name_row.title = "Tag name";
+                    name_row.title = _("Tag name");
                 } else {
                     icon_type = "color";
                     icon_value = "blue";
                     select_color ("blue");
                     chooser_stack.visible_child_name = "color";
-                    name_row.title = "Tag name (optional)";
+                    name_row.title = _("Tag name (optional)");
                 }
                 validate ();
             });

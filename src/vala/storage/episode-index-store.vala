@@ -109,11 +109,11 @@ namespace Kitsune {
                 var preserved = CorruptionQuarantine.preserve (target);
                 return new EpisodeIndexLoadResult (
                     new EpisodeIndexSnapshot.empty (), StorageStatus.CORRUPT, false, true,
-                    "Corrupt episode index was preserved as %s: %s".printf (preserved.get_path (), detail));
+                    _("Corrupt episode index was preserved as %s: %s").printf (preserved.get_path (), detail));
             } catch (GLib.Error error) {
                 return new EpisodeIndexLoadResult (
                     null, StorageStatus.IO_ERROR, false, true,
-                    "Could not quarantine corrupt episode index: %s".printf (error.message));
+                    _("Could not quarantine corrupt episode index: %s").printf (error.message));
             }
         }
 
@@ -130,7 +130,7 @@ namespace Kitsune {
                     if (CorruptionQuarantine.exists (target)) {
                         return new EpisodeIndexLoadResult (
                             new EpisodeIndexSnapshot.empty (), StorageStatus.CORRUPT, false, true,
-                            "Episode index remains blocked until it is rebuilt after corruption");
+                            _("Episode index remains blocked until it is rebuilt after corruption"));
                     }
                 } catch (GLib.Error quarantine_error) {
                     return new EpisodeIndexLoadResult (
@@ -167,7 +167,7 @@ namespace Kitsune {
             if (version != 1) {
                 return new EpisodeIndexLoadResult (
                     null, StorageStatus.UNKNOWN_VERSION, false, true,
-                    "Episode index uses an unknown persistent version");
+                    _("Episode index uses an unknown persistent version"));
             }
             var index_node = object.has_member ("index") ? object.get_member ("index") : null;
             if (index_node == null || index_node.get_node_type () != Json.NodeType.OBJECT) {
@@ -206,7 +206,7 @@ namespace Kitsune {
             var state = load_store ();
             if (!state.can_write) {
                 throw new GLib.IOError.PERMISSION_DENIED (
-                    state.warning ?? "Episode index is read-only");
+                    state.warning ?? _("Episode index is read-only"));
             }
             var node = new Json.Node (Json.NodeType.OBJECT);
             node.set_object (snapshot.to_json ());
@@ -242,7 +242,7 @@ namespace Kitsune {
             var state = load_store ();
             if (!state.can_write) {
                 throw new GLib.IOError.PERMISSION_DENIED (
-                    state.warning ?? "Episode index is read-only");
+                    state.warning ?? _("Episode index is read-only"));
             }
             if (raw_release == null || raw_release.get_node_type () != Json.NodeType.OBJECT) {
                 return false;
@@ -299,7 +299,7 @@ namespace Kitsune {
             var state = load_store ();
             if (!state.can_write) {
                 throw new GLib.IOError.PERMISSION_DENIED (
-                    state.warning ?? "Episode index is read-only");
+                    state.warning ?? _("Episode index is read-only"));
             }
             if (target.query_exists ()) {
                 target.delete ();

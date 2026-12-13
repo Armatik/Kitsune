@@ -111,11 +111,11 @@ namespace Kitsune {
                 var preserved = CorruptionQuarantine.preserve (target);
                 return new WatchPositionsLoadResult (
                     new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, false, true,
-                    "Corrupt watch positions were preserved as %s: %s".printf (preserved.get_path (), detail));
+                    _("Corrupt watch positions were preserved as %s: %s").printf (preserved.get_path (), detail));
             } catch (GLib.Error error) {
                 return new WatchPositionsLoadResult (
                     null, StorageStatus.IO_ERROR, false, true,
-                    "Could not quarantine corrupt watch positions: %s".printf (error.message));
+                    _("Could not quarantine corrupt watch positions: %s").printf (error.message));
             }
         }
 
@@ -132,7 +132,7 @@ namespace Kitsune {
                     if (CorruptionQuarantine.exists (target)) {
                         return new WatchPositionsLoadResult (
                             new WatchPositionsSnapshot.empty (), StorageStatus.CORRUPT, false, true,
-                            "Watch positions remain blocked until explicit recovery after corruption");
+                            _("Watch positions remain blocked until explicit recovery after corruption"));
                     }
                 } catch (GLib.Error quarantine_error) {
                     return new WatchPositionsLoadResult (
@@ -172,7 +172,7 @@ namespace Kitsune {
                 object.get_int_member ("version") != 2) {
                 return new WatchPositionsLoadResult (
                     null, StorageStatus.UNKNOWN_VERSION, false, true,
-                    "Watch positions use an unknown persistent version");
+                    _("Watch positions use an unknown persistent version"));
             }
             return load_v2 (object);
         }
@@ -270,7 +270,7 @@ namespace Kitsune {
             var state = load_store ();
             if (!state.can_write) {
                 throw new GLib.IOError.PERMISSION_DENIED (
-                    state.warning ?? "Watch positions are read-only");
+                    state.warning ?? _("Watch positions are read-only"));
             }
             write_snapshot (snapshot);
         }

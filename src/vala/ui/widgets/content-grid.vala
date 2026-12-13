@@ -107,14 +107,14 @@ public class Kitsune.ContentGrid : Gtk.Box {
         };
         image.add_css_class ("error");
         error.append (image);
-        var label = new Gtk.Label ("Failed to load content");
+        var label = new Gtk.Label (_("Failed to load content"));
         label.add_css_class ("dim-label");
         error.append (label);
         // Python parity: the Retry button only exists when a retry handler
         // is wired; with signals that means a pending handler.
         if (GLib.Signal.has_handler_pending (
                 this, GLib.Signal.lookup ("retry", typeof (ContentGrid)), 0, true)) {
-            var button = new Gtk.Button.with_label ("Retry") {
+            var button = new Gtk.Button.with_label (_("Retry")) {
                 halign = Gtk.Align.CENTER,
             };
             button.add_css_class ("pill");

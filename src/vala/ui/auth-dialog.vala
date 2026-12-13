@@ -134,7 +134,7 @@ public class Kitsune.AuthDialog : Adw.Dialog {
 
         clear_error_fields ();
         if (login.length == 0 || password.length == 0) {
-            show_toast ("Fill in all fields");
+            show_toast (_("Fill in all fields"));
             if (login.length == 0) {
                 login_entry.add_css_class ("auth-error-field");
             }
@@ -163,13 +163,13 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     private void show_error (string message) {
         var err = message.down ();
         if (err.contains ("unauthorized") || err.contains ("401")) {
-            show_toast ("Wrong login or password");
+            show_toast (_("Wrong login or password"));
             login_entry.add_css_class ("auth-error-field");
             password_entry.add_css_class ("auth-error-field");
         } else if (err.contains ("unprocessable") || err.contains ("422")) {
-            show_toast ("Fill in all fields");
+            show_toast (_("Fill in all fields"));
         } else {
-            show_toast ("No connection to server");
+            show_toast (_("No connection to server"));
         }
     }
 
@@ -196,7 +196,7 @@ public class Kitsune.AuthDialog : Adw.Dialog {
                 on_otp_started (challenge);
             } catch (GLib.Error error) {
                 otp_stack.set_visible_child_name ("idle");
-                show_toast ("No connection to server");
+                show_toast (_("No connection to server"));
             }
         });
     }
@@ -230,7 +230,7 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     private void update_otp_timer_label () {
         var secs = (int) otp_remaining;
         otp_timer_label.set_markup (
-            "Remaining: <span font_family=\"monospace\">%d:%02d</span>".printf (secs / 60, secs % 60));
+            _("Remaining: <span font_family=\"monospace\">%d:%02d</span>").printf (secs / 60, secs % 60));
     }
 
     private bool poll_otp () {

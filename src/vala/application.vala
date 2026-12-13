@@ -94,14 +94,14 @@ public class Kitsune.ValaApplication : Adw.Application {
             license_type = Gtk.License.GPL_3_0,
             website = "https://altlinux.space/alt-gnome/Kitsune",
             issue_url = "https://altlinux.space/alt-gnome/Kitsune/issues",
-            comments = "Libadwaita client for watching anime from AniLiberty"
+            comments = _("Libadwaita client for watching anime from AniLiberty")
         };
-        dialog.add_link ("Telegram Channel", "https://t.me/kitsune_linux");
-        dialog.add_link ("Telegram Chat", "https://t.me/kitsune_linux_chat");
-        dialog.add_link ("AniLiberty Website", "https://anilibria.top");
-        dialog.add_link ("AniLiberty Telegram", "https://t.me/anilibria");
-        dialog.add_link ("AniLiberty VK", "https://vk.com/anilibria");
-        dialog.add_acknowledgement_section ("Uses", { "AniLiberty API https://anilibria.top/api/docs/v1" });
+        dialog.add_link (_("Telegram Channel"), "https://t.me/kitsune_linux");
+        dialog.add_link (_("Telegram Chat"), "https://t.me/kitsune_linux_chat");
+        dialog.add_link (_("AniLiberty Website"), "https://anilibria.top");
+        dialog.add_link (_("AniLiberty Telegram"), "https://t.me/anilibria");
+        dialog.add_link (_("AniLiberty VK"), "https://vk.com/anilibria");
+        dialog.add_acknowledgement_section (_("Uses"), { "AniLiberty API https://anilibria.top/api/docs/v1" });
         active_about_dialog = dialog;
         var application_reference = GLib.WeakRef (this);
         var dialog_reference = GLib.WeakRef (dialog);

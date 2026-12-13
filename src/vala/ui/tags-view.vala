@@ -144,7 +144,7 @@ namespace Kitsune {
                     xalign = 0, hexpand = true
                 });
                 var button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.user-trash-symbolic") {
-                    tooltip_text = "Delete Tag",
+                    tooltip_text = _("Delete Tag"),
                     valign = Gtk.Align.CENTER
                 };
                 button.add_css_class ("flat");
@@ -174,7 +174,7 @@ namespace Kitsune {
             };
             clamp.child = frame;
             outer.append (clamp);
-            outer.append (new Gtk.Label ("New tag") {
+            outer.append (new Gtk.Label (_("New tag")) {
                 css_classes = { "dim-label" }, halign = Gtk.Align.CENTER
             });
             var child = new Gtk.FlowBoxChild () { child = outer };
@@ -218,11 +218,11 @@ namespace Kitsune {
 
         private void confirm_delete_tag (Tag tag) {
             var dialog = new Adw.AlertDialog (null, null) {
-                heading = "Delete Tag?",
-                body = "Tag \"%s\" will be removed. This cannot be undone.".printf (tag.name)
+                heading = _("Delete Tag?"),
+                body = _("Tag \"%s\" will be removed. This cannot be undone.").printf (tag.name)
             };
-            dialog.add_response ("cancel", "Cancel");
-            dialog.add_response ("delete", "Delete");
+            dialog.add_response ("cancel", _("Cancel"));
+            dialog.add_response ("delete", _("Delete"));
             dialog.set_response_appearance ("delete", Adw.ResponseAppearance.DESTRUCTIVE);
             dialog.set_default_response ("cancel");
             dialog.set_close_response ("cancel");

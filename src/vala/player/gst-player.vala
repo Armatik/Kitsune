@@ -139,7 +139,7 @@ namespace Kitsune {
         public void play_uri (string uri) {
             // TLS-only streams, except the established loopback test seam.
             if (!(uri.has_prefix ("https://") || MediaUrl.is_loopback_stream (uri))) {
-                error ("Invalid stream URL");
+                error (_("Invalid stream URL"));
                 return;
             }
             playbin.set_state (Gst.State.NULL);

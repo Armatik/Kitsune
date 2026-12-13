@@ -82,7 +82,7 @@ namespace Kitsune {
             var state = store.load_store ();
             if (!state.can_write) {
                 throw new GLib.IOError.PERMISSION_DENIED (
-                    state.warning ?? "Watch positions are read-only");
+                    state.warning ?? _("Watch positions are read-only"));
             }
             cached = state.snapshot;
             return state.snapshot;

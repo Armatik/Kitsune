@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-08 19:50+0300\n"
+"POT-Creation-Date: 2026-12-13 08:32+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -14,49 +14,51 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n"
-"%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
 #: src/kitsune/application.py:54 src/kitsune/ui/window.blp:7
-#: src/kitsune/ui/window.blp:19 data/net.armatik.Kitsune.desktop.in:3
+#: src/kitsune/ui/window.blp:19 data/net.armatik.Kitsune.desktop.in:2
 #: data/net.armatik.Kitsune.metainfo.xml.in:7
 msgid "Kitsune"
 msgstr "Кицунэ"
 
-#: src/kitsune/application.py:61
+#: src/kitsune/application.py:61 src/vala/application.vala:97
 msgid "Libadwaita client for watching anime from AniLiberty"
 msgstr "Libadwaita-клиент для просмотра аниме от AniLiberty"
 
-#: src/kitsune/application.py:63
+#: src/kitsune/application.py:63 src/vala/application.vala:99
 msgid "Telegram Channel"
 msgstr "Telegram-канал"
 
-#: src/kitsune/application.py:64
+#: src/kitsune/application.py:64 src/vala/application.vala:100
 msgid "Telegram Chat"
 msgstr "Telegram-чат"
 
-#: src/kitsune/application.py:65
+#: src/kitsune/application.py:65 src/vala/application.vala:101
 msgid "AniLiberty Website"
 msgstr "Сайт AniLiberty"
 
-#: src/kitsune/application.py:66
+#: src/kitsune/application.py:66 src/vala/application.vala:102
 msgid "AniLiberty Telegram"
 msgstr "AniLiberty Telegram"
 
-#: src/kitsune/application.py:67
+#: src/kitsune/application.py:67 src/vala/application.vala:103
 msgid "AniLiberty VK"
 msgstr "AniLiberty VK"
 
-#: src/kitsune/application.py:69
+#: src/kitsune/application.py:69 src/vala/application.vala:104
 msgid "Uses"
 msgstr "Использует"
 
 #: src/kitsune/storage/tags_store.py:25 src/kitsune/window.py:303
+#: src/vala/ui/tag-style.vala:42 src/vala/window.vala:565
+#: src/vala/window.vala:600 src/vala/window.vala:617
 msgid "Favorites"
 msgstr "Избранное"
 
 #: src/kitsune/storage/tags_store.py:25 src/kitsune/window.py:1549
-#: src/kitsune/ui/tag_popover.py:134
+#: src/kitsune/ui/tag_popover.py:134 src/vala/ui/tag-style.vala:61
 msgid "Watching"
 msgstr "Смотрю"
 
@@ -64,81 +66,99 @@ msgstr "Смотрю"
 #: src/kitsune/ui/release_view.py:311 src/kitsune/ui/release_view.py:327
 #: src/kitsune/ui/release_view_episodes.py:66
 #: src/kitsune/ui/release_view_episodes.py:68 src/kitsune/ui/tag_popover.py:135
+#: src/vala/ui/tag-style.vala:62 src/vala/ui/episode-flows.vala:64
+#: src/vala/ui/release-view.vala:86 src/vala/ui/release-view.vala:1516
 msgid "Watched"
 msgstr "Просмотрено"
 
 #: src/kitsune/storage/tags_store.py:26 src/kitsune/window.py:1551
-#: src/kitsune/ui/tag_popover.py:136
+#: src/kitsune/ui/tag_popover.py:136 src/vala/ui/tag-style.vala:63
 msgid "Planned"
 msgstr "Запланировано"
 
 #: src/kitsune/storage/tags_store.py:26 src/kitsune/window.py:1552
-#: src/kitsune/ui/tag_popover.py:137
+#: src/kitsune/ui/tag_popover.py:137 src/vala/ui/tag-style.vala:64
 msgid "Postponed"
 msgstr "На паузе"
 
 #: src/kitsune/storage/tags_store.py:26 src/kitsune/window.py:1553
-#: src/kitsune/ui/tag_popover.py:138
+#: src/kitsune/ui/tag_popover.py:138 src/vala/ui/tag-style.vala:65
 msgid "Abandoned"
 msgstr "Брошено"
 
 #: src/kitsune/window.py:261 src/kitsune/window.py:300
 #: src/kitsune/window.py:846 src/kitsune/ui/preferences_window.py:268
-#: src/kitsune/ui/window.blp:124
+#: src/kitsune/ui/window.blp:124 src/vala/window.vala:180
+#: src/vala/window.vala:181 src/vala/window.vala:806
+#: src/vala/ui/navbar-registry.vala:8 src/vala/ui/navbar-registry.vala:93
 msgid "Catalog"
 msgstr "Каталог"
 
+#. Lazy discovery placeholders: the concrete views are built on the
+#. first tab switch (library-backed), the labels are the fallback for
+#. library-less windows.
 #: src/kitsune/window.py:262 src/kitsune/window.py:301
 #: src/kitsune/window.py:847 src/kitsune/ui/filter_dialog.py:148
 #: src/kitsune/ui/filter_dialog.py:159 src/kitsune/ui/preferences_window.py:254
 #: src/kitsune/ui/preferences_window.py:269 src/kitsune/ui/search_dialog.py:71
+#: src/vala/window.vala:190 src/vala/window.vala:810
+#: src/vala/ui/navbar-registry.vala:8 src/vala/ui/preferences-window.vala:443
+#: src/vala/ui/search-dialog.vala:394
 msgid "Genres"
 msgstr "Жанры"
 
 #: src/kitsune/window.py:263 src/kitsune/window.py:302
 #: src/kitsune/window.py:848 src/kitsune/ui/preferences_window.py:255
 #: src/kitsune/ui/preferences_window.py:270 src/kitsune/ui/search_dialog.py:71
+#: src/vala/window.vala:191 src/vala/window.vala:812
+#: src/vala/ui/navbar-registry.vala:8 src/vala/ui/preferences-window.vala:444
+#: src/vala/ui/search-dialog.vala:395
 msgid "Franchises"
 msgstr "Франшизы"
 
 #: src/kitsune/window.py:264 src/kitsune/window.py:849
-#: src/kitsune/ui/preferences_window.py:271
+#: src/kitsune/ui/preferences_window.py:271 src/vala/window.vala:806
+#: src/vala/ui/navbar-registry.vala:8
 msgid "Favorites and Tags"
 msgstr "Избранное и теги"
 
 #: src/kitsune/window.py:402 src/kitsune/window.py:515
-#: src/kitsune/ui/window.blp:292
+#: src/kitsune/ui/window.blp:292 src/vala/window.vala:646
 msgid "Preferences"
 msgstr "Настройки"
 
 #: src/kitsune/window.py:409 src/kitsune/window.py:516
-#: src/kitsune/ui/window.blp:293
+#: src/kitsune/ui/window.blp:293 src/vala/window.vala:658
 msgid "About Kitsune"
 msgstr "О Кицунэ"
 
 #: src/kitsune/window.py:485 src/kitsune/window.py:1140
 #: src/kitsune/window.py:1181 src/kitsune/window.py:1194
-#: src/kitsune/ui/auth_dialog.blp:77
+#: src/kitsune/ui/auth_dialog.blp:77 src/vala/window.vala:362
+#: src/vala/window.vala:365
 msgid "Login"
 msgstr "Войти"
 
 #: src/kitsune/window.py:623 src/kitsune/window.py:689
+#: src/vala/window.vala:1507
 msgid "Card view"
 msgstr "Карточки"
 
 #: src/kitsune/window.py:692 src/kitsune/ui/release_view.py:357
+#: src/vala/window.vala:1507 src/vala/ui/release-view.vala:1568
 msgid "List view"
 msgstr "Список"
 
-#: src/kitsune/window.py:850
+#: src/kitsune/window.py:850 src/vala/window.vala:808
 msgid "Profile"
 msgstr "Профиль"
 
-#: src/kitsune/window.py:911 src/kitsune/ui/preferences_window.blp:184
+#: src/kitsune/window.py:911 src/kitsune/ui/preferences_window.blp:214
+#: src/vala/ui/adult-content-policy.vala:129
 msgid "Adult content"
 msgstr "Контент для взрослых"
 
-#: src/kitsune/window.py:912
+#: src/kitsune/window.py:912 src/vala/ui/adult-content-policy.vala:130
 msgid "This title is marked 18+ and may contain explicit material. Continue?"
 msgstr ""
 "Этот тайтл помечен 18+ и может содержать откровенные материалы. Продолжить?"
@@ -147,14 +167,19 @@ msgstr ""
 #: src/kitsune/ui/create_tag_dialog.py:55 src/kitsune/ui/release_view.py:466
 #: src/kitsune/ui/tags_view.py:392 src/kitsune/ui/profile_view.py:542
 #: src/kitsune/ui/profile_view.py:567 src/kitsune/ui/search_dialog.blp:32
+#: src/vala/ui/profile-view.vala:370 src/vala/ui/profile-view.vala:393
+#: src/vala/window.vala:1085 src/vala/ui/adult-content-policy.vala:131
+#: src/vala/ui/confirmation-dialog.vala:15
+#: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/release-view.vala:1674
+#: src/vala/ui/search-dialog.vala:205 src/vala/ui/tags-view.vala:224
 msgid "Cancel"
 msgstr "Отмена"
 
-#: src/kitsune/window.py:915
+#: src/kitsune/window.py:915 src/vala/ui/adult-content-policy.vala:132
 msgid "Continue"
 msgstr "Продолжить"
 
-#: src/kitsune/window.py:922
+#: src/kitsune/window.py:922 src/vala/ui/adult-content-policy.vala:138
 msgid "Don't warn again and show 18+ posters"
 msgstr "Больше не предупреждать и показывать постеры 18+"
 
@@ -162,17 +187,18 @@ msgstr "Больше не предупреждать и показывать п�
 msgid "Home"
 msgstr "На главную"
 
-#: src/kitsune/window.py:1156
+#: src/kitsune/window.py:1156 src/vala/window.vala:372
 msgid "Not synced yet"
 msgstr "Ещё не синхронизировано"
 
 #: src/kitsune/window.py:1161 src/kitsune/ui/profile_view.py:456
-#, python-format
+#: src/vala/ui/profile-view.vala:288 src/vala/window.vala:377
+#, c-format, python-format
 msgid "Synced at %s"
 msgstr "Синхронизировано в %s"
 
-#: src/kitsune/window.py:1162
-#, python-format
+#: src/kitsune/window.py:1162 src/vala/window.vala:379
+#, c-format, python-format
 msgid "Synced %s"
 msgstr "Синхронизировано %s"
 
@@ -214,7 +240,7 @@ msgstr "Синхронизация"
 msgid "Failed to sync your change with the server"
 msgstr "Не удалось синхронизировать изменение с сервером"
 
-#: src/kitsune/window.py:1541
+#: src/kitsune/window.py:1541 src/vala/window.vala:1145
 msgid "Move"
 msgstr "Переместить"
 
@@ -224,15 +250,17 @@ msgid "{prefix}move to {target}?"
 msgstr "{prefix}переместить в {target}?"
 
 #: src/kitsune/ui/auth_dialog.py:237 src/kitsune/ui/auth_dialog.py:335
+#: src/vala/ui/auth-dialog.vala:137 src/vala/ui/auth-dialog.vala:170
 msgid "Fill in all fields"
 msgstr "Заполните все поля"
 
-#: src/kitsune/ui/auth_dialog.py:331
+#: src/kitsune/ui/auth_dialog.py:331 src/vala/ui/auth-dialog.vala:166
 msgid "Wrong login or password"
 msgstr "Неверный логин или пароль"
 
 #: src/kitsune/ui/auth_dialog.py:337 src/kitsune/ui/auth_dialog.py:366
 #: src/kitsune/ui/auth_dialog.py:374 src/kitsune/ui/auth_dialog.py:426
+#: src/vala/ui/auth-dialog.vala:172 src/vala/ui/auth-dialog.vala:199
 msgid "No connection to server"
 msgstr "Нет соединения с сервером"
 
@@ -240,73 +268,83 @@ msgstr "Нет соединения с сервером"
 msgid "Authorization timed out"
 msgstr "Время авторизации истекло"
 
+#: src/kitsune/ui/auth_dialog.py:469
+#, fuzzy
+msgid "Remaining:"
+msgstr "Осталось: {} мин"
+
 #: src/kitsune/ui/catalog_view.py:331
 msgid "Nothing matches the current filters"
 msgstr "По текущим фильтрам ничего не найдено"
 
-#: src/kitsune/ui/create_tag_dialog.py:29
+#: src/kitsune/ui/create_tag_dialog.py:29 src/vala/ui/tag-style.vala:27
 msgid "Blue"
 msgstr "Синий"
 
-#: src/kitsune/ui/create_tag_dialog.py:29
+#: src/kitsune/ui/create_tag_dialog.py:29 src/vala/ui/tag-style.vala:28
 msgid "Teal"
 msgstr "Бирюзовый"
 
-#: src/kitsune/ui/create_tag_dialog.py:29
+#: src/kitsune/ui/create_tag_dialog.py:29 src/vala/ui/tag-style.vala:29
 msgid "Green"
 msgstr "Зелёный"
 
-#: src/kitsune/ui/create_tag_dialog.py:29
+#: src/kitsune/ui/create_tag_dialog.py:29 src/vala/ui/tag-style.vala:30
 msgid "Yellow"
 msgstr "Жёлтый"
 
-#: src/kitsune/ui/create_tag_dialog.py:29
+#: src/kitsune/ui/create_tag_dialog.py:29 src/vala/ui/tag-style.vala:31
 msgid "Orange"
 msgstr "Оранжевый"
 
-#: src/kitsune/ui/create_tag_dialog.py:30
+#: src/kitsune/ui/create_tag_dialog.py:30 src/vala/ui/tag-style.vala:32
 msgid "Red"
 msgstr "Красный"
 
-#: src/kitsune/ui/create_tag_dialog.py:30
+#: src/kitsune/ui/create_tag_dialog.py:30 src/vala/ui/tag-style.vala:33
 msgid "Pink"
 msgstr "Розовый"
 
-#: src/kitsune/ui/create_tag_dialog.py:30
+#: src/kitsune/ui/create_tag_dialog.py:30 src/vala/ui/tag-style.vala:34
 msgid "Purple"
 msgstr "Фиолетовый"
 
-#: src/kitsune/ui/create_tag_dialog.py:30
+#: src/kitsune/ui/create_tag_dialog.py:30 src/vala/ui/tag-style.vala:35
 msgid "Slate"
 msgstr "Серый"
 
 #: src/kitsune/ui/create_tag_dialog.py:54 src/kitsune/ui/window.blp:60
+#: src/vala/ui/create-tag-dialog.vala:25
 msgid "New Tag"
 msgstr "Новый тег"
 
-#: src/kitsune/ui/create_tag_dialog.py:56
+#: src/kitsune/ui/create_tag_dialog.py:56 src/vala/ui/create-tag-dialog.vala:27
 msgid "Create"
 msgstr "Создать"
 
-#: src/kitsune/ui/create_tag_dialog.py:72
+#: src/kitsune/ui/create_tag_dialog.py:72 src/vala/ui/create-tag-dialog.vala:48
 msgid "Emoji"
 msgstr "Эмодзи"
 
-#: src/kitsune/ui/create_tag_dialog.py:73
+#: src/kitsune/ui/create_tag_dialog.py:73 src/vala/ui/create-tag-dialog.vala:49
 msgid "Color"
 msgstr "Цвет"
 
 #. EntryRow with chooser as prefix
 #: src/kitsune/ui/create_tag_dialog.py:150
 #: src/kitsune/ui/create_tag_dialog.py:244
+#: src/vala/ui/create-tag-dialog.vala:102
+#: src/vala/ui/create-tag-dialog.vala:174
 msgid "Tag name"
 msgstr "Название тега"
 
 #: src/kitsune/ui/create_tag_dialog.py:166
+#: src/vala/ui/create-tag-dialog.vala:114
 msgid "A tag with this name already exists"
 msgstr "Тег с таким названием уже существует"
 
 #: src/kitsune/ui/create_tag_dialog.py:250
+#: src/vala/ui/create-tag-dialog.vala:180
 msgid "Tag name (optional)"
 msgstr "Название тега (необязательно)"
 
@@ -314,173 +352,197 @@ msgstr "Название тега (необязательно)"
 msgid "TV"
 msgstr "ТВ"
 
-#: src/kitsune/ui/filter_dialog.py:32
+#: src/kitsune/ui/filter_dialog.py:32 src/vala/ui/filter-dialog.vala:228
 msgid "Movie"
 msgstr "Фильм"
 
-#: src/kitsune/ui/filter_dialog.py:33
+#: src/kitsune/ui/filter_dialog.py:33 src/vala/ui/filter-dialog.vala:228
 msgid "Dorama"
 msgstr "Дорама"
 
-#: src/kitsune/ui/filter_dialog.py:34
+#: src/kitsune/ui/filter_dialog.py:34 src/vala/ui/filter-dialog.vala:228
 msgid "Special"
 msgstr "Спешл"
 
-#: src/kitsune/ui/filter_dialog.py:40
+#: src/kitsune/ui/filter_dialog.py:40 src/vala/ui/filter-dialog.vala:231
 msgid "Winter"
 msgstr "Зима"
 
-#: src/kitsune/ui/filter_dialog.py:41
+#: src/kitsune/ui/filter_dialog.py:41 src/vala/ui/filter-dialog.vala:231
 msgid "Spring"
 msgstr "Весна"
 
-#: src/kitsune/ui/filter_dialog.py:42
+#: src/kitsune/ui/filter_dialog.py:42 src/vala/ui/filter-dialog.vala:231
 msgid "Summer"
 msgstr "Лето"
 
-#: src/kitsune/ui/filter_dialog.py:43
+#: src/kitsune/ui/filter_dialog.py:43 src/vala/ui/filter-dialog.vala:231
 msgid "Autumn"
 msgstr "Осень"
 
-#: src/kitsune/ui/filter_dialog.py:59
+#: src/kitsune/ui/filter_dialog.py:59 src/vala/ui/filter-dialog.vala:190
+#: src/vala/ui/filter-dialog.vala:384
 msgid "By default"
 msgstr "По умолчанию"
 
-#: src/kitsune/ui/filter_dialog.py:60
+#: src/kitsune/ui/filter_dialog.py:60 src/vala/ui/filter-dialog.vala:190
+#: src/vala/ui/filter-dialog.vala:384
 msgid "Recently updated"
 msgstr "Недавно обновлённые"
 
-#: src/kitsune/ui/filter_dialog.py:61
+#: src/kitsune/ui/filter_dialog.py:61 src/vala/ui/filter-dialog.vala:190
+#: src/vala/ui/filter-dialog.vala:384
 msgid "Year (new ones first)"
 msgstr "Год (сначала новые)"
 
-#: src/kitsune/ui/filter_dialog.py:62
+#: src/kitsune/ui/filter_dialog.py:62 src/vala/ui/filter-dialog.vala:191
+#: src/vala/ui/filter-dialog.vala:385
 msgid "Year (old ones first)"
 msgstr "Год (сначала старые)"
 
-#: src/kitsune/ui/filter_dialog.py:63
+#: src/kitsune/ui/filter_dialog.py:63 src/vala/ui/filter-dialog.vala:191
+#: src/vala/ui/filter-dialog.vala:385
 msgid "By rating"
 msgstr "По рейтингу"
 
 #: src/kitsune/ui/filter_dialog.py:69 src/kitsune/ui/release_view.py:621
+#: src/vala/ui/filter-dialog.vala:237 src/vala/ui/release-view.vala:493
 msgid "Ongoing"
 msgstr "Онгоинг"
 
-#: src/kitsune/ui/filter_dialog.py:70
+#: src/kitsune/ui/filter_dialog.py:70 src/vala/ui/filter-dialog.vala:237
 msgid "Not ongoing"
 msgstr "Не онгоинг"
 
-#: src/kitsune/ui/filter_dialog.py:76
+#: src/kitsune/ui/filter_dialog.py:76 src/vala/ui/filter-dialog.vala:240
 msgid "Now dubbing"
 msgstr "Озвучивается"
 
-#: src/kitsune/ui/filter_dialog.py:77
+#: src/kitsune/ui/filter_dialog.py:77 src/vala/ui/filter-dialog.vala:240
 msgid "Dubbing completed"
 msgstr "Озвучка завершена"
 
 #: src/kitsune/ui/filter_dialog.py:140 src/kitsune/ui/release_view.py:608
+#: src/vala/ui/filter-dialog.vala:226 src/vala/ui/release-view.vala:479
 msgid "Type"
 msgstr "Тип"
 
 #: src/kitsune/ui/filter_dialog.py:141 src/kitsune/ui/release_view.py:612
+#: src/vala/ui/filter-dialog.vala:229 src/vala/ui/release-view.vala:485
 msgid "Season"
 msgstr "Сезон"
 
-#: src/kitsune/ui/filter_dialog.py:142
+#: src/kitsune/ui/filter_dialog.py:142 src/vala/ui/filter-dialog.vala:232
 msgid "Age Rating"
 msgstr "Возрастной рейтинг"
 
-#: src/kitsune/ui/filter_dialog.py:143
+#: src/kitsune/ui/filter_dialog.py:143 src/vala/ui/filter-dialog.vala:235
 msgid "Release status"
 msgstr "Статус релиза"
 
-#: src/kitsune/ui/filter_dialog.py:144
+#: src/kitsune/ui/filter_dialog.py:144 src/vala/ui/filter-dialog.vala:238
 msgid "Dubbing status"
 msgstr "Статус озвучки"
 
-#: src/kitsune/ui/player_view.py:396
+#: src/kitsune/ui/player_view.py:168 src/kitsune/ui/player_view.py:357
+#: src/kitsune/ui/search_dialog.py:792
+msgid "Episode"
+msgstr "Серия"
+
+#: src/kitsune/ui/player_view.py:396 src/vala/ui/player-view.vala:244
 msgid "No playable stream for this episode"
 msgstr "Нет доступного стрима для этой серии"
 
 #: src/kitsune/ui/player_view.py:596 src/kitsune/ui/player_view.blp:254
+#: src/vala/ui/player-view.vala:777
 msgid "Skip Intro"
 msgstr "Пропустить опенинг"
 
-#: src/kitsune/ui/player_view.py:600
+#: src/kitsune/ui/player_view.py:600 src/vala/ui/player-view.vala:781
 msgid "Skip Outro"
 msgstr "Пропустить эндинг"
 
 #: src/kitsune/ui/player_view.py:720
+#, python-brace-format
 msgid "Playback error: {}"
 msgstr "Ошибка воспроизведения: {}"
 
 #: src/kitsune/ui/preferences_window.py:23
+#: src/vala/ui/preferences-window.vala:211
 msgid "Standard layout without background effects"
 msgstr "Стандартный вид без фоновых эффектов"
 
 #: src/kitsune/ui/preferences_window.py:24
+#: src/vala/ui/preferences-window.vala:208
 msgid "Gradient background from poster accent colors"
 msgstr "Градиентный фон из акцентных цветов постера"
 
 #. Ensure xgettext sees these strings:
 #: src/kitsune/ui/preferences_window.py:253 src/kitsune/ui/search_dialog.py:71
+#: src/vala/ui/preferences-window.vala:442 src/vala/ui/search-dialog.vala:393
 msgid "Anime"
 msgstr "Аниме"
 
 #: src/kitsune/ui/preferences_window.py:256 src/kitsune/ui/search_dialog.py:71
+#: src/vala/ui/preferences-window.vala:445 src/vala/ui/search-dialog.vala:396
 msgid "Tags"
 msgstr "Теги"
 
 #: src/kitsune/ui/release_view.py:234 src/kitsune/ui/release_view.py:619
-#: src/kitsune/ui/preferences_window.blp:84
+#: src/kitsune/ui/preferences_window.blp:84 src/vala/ui/release-view.vala:491
+#: src/vala/ui/release-view.vala:1350
 msgid "Episodes"
 msgstr "Серии"
 
-#: src/kitsune/ui/release_view.py:235
+#: src/kitsune/ui/release_view.py:235 src/vala/ui/release-view.vala:1347
 msgid "Related"
 msgstr "Связанные"
 
-#: src/kitsune/ui/release_view.py:236
+#: src/kitsune/ui/release_view.py:236 src/vala/ui/release-view.vala:1348
 msgid "Team"
 msgstr "Команда"
 
-#: src/kitsune/ui/release_view.py:237
+#: src/kitsune/ui/release_view.py:237 src/vala/ui/release-view.vala:1349
 msgid "Torrents"
 msgstr "Торренты"
 
 #: src/kitsune/ui/release_view.py:310 src/kitsune/ui/release_view.py:327
+#: src/vala/ui/release-view.vala:86 src/vala/ui/release-view.vala:1515
 msgid "All"
 msgstr "Все"
 
 #: src/kitsune/ui/release_view.py:312 src/kitsune/ui/release_view.py:327
+#: src/vala/ui/release-view.vala:86 src/vala/ui/release-view.vala:1517
 msgid "Unwatched"
 msgstr "Непросмотренные"
 
-#: src/kitsune/ui/release_view.py:321
+#: src/kitsune/ui/release_view.py:321 src/vala/ui/release-view.vala:1524
 msgid "Filter episodes"
 msgstr "Фильтр серий"
 
 #: src/kitsune/ui/release_view.py:344 src/kitsune/ui/release_view.py:436
+#: src/vala/ui/release-view.vala:1551 src/vala/ui/release-view.vala:1558
 msgid "Newest first"
 msgstr "Сначала новые"
 
-#: src/kitsune/ui/release_view.py:361
+#: src/kitsune/ui/release_view.py:361 src/vala/ui/release-view.vala:1573
 msgid "Grid view"
 msgstr "Сетка"
 
-#: src/kitsune/ui/release_view.py:371
+#: src/kitsune/ui/release_view.py:371 src/vala/ui/release-view.vala:1582
 msgid "Mark all as watched"
 msgstr "Отметить все как просмотренные"
 
-#: src/kitsune/ui/release_view.py:375
+#: src/kitsune/ui/release_view.py:375 src/vala/ui/release-view.vala:1586
 msgid "Unmark all"
 msgstr "Снять отметки"
 
-#: src/kitsune/ui/release_view.py:433
+#: src/kitsune/ui/release_view.py:433 src/vala/ui/release-view.vala:1558
 msgid "Oldest first"
 msgstr "Сначала старые"
 
-#: src/kitsune/ui/release_view.py:462
+#: src/kitsune/ui/release_view.py:462 src/vala/ui/preferences-window.vala:525
+#: src/vala/ui/release-view.vala:1668
 msgid "Clear Watch Progress?"
 msgstr "Очистить прогресс просмотра?"
 
@@ -493,83 +555,89 @@ msgstr ""
 "Прогресс всех %d серий будет удалён, включая недосмотренные позиции. Это "
 "действие нельзя отменить."
 
-#: src/kitsune/ui/release_view.py:467
+#: src/kitsune/ui/release_view.py:467 src/vala/ui/release-view.vala:1675
 msgid "Clear Progress"
 msgstr "Очистить прогресс"
 
-#: src/kitsune/ui/release_view.py:509
+#: src/kitsune/ui/release_view.py:509 src/vala/ui/release-view.vala:1703
 msgid "Remove this title from “Watched”?"
 msgstr "Убрать тайтл из «Просмотрено»?"
 
-#: src/kitsune/ui/release_view.py:510
+#: src/kitsune/ui/release_view.py:510 src/vala/ui/release-view.vala:1704
 msgid "Remove"
 msgstr "Убрать"
 
-#: src/kitsune/ui/release_view.py:610
+#: src/kitsune/ui/release_view.py:610 src/vala/ui/release-view.vala:482
 msgid "Year"
 msgstr "Год"
 
-#: src/kitsune/ui/release_view.py:615
+#: src/kitsune/ui/release_view.py:615 src/vala/ui/release-view.vala:488
 msgid "Age rating"
 msgstr "Возрастной рейтинг"
 
-#: src/kitsune/ui/release_view.py:621
+#: src/kitsune/ui/release_view.py:621 src/vala/ui/release-view.vala:493
 msgid "Completed"
 msgstr "Завершён"
 
-#: src/kitsune/ui/release_view.py:622
+#: src/kitsune/ui/release_view.py:622 src/vala/ui/release-view.vala:493
 msgid "Status"
 msgstr "Статус"
 
-#: src/kitsune/ui/release_view.py:625
+#: src/kitsune/ui/release_view.py:625 src/vala/ui/release-view.vala:495
 msgid "Release day"
 msgstr "День выхода"
 
-#: src/kitsune/ui/release_view.py:708
+#: src/kitsune/ui/release_view.py:708 src/vala/ui/release-view.vala:1193
 msgid "Failed to load"
 msgstr "Не удалось загрузить"
 
 #: src/kitsune/ui/release_view.py:712
 #: src/kitsune/ui/widgets/content_grid.py:105 src/kitsune/ui/window.blp:272
+#: src/vala/ui/release-view.vala:1175 src/vala/ui/release-view.vala:1196
+#: src/vala/ui/search-dialog.vala:220 src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
 msgstr "Повторить"
 
 #: src/kitsune/ui/release_view.py:759 src/kitsune/ui/release_view.blp:158
+#: src/vala/ui/release-view.vala:595
 msgid "Nothing here yet"
 msgstr "Здесь пока ничего нет"
 
-#: src/kitsune/ui/release_view.py:762
+#: src/kitsune/ui/release_view.py:762 src/vala/ui/release-view.vala:596
 msgid "No episodes match your search or filter"
 msgstr "По запросу или фильтру серий не найдено"
 
-#: src/kitsune/ui/release_view.py:866
-#, python-format
+#: src/kitsune/ui/release_view.py:866 src/vala/ui/release-view.vala:659
+#, c-format, python-format
 msgid "Episodes: %s"
 msgstr "Серии: %s"
 
-#: src/kitsune/ui/release_view.py:881
+#: src/kitsune/ui/release_view.py:881 src/vala/ui/release-view.vala:678
 msgid "Hardsub"
 msgstr "Хардсаб"
 
-#: src/kitsune/ui/release_view.py:893
+#: src/kitsune/ui/release_view.py:893 src/vala/ui/release-view.vala:688
 msgid "Download torrent"
 msgstr "Скачать торрент"
 
-#: src/kitsune/ui/release_view.py:902
+#: src/kitsune/ui/release_view.py:902 src/vala/ui/release-view.vala:695
 msgid "Open magnet link"
 msgstr "Открыть магнет-ссылку"
 
-#: src/kitsune/ui/release_view.py:1011
+#: src/kitsune/ui/release_view.py:1011 src/vala/ui/release-view.vala:1420
 msgid "Remove from favorites"
 msgstr "Убрать из избранного"
 
 #: src/kitsune/ui/release_view.py:1011 src/kitsune/ui/release_view.blp:32
+#: src/vala/ui/release-view.vala:1420
 msgid "Add to favorites"
 msgstr "Добавить в избранное"
 
 #: src/kitsune/ui/release_view_episodes.py:57
 #: src/kitsune/ui/release_view_episodes.py:231
 #: src/kitsune/ui/release_view_episodes.py:245
+#: src/vala/ui/episode-flows.vala:54
+#, python-brace-format
 msgid "Episode {}"
 msgstr "Серия {}"
 
@@ -579,6 +647,7 @@ msgid "min"
 msgstr "мин"
 
 #: src/kitsune/ui/release_view_episodes.py:73
+#, python-brace-format
 msgid "Remaining: {} min of {} min"
 msgstr "Осталось: {} мин из {} мин"
 
@@ -587,6 +656,7 @@ msgid "Play episode"
 msgstr "Смотреть серию"
 
 #: src/kitsune/ui/release_view_episodes.py:255
+#, python-brace-format
 msgid "Remaining: {} min"
 msgstr "Осталось: {} мин"
 
@@ -605,7 +675,7 @@ msgstr "%d сезонов"
 msgid "1 season"
 msgstr "1 сезон"
 
-#: src/kitsune/ui/search_dialog.py:124
+#: src/kitsune/ui/search_dialog.py:124 src/vala/ui/search-dialog.vala:230
 msgid "Search anime, genres, franchises and tags"
 msgstr "Поиск аниме, жанров, франшиз и тегов"
 
@@ -613,13 +683,9 @@ msgstr "Поиск аниме, жанров, франшиз и тегов"
 msgid "ep."
 msgstr "эп."
 
-#: src/kitsune/ui/search_dialog.py:635
+#: src/kitsune/ui/search_dialog.py:635 src/vala/ui/search-dialog.vala:568
 msgid "ongoing"
 msgstr "онгоинг"
-
-#: src/kitsune/ui/search_dialog.py:792
-msgid "Episode"
-msgstr "Серия"
 
 #: src/kitsune/ui/search_dialog.py:820
 msgid "New episode"
@@ -631,32 +697,32 @@ msgstr "Новая серия"
 msgid "titles"
 msgstr "тайтлов"
 
-#: src/kitsune/ui/tag_popover.py:40
+#: src/kitsune/ui/tag_popover.py:40 src/vala/ui/tag-popover.vala:36
 msgid "Search tags…"
 msgstr "Поиск тегов…"
 
-#: src/kitsune/ui/tag_popover.py:50
+#: src/kitsune/ui/tag_popover.py:50 src/vala/ui/tag-popover.vala:42
 msgid "Create new tag"
 msgstr "Создать тег"
 
-#: src/kitsune/ui/tag_popover.py:70
+#: src/kitsune/ui/tag_popover.py:70 src/vala/ui/tag-popover.vala:58
 msgid "Tag not found"
 msgstr "Тег не найден"
 
-#: src/kitsune/ui/tag_popover.py:74
+#: src/kitsune/ui/tag_popover.py:74 src/vala/ui/tag-popover.vala:59
 msgid "Press + to create it"
 msgstr "Нажмите +, чтобы создать"
 
-#: src/kitsune/ui/tag_popover.py:151
-#, python-format
+#: src/kitsune/ui/tag_popover.py:151 src/vala/ui/release-view.vala:1464
+#, c-format, python-format
 msgid "Moved to \"%s\" (removed from \"%s\")"
 msgstr "Перемещено в «%s» (убрано из «%s»)"
 
-#: src/kitsune/ui/tag_releases_view.py:47
+#: src/kitsune/ui/tag_releases_view.py:47 src/vala/ui/tag-releases-view.vala:69
 msgid "No releases in this tag yet"
 msgstr "В этом теге пока нет релизов"
 
-#: src/kitsune/ui/tags_view.py:171
+#: src/kitsune/ui/tags_view.py:171 src/vala/ui/tags-view.vala:177
 msgid "New tag"
 msgstr "Новый тег"
 
@@ -668,37 +734,37 @@ msgstr "Синхронизируется с аккаунтом AniLibria"
 msgid "No releases"
 msgstr "Нет релизов"
 
-#: src/kitsune/ui/tags_view.py:389
+#: src/kitsune/ui/tags_view.py:389 src/vala/ui/tags-view.vala:221
 msgid "Delete Tag?"
 msgstr "Удалить тег?"
 
-#: src/kitsune/ui/tags_view.py:390
-#, python-format
+#: src/kitsune/ui/tags_view.py:390 src/vala/ui/tags-view.vala:222
+#, c-format, python-format
 msgid "Tag \"%s\" will be removed. This cannot be undone."
 msgstr "Тег «%s» будет удалён. Это действие нельзя отменить."
 
-#: src/kitsune/ui/tags_view.py:393
+#: src/kitsune/ui/tags_view.py:393 src/vala/ui/tags-view.vala:225
 msgid "Delete"
 msgstr "Удалить"
 
-#: src/kitsune/ui/profile_view.py:249
+#: src/kitsune/ui/profile_view.py:249 src/vala/ui/profile-view.vala:202
 msgid "Total titles"
 msgstr "Всего тайтлов"
 
-#: src/kitsune/ui/profile_view.py:266
+#: src/kitsune/ui/profile_view.py:266 src/vala/ui/profile-view.vala:213
 msgid "Episodes watched"
 msgstr "Серий просмотрено"
 
-#: src/kitsune/ui/profile_view.py:407
-#, python-format
+#: src/kitsune/ui/profile_view.py:407 src/vala/ui/profile-view.vala:237
+#, c-format, python-format
 msgid "Member since %s"
 msgstr "С нами с %s"
 
-#: src/kitsune/ui/profile_view.py:478
+#: src/kitsune/ui/profile_view.py:478 src/vala/ui/profile-view.vala:337
 msgid "Sync failed"
 msgstr "Синхронизация не удалась"
 
-#: src/kitsune/ui/profile_view.py:496
+#: src/kitsune/ui/profile_view.py:496 src/vala/ui/profile-view.vala:292
 #, python-brace-format
 msgid "{n} operation waiting to sync"
 msgid_plural "{n} operations waiting to sync"
@@ -706,15 +772,15 @@ msgstr[0] "{n} операция ждёт синхронизации"
 msgstr[1] "{n} операции ждут синхронизации"
 msgstr[2] "{n} операций ждут синхронизации"
 
-#: src/kitsune/ui/profile_view.py:507
+#: src/kitsune/ui/profile_view.py:507 src/vala/ui/profile-view.vala:305
 msgid "Unknown error"
 msgstr "Неизвестная ошибка"
 
-#: src/kitsune/ui/profile_view.py:536
+#: src/kitsune/ui/profile_view.py:536 src/vala/ui/profile-view.vala:368
 msgid "Clear Local Data?"
 msgstr "Очистить локальные данные?"
 
-#: src/kitsune/ui/profile_view.py:537
+#: src/kitsune/ui/profile_view.py:537 src/vala/ui/profile-view.vala:369
 msgid ""
 "Watch progress and list memberships (favorites, collections) will be removed "
 "from this device. Custom tags, image cache and your account are kept. Synced "
@@ -722,19 +788,17 @@ msgid ""
 msgstr ""
 "Прогресс просмотра и участие в списках (избранное, коллекции) будут удалены "
 "с этого устройства. Пользовательские теги, кэш изображений и аккаунт "
-"сохранятся. Синхронизированные данные будут загружены заново.Прогресс "
-"просмотра, избранное и коллекции будут удалены с этого устройства. Всё, что "
-"ещё не синхронизировано с сервером, будет потеряно."
+"сохранятся. Синхронизированные данные будут загружены заново."
 
-#: src/kitsune/ui/profile_view.py:543
+#: src/kitsune/ui/profile_view.py:543 src/vala/ui/profile-view.vala:371
 msgid "Clear Data"
 msgstr "Очистить данные"
 
-#: src/kitsune/ui/profile_view.py:562
+#: src/kitsune/ui/profile_view.py:562 src/vala/ui/profile-view.vala:391
 msgid "Log Out?"
 msgstr "Выйти из аккаунта?"
 
-#: src/kitsune/ui/profile_view.py:563
+#: src/kitsune/ui/profile_view.py:563 src/vala/ui/profile-view.vala:392
 msgid ""
 "Your watch progress, favorites and collections will be removed from this "
 "device. Anything not yet synced to the server will be lost."
@@ -742,7 +806,7 @@ msgstr ""
 "Прогресс просмотра, избранное и коллекции будут удалены с этого устройства. "
 "Всё, что ещё не синхронизировано с сервером, будет потеряно."
 
-#: src/kitsune/ui/profile_view.py:568
+#: src/kitsune/ui/profile_view.py:568 src/vala/ui/profile-view.vala:394
 msgid "Log Out"
 msgstr "Выйти"
 
@@ -776,26 +840,28 @@ msgid "Forgot password? ↗"
 msgstr "Забыли пароль? ↗"
 
 #: src/kitsune/ui/filter_dialog.blp:17 src/kitsune/ui/player_view.blp:65
+#: src/vala/ui/filter-dialog.vala:169
 msgid "Close"
 msgstr "Закрыть"
 
-#: src/kitsune/ui/filter_dialog.blp:40
+#: src/kitsune/ui/filter_dialog.blp:40 src/vala/ui/filter-dialog.vala:186
 msgid "Sorting"
 msgstr "Сортировка"
 
-#: src/kitsune/ui/filter_dialog.blp:55
+#: src/kitsune/ui/filter_dialog.blp:55 src/vala/ui/filter-dialog.vala:214
 msgid "Release period"
 msgstr "Период выхода"
 
-#: src/kitsune/ui/filter_dialog.blp:66
+#: src/kitsune/ui/filter_dialog.blp:66 src/vala/ui/filter-dialog.vala:216
 msgid "from"
 msgstr "от"
 
-#: src/kitsune/ui/filter_dialog.blp:75
+#: src/kitsune/ui/filter_dialog.blp:75 src/vala/ui/filter-dialog.vala:220
 msgid "to"
 msgstr "до"
 
-#: src/kitsune/ui/filter_dialog.blp:93
+#: src/kitsune/ui/filter_dialog.blp:93 src/vala/window.vala:1086
+#: src/vala/ui/filter-dialog.vala:245
 msgid "Reset"
 msgstr "Сбросить"
 
@@ -824,7 +890,7 @@ msgid "Log out"
 msgstr "Выйти"
 
 #: src/kitsune/ui/player_view.blp:42 src/kitsune/ui/window.blp:130
-#: src/kitsune/ui/window.blp:184
+#: src/kitsune/ui/window.blp:184 src/vala/ui/items-grid-view.vala:53
 msgid "Back"
 msgstr "Назад"
 
@@ -940,71 +1006,94 @@ msgstr "Кнопка поворота"
 msgid "Always show screen rotation button in player"
 msgstr "Всегда показывать кнопку поворота экрана в плеере"
 
-#: src/kitsune/ui/preferences_window.blp:109
+#: src/kitsune/ui/preferences_window.blp:108
+msgid "Native Playback"
+msgstr ""
+
+#: src/kitsune/ui/preferences_window.blp:112
+msgid "Preferred Quality"
+msgstr ""
+
+#: src/kitsune/ui/preferences_window.blp:113
+msgid "Default stream quality"
+msgstr ""
+
+#: src/kitsune/ui/preferences_window.blp:122
+#, fuzzy
+msgid "Default Volume"
+msgstr "Громкость"
+
+#: src/kitsune/ui/preferences_window.blp:123
+#, fuzzy
+msgid "Player volume"
+msgstr "Плеер"
+
+#: src/kitsune/ui/preferences_window.blp:139
 msgid "Navigation"
 msgstr "Навигация"
 
-#: src/kitsune/ui/preferences_window.blp:113
+#: src/kitsune/ui/preferences_window.blp:143
 msgid "General"
 msgstr "Основное"
 
-#: src/kitsune/ui/preferences_window.blp:116
+#: src/kitsune/ui/preferences_window.blp:146
 msgid "Sync mobile with desktop"
 msgstr "Синхронизировать мобильную с десктопной"
 
-#: src/kitsune/ui/preferences_window.blp:117
+#: src/kitsune/ui/preferences_window.blp:147
 msgid "Mobile navigation uses the same tab order as desktop"
 msgstr "Мобильная навигация повторяет порядок вкладок рабочего стола"
 
-#: src/kitsune/ui/preferences_window.blp:121
+#: src/kitsune/ui/preferences_window.blp:151
 msgid "Expanded menu style"
 msgstr "Стиль развёрнутого меню"
 
-#: src/kitsune/ui/preferences_window.blp:122
+#: src/kitsune/ui/preferences_window.blp:152
 msgid "How to display tabs in the bottom sheet"
 msgstr "Как отображать вкладки в выдвижной панели"
 
-#: src/kitsune/ui/preferences_window.blp:125
+#: src/kitsune/ui/preferences_window.blp:155
 msgid "Grid"
 msgstr "Сетка"
 
-#: src/kitsune/ui/preferences_window.blp:125
+#: src/kitsune/ui/preferences_window.blp:155
+#: src/kitsune/ui/preferences_window.blp:233
 msgid "List"
 msgstr "Список"
 
-#: src/kitsune/ui/preferences_window.blp:131
+#: src/kitsune/ui/preferences_window.blp:161
 msgid "Desktop Tabs"
 msgstr "Вкладки десктопа"
 
-#: src/kitsune/ui/preferences_window.blp:132
+#: src/kitsune/ui/preferences_window.blp:162
 msgid "Visible tabs and their order in the sidebar"
 msgstr "Видимые вкладки и их порядок в боковой панели"
 
-#: src/kitsune/ui/preferences_window.blp:142
+#: src/kitsune/ui/preferences_window.blp:172
 msgid "Mobile Tabs"
 msgstr "Мобильные вкладки"
 
-#: src/kitsune/ui/preferences_window.blp:143
+#: src/kitsune/ui/preferences_window.blp:173
 msgid "Visible tabs and their order in the bottom bar"
 msgstr "Видимые вкладки и их порядок в нижней панели"
 
-#: src/kitsune/ui/preferences_window.blp:153
+#: src/kitsune/ui/preferences_window.blp:183
 msgid "Search Categories"
 msgstr "Категории поиска"
 
-#: src/kitsune/ui/preferences_window.blp:154
+#: src/kitsune/ui/preferences_window.blp:184
 msgid "Order of categories in search results"
 msgstr "Порядок категорий в результатах поиска"
 
-#: src/kitsune/ui/preferences_window.blp:165
+#: src/kitsune/ui/preferences_window.blp:195
 msgid "Collections"
 msgstr "Коллекции"
 
-#: src/kitsune/ui/preferences_window.blp:169
+#: src/kitsune/ui/preferences_window.blp:199
 msgid "Automatic management"
 msgstr "Автоматическое управление"
 
-#: src/kitsune/ui/preferences_window.blp:170
+#: src/kitsune/ui/preferences_window.blp:200
 msgid ""
 "Automatically move releases between built-in collections (Watching, Watched, "
 "Paused, Abandoned) based on what you watch"
@@ -1012,11 +1101,11 @@ msgstr ""
 "Автоматически перемещать релизы между встроенными коллекциями (Смотрю, "
 "Просмотрено, На паузе, Брошено) по тому, что вы смотрите"
 
-#: src/kitsune/ui/preferences_window.blp:173
+#: src/kitsune/ui/preferences_window.blp:203
 msgid "From watch activity"
 msgstr "По активности просмотра"
 
-#: src/kitsune/ui/preferences_window.blp:174
+#: src/kitsune/ui/preferences_window.blp:204
 msgid ""
 "Add to Watching when you start an episode; move to Watched when all episodes "
 "are watched; suggest moving back to Watching when you resume from Planned, "
@@ -1026,11 +1115,11 @@ msgstr ""
 "все эпизоды просмотрены; предлагать вернуть в «Смотрю» при возобновлении из "
 "«Запланировано», «На паузе» или «Брошено»"
 
-#: src/kitsune/ui/preferences_window.blp:178
+#: src/kitsune/ui/preferences_window.blp:208
 msgid "Idle timer"
 msgstr "Таймер бездействия"
 
-#: src/kitsune/ui/preferences_window.blp:179
+#: src/kitsune/ui/preferences_window.blp:209
 msgid ""
 "Once per day, move to Paused after 30 days without progress and to Abandoned "
 "after 180 days"
@@ -1038,63 +1127,88 @@ msgstr ""
 "Раз в день: переносить в «На паузе» через 30 дней без прогресса и в "
 "«Брошено» через 180 дней"
 
-#: src/kitsune/ui/preferences_window.blp:185
+#: src/kitsune/ui/preferences_window.blp:215
 msgid "How 18+ titles are presented in lists and previews"
 msgstr "Как отображаются тайтлы 18+ в списках и превью"
 
-#: src/kitsune/ui/preferences_window.blp:188
+#: src/kitsune/ui/preferences_window.blp:218
 msgid "Show 18+ confirmation"
 msgstr "Показывать подтверждение 18+"
 
-#: src/kitsune/ui/preferences_window.blp:189
+#: src/kitsune/ui/preferences_window.blp:219
 msgid "Blur posters and ask before opening a title marked 18+"
 msgstr "Размывать постеры и спрашивать перед открытием тайтла 18+"
 
-#: src/kitsune/ui/preferences_window.blp:195
+#: src/kitsune/ui/preferences_window.blp:224
+#, fuzzy
+msgid "Native Tags"
+msgstr "Новый тег"
+
+#: src/kitsune/ui/preferences_window.blp:228
+#, fuzzy
+msgid "Tags View"
+msgstr "Теги"
+
+#: src/kitsune/ui/preferences_window.blp:229
+msgid "Default tags layout"
+msgstr ""
+
+#: src/kitsune/ui/preferences_window.blp:233
+#, fuzzy
+msgid "Cards"
+msgstr "Хардсаб"
+
+#: src/kitsune/ui/preferences_window.blp:240
 msgid "Storage"
 msgstr "Хранилище"
 
-#: src/kitsune/ui/preferences_window.blp:199
+#: src/kitsune/ui/preferences_window.blp:244
 msgid "Cache"
 msgstr "Кэш"
 
-#: src/kitsune/ui/preferences_window.blp:200
+#: src/kitsune/ui/preferences_window.blp:245
 msgid "Re-downloadable data from the network"
 msgstr "Данные, которые можно загрузить повторно из сети"
 
-#: src/kitsune/ui/preferences_window.blp:203
+#: src/kitsune/ui/preferences_window.blp:248
 msgid "Posters"
 msgstr "Постеры"
 
-#: src/kitsune/ui/preferences_window.blp:207
-#: src/kitsune/ui/preferences_window.blp:220
-#: src/kitsune/ui/preferences_window.blp:233
-#: src/kitsune/ui/preferences_window.blp:251
-#: src/kitsune/ui/preferences_window.blp:264
+#: src/kitsune/ui/preferences_window.blp:252
+#: src/kitsune/ui/preferences_window.blp:265
+#: src/kitsune/ui/preferences_window.blp:278
+#: src/kitsune/ui/preferences_window.blp:296
+#: src/kitsune/ui/preferences_window.blp:313
+#: src/kitsune/ui/preferences_window.blp:326
 msgid "Clear"
 msgstr "Очистить"
 
-#: src/kitsune/ui/preferences_window.blp:216
+#: src/kitsune/ui/preferences_window.blp:261
 msgid "Episode Previews"
 msgstr "Превью серий"
 
-#: src/kitsune/ui/preferences_window.blp:229
+#: src/kitsune/ui/preferences_window.blp:274
 msgid "Releases"
 msgstr "Релизы"
 
-#: src/kitsune/ui/preferences_window.blp:243
+#: src/kitsune/ui/preferences_window.blp:291
+#, fuzzy
+msgid "Search Index"
+msgstr "Поиск аниме..."
+
+#: src/kitsune/ui/preferences_window.blp:305
 msgid "User Data"
 msgstr "Данные пользователя"
 
-#: src/kitsune/ui/preferences_window.blp:244
+#: src/kitsune/ui/preferences_window.blp:306
 msgid "Personal data that cannot be restored from the network"
 msgstr "Личные данные, которые невозможно восстановить из сети"
 
-#: src/kitsune/ui/preferences_window.blp:247
+#: src/kitsune/ui/preferences_window.blp:309
 msgid "Watch Progress"
 msgstr "Прогресс просмотра"
 
-#: src/kitsune/ui/preferences_window.blp:260
+#: src/kitsune/ui/preferences_window.blp:322
 msgid "Tags and Favorites"
 msgstr "Теги и избранное"
 
@@ -1115,19 +1229,19 @@ msgid "No torrents available"
 msgstr "Нет доступных торрентов"
 
 #: src/kitsune/ui/search_dialog.blp:9 src/kitsune/ui/window.blp:91
-#: src/kitsune/ui/window.blp:192
+#: src/kitsune/ui/window.blp:192 src/vala/ui/search-dialog.vala:92
 msgid "Search"
 msgstr "Поиск"
 
-#: src/kitsune/ui/search_dialog.blp:26
+#: src/kitsune/ui/search_dialog.blp:26 src/vala/ui/search-dialog.vala:190
 msgid "Search anime..."
 msgstr "Поиск аниме..."
 
-#: src/kitsune/ui/search_dialog.blp:115
+#: src/kitsune/ui/search_dialog.blp:115 src/vala/ui/search-dialog.vala:243
 msgid "No Results"
 msgstr "Нет результатов"
 
-#: src/kitsune/ui/search_dialog.blp:123
+#: src/kitsune/ui/search_dialog.blp:123 src/vala/ui/search-dialog.vala:267
 msgid "Try a different search query"
 msgstr "Попробуйте другой запрос"
 
@@ -1140,6 +1254,7 @@ msgid "Scroll to top"
 msgstr "Наверх"
 
 #: src/kitsune/ui/widgets/content_grid.py:100
+#: src/vala/ui/widgets/content-grid.vala:110
 msgid "Failed to load content"
 msgstr "Не удалось загрузить содержимое"
 
@@ -1159,7 +1274,7 @@ msgstr "Обновить"
 msgid "Toggle view"
 msgstr "Переключить вид"
 
-#: src/kitsune/ui/window.blp:70
+#: src/kitsune/ui/window.blp:70 src/vala/ui/tags-view.vala:147
 msgid "Delete Tag"
 msgstr "Удалить тег"
 
@@ -1180,12 +1295,390 @@ msgid "No internet connection. App is working in limited mode."
 msgstr ""
 "Нет подключения к интернету. Приложение работает в ограниченном режиме."
 
-#: data/net.armatik.Kitsune.desktop.in:4
+#: src/vala/platform/secret-token-store.vala:39
+#, c-format
+msgid "Password for '%s' on '%s'"
+msgstr "Пароль для '%s' в '%s'"
+
+#: src/vala/storage/library.vala:124 src/vala/window.vala:1053
+msgid "Library storage is read-only"
+msgstr "Хранилище библиотеки доступно только для чтения"
+
+#: src/vala/storage/tags-store.vala:288
+#, c-format
+msgid "Corrupt tags were preserved as %s: %s"
+msgstr "Повреждённые теги сохранены как %s: %s"
+
+#: src/vala/storage/tags-store.vala:291
+#, c-format
+msgid "Could not quarantine corrupt tags: %s"
+msgstr "Не удалось поместить повреждённые теги в карантин: %s"
+
+#: src/vala/storage/tags-store.vala:306
+msgid "Tags remain blocked until explicit recovery after corruption"
+msgstr ""
+"Теги остаются заблокированными до явного восстановления после повреждения"
+
+#: src/vala/storage/tags-store.vala:452
+msgid "Tags are read-only"
+msgstr "Теги доступны только для чтения"
+
+#: src/vala/window.vala:1045
+msgid "Recover"
+msgstr "Восстановить"
+
+#: src/vala/window.vala:1082
+msgid "Reset Library Storage?"
+msgstr "Сбросить хранилище библиотеки?"
+
+#: src/vala/window.vala:1083
+msgid ""
+"Corrupted library files were preserved as .corrupt backups. Resetting starts "
+"with empty favorites and watch progress. This cannot be undone."
+msgstr ""
+"Повреждённые файлы библиотеки сохранены как резервные копии .corrupt. Сброс "
+"начнётся с пустых избранного и прогресса просмотра. Это действие нельзя "
+"отменить."
+
+#: src/vala/window.vala:1115
+msgid "Recovery failed; the storage warning stays visible"
+msgstr "Восстановление не удалось; предупреждение о хранилище остаётся видимым"
+
+#: src/vala/window.vala:1143
+#, c-format
+msgid "«%s» — move to %s?"
+msgstr "«%s» — переместить в %s?"
+
+#: src/vala/window.vala:1144
+#, c-format
+msgid "Move to %s?"
+msgstr "Переместить в %s?"
+
+#. TLS-only streams, except the established loopback test seam.
+#: src/vala/player/gst-player.vala:142
+msgid "Invalid stream URL"
+msgstr "Недопустимый URL потока"
+
+#: src/vala/sync/pending-queue.vala:98
+msgid "Pending queue is blocked pending explicit recovery"
+msgstr "Очередь ожидания заблокирована до явного восстановления"
+
+#: src/vala/storage/watch-positions.vala:85
+#: src/vala/storage/watch-positions-store.vala:273
+msgid "Watch positions are read-only"
+msgstr "Позиции просмотра доступны только для чтения"
+
+#: src/vala/storage/watch-positions-store.vala:114
+#, c-format
+msgid "Corrupt watch positions were preserved as %s: %s"
+msgstr "Повреждённые позиции просмотра сохранены как %s: %s"
+
+#: src/vala/storage/watch-positions-store.vala:118
+#, c-format
+msgid "Could not quarantine corrupt watch positions: %s"
+msgstr "Не удалось поместить повреждённые позиции просмотра в карантин: %s"
+
+#: src/vala/storage/watch-positions-store.vala:135
+msgid "Watch positions remain blocked until explicit recovery after corruption"
+msgstr ""
+"Позиции просмотра остаются заблокированными до явного восстановления после "
+"повреждения"
+
+#: src/vala/storage/watch-positions-store.vala:175
+msgid "Watch positions use an unknown persistent version"
+msgstr "Позиции просмотра используют неизвестную постоянную версию"
+
+#: src/vala/storage/pending-queue-store.vala:136
+#, c-format
+msgid "Corrupt pending queue was preserved as %s: %s"
+msgstr "Повреждённая очередь ожидания сохранена как %s: %s"
+
+#: src/vala/storage/pending-queue-store.vala:140
+#, c-format
+msgid "Could not quarantine corrupt pending queue: %s"
+msgstr "Не удалось поместить повреждённую очередь ожидания в карантин: %s"
+
+#: src/vala/storage/pending-queue-store.vala:157
+msgid "Pending queue remains blocked until explicit recovery after corruption"
+msgstr ""
+"Очередь ожидания остаётся заблокированной до явного восстановления после "
+"повреждения"
+
+#: src/vala/storage/pending-queue-store.vala:191
+#: src/vala/storage/pending-queue-store.vala:199
+msgid "Pending queue uses an unknown persistent version"
+msgstr "Очередь ожидания использует неизвестную постоянную версию"
+
+#: src/vala/storage/pending-queue-store.vala:273
+msgid "Pending queue is read-only"
+msgstr "Очередь ожидания доступна только для чтения"
+
+#: src/vala/storage/episode-index-store.vala:112
+#, c-format
+msgid "Corrupt episode index was preserved as %s: %s"
+msgstr "Повреждённый индекс серий сохранён как %s: %s"
+
+#: src/vala/storage/episode-index-store.vala:116
+#, c-format
+msgid "Could not quarantine corrupt episode index: %s"
+msgstr "Не удалось поместить повреждённый индекс серий в карантин: %s"
+
+#: src/vala/storage/episode-index-store.vala:133
+msgid "Episode index remains blocked until it is rebuilt after corruption"
+msgstr ""
+"Индекс серий остаётся заблокированным до перестроения после повреждения"
+
+#: src/vala/storage/episode-index-store.vala:170
+msgid "Episode index uses an unknown persistent version"
+msgstr "Индекс серий использует неизвестную постоянную версию"
+
+#: src/vala/storage/episode-index-store.vala:209
+#: src/vala/storage/episode-index-store.vala:245
+#: src/vala/storage/episode-index-store.vala:302
+msgid "Episode index is read-only"
+msgstr "Индекс серий доступен только для чтения"
+
+#: src/vala/ui/auth-dialog.vala:233
+#, c-format
+msgid "Remaining: <span font_family=\"monospace\">%d:%02d</span>"
+msgstr "Осталось: <span font_family=\"monospace\">%d:%02d</span>"
+
+#: src/vala/ui/confirmation-dialog.vala:16
+msgid "Confirm"
+msgstr "Подтвердить"
+
+#: src/vala/ui/episode-flows.vala:62
+#, c-format
+msgid "Watched (%d min)"
+msgstr "Просмотрено (%d мин)"
+
+#: src/vala/ui/episode-flows.vala:68
+#, c-format
+msgid "Remaining: %d min of %d min"
+msgstr "Осталось: %d мин из %d мин"
+
+#: src/vala/ui/episode-flows.vala:70
+#, c-format
+msgid "%d min"
+msgstr "%d мин"
+
+#: src/vala/ui/episode-preview-card.vala:203
+#: src/vala/ui/episode-preview-card.vala:214 src/vala/ui/search-dialog.vala:670
+#, c-format
+msgid "Episode %s"
+msgstr "Серия %s"
+
+#: src/vala/ui/episode-preview-card.vala:223
+#, c-format
+msgid "Remaining: %d min"
+msgstr "Осталось: %d мин"
+
+#: src/vala/ui/franchise-releases-view.vala:102
+msgid "No releases in this franchise yet"
+msgstr "В этой франшизе пока нет релизов"
+
+#: src/vala/ui/items-grid-view.vala:101
+msgid "No items"
+msgstr "Нет элементов"
+
+#: src/vala/ui/player-view.vala:151
+#, c-format
+msgid "%s — Episode %s"
+msgstr "%s — серия %s"
+
+#: src/vala/ui/player-view.vala:236
+msgid "Player backend unavailable"
+msgstr "Бэкенд плеера недоступен"
+
+#: src/vala/ui/player-view.vala:411
+#, c-format
+msgid "Playback error: %s"
+msgstr "Ошибка воспроизведения: %s"
+
+#: src/vala/ui/preferences-window.vala:319
+msgid "Move Up"
+msgstr "Переместить вверх"
+
+#: src/vala/ui/preferences-window.vala:323
+msgid "Move Down"
+msgstr "Переместить вниз"
+
+#: src/vala/ui/preferences-window.vala:486
+msgid "Posters cleared"
+msgstr "Постеры очищены"
+
+#: src/vala/ui/preferences-window.vala:486
+msgid "Failed to clear posters"
+msgstr "Не удалось очистить постеры"
+
+#: src/vala/ui/preferences-window.vala:494
+msgid "Episode previews cleared"
+msgstr "Превью серий очищены"
+
+#: src/vala/ui/preferences-window.vala:494
+msgid "Failed to clear episode previews"
+msgstr "Не удалось очистить превью серий"
+
+#: src/vala/ui/preferences-window.vala:507
+msgid "Release cache cleared"
+msgstr "Кэш релизов очищен"
+
+#: src/vala/ui/preferences-window.vala:507
+msgid "Failed to clear release cache"
+msgstr "Не удалось очистить кэш релизов"
+
+#: src/vala/ui/preferences-window.vala:520
+msgid "Search index cleared"
+msgstr "Поисковый индекс очищен"
+
+#: src/vala/ui/preferences-window.vala:520
+msgid "Failed to clear search index"
+msgstr "Не удалось очистить поисковый индекс"
+
+#: src/vala/ui/preferences-window.vala:526
+msgid "Watch progress will be removed from this device."
+msgstr "Прогресс просмотра будет удалён с этого устройства."
+
+#: src/vala/ui/preferences-window.vala:531
+msgid "Watch progress cleared"
+msgstr "Прогресс просмотра очищен"
+
+#: src/vala/ui/preferences-window.vala:531
+msgid "Failed to clear watch progress"
+msgstr "Не удалось очистить прогресс просмотра"
+
+#: src/vala/ui/preferences-window.vala:537
+msgid "Clear Tags and Favorites?"
+msgstr "Очистить теги и избранное?"
+
+#: src/vala/ui/preferences-window.vala:538
+msgid ""
+"Tags, favorites and collection memberships will be removed from this device."
+msgstr ""
+"Теги, избранное и участие в коллекциях будут удалены с этого устройства."
+
+#: src/vala/ui/preferences-window.vala:543
+msgid "Tags and favorites cleared"
+msgstr "Теги и избранное очищены"
+
+#: src/vala/ui/preferences-window.vala:543
+msgid "Failed to clear tags and favorites"
+msgstr "Не удалось очистить теги и избранное"
+
+#: src/vala/ui/release-view.vala:752
+#, c-format
+msgid "%d season"
+msgid_plural "%d seasons"
+msgstr[0] "%d сезон"
+msgstr[1] "%d сезона"
+msgstr[2] "%d сезонов"
+
+#: src/vala/ui/release-view.vala:756 src/vala/ui/release-view.vala:840
+#, c-format
+msgid "%d episode"
+msgid_plural "%d episodes"
+msgstr[0] "%d серия"
+msgstr[1] "%d серии"
+msgstr[2] "%d серий"
+
+#: src/vala/ui/release-view.vala:916
+msgid "Torrent saved"
+msgstr "Торрент сохранён"
+
+#: src/vala/ui/release-view.vala:921
+msgid "Download failed"
+msgstr "Не удалось скачать"
+
+#: src/vala/ui/release-view.vala:934
+msgid "No magnet link"
+msgstr "Нет магнет-ссылки"
+
+#: src/vala/ui/release-view.vala:947
+msgid "Magnet link opened"
+msgstr "Магнет-ссылка открыта"
+
+#: src/vala/ui/release-view.vala:948
+msgid "Magnet launch failed"
+msgstr "Не удалось открыть магнет-ссылку"
+
+#: src/vala/ui/release-view.vala:1670
+#, c-format
+msgid ""
+"Progress for %d episode will be removed, including partially watched "
+"positions. This cannot be undone."
+msgid_plural ""
+"Progress for all %d episodes will be removed, including partially watched "
+"positions. This cannot be undone."
+msgstr[0] ""
+"Прогресс для %d серии будет удалён, включая недосмотренные позиции. Это "
+"действие нельзя отменить."
+msgstr[1] ""
+"Прогресс для всех %d серий будет удалён, включая недосмотренные позиции. Это "
+"действие нельзя отменить."
+msgstr[2] ""
+"Прогресс для всех %d серий будет удалён, включая недосмотренные позиции. Это "
+"действие нельзя отменить."
+
+#: src/vala/ui/search-dialog.vala:219
+msgid "Search is unavailable. Local results are still shown."
+msgstr "Поиск недоступен. Локальные результаты всё равно показываются."
+
+#: src/vala/ui/search-dialog.vala:224
+msgid "Unable to start playback. Try again."
+msgstr "Не удалось начать воспроизведение. Попробуйте ещё раз."
+
+#: src/vala/ui/search-dialog.vala:565
+#, c-format
+msgid "%d ep."
+msgstr "%d сер."
+
+#: src/vala/ui/search-dialog.vala:670
+#, c-format
+msgid "New episode %s"
+msgstr "Новая серия %s"
+
+#: src/vala/ui/search-dialog.vala:726 src/vala/ui/widgets/genre-card.vala:25
+#, c-format
+msgid "%d title"
+msgid_plural "%d titles"
+msgstr[0] "%d тайтл"
+msgstr[1] "%d тайтла"
+msgstr[2] "%d тайтлов"
+
+#: src/vala/ui/storage-usage.vala:13
+#, c-format
+msgid "%ld B"
+msgstr "%ld Б"
+
+#: src/vala/ui/storage-usage.vala:16
+#, c-format
+msgid "%s KB"
+msgstr "%s КБ"
+
+#: src/vala/ui/storage-usage.vala:19
+#, c-format
+msgid "%s MB"
+msgstr "%s МБ"
+
+#: src/vala/ui/storage-usage.vala:21
+#, c-format
+msgid "%s GB"
+msgstr "%s ГБ"
+
+#: src/vala/ui/widgets/franchise-card.vala:103
+#, c-format
+msgid "%u title"
+msgid_plural "%u titles"
+msgstr[0] "%u тайтл"
+msgstr[1] "%u тайтла"
+msgstr[2] "%u тайтлов"
+
+#: data/net.armatik.Kitsune.desktop.in:3
 #: data/net.armatik.Kitsune.metainfo.xml.in:8
 msgid "Watch anime from AniLiberty"
 msgstr "Смотрите аниме от AniLiberty"
 
-#: data/net.armatik.Kitsune.desktop.in:10
+#: data/net.armatik.Kitsune.desktop.in:9
 msgid "anime;video;aniliberty;"
 msgstr "аниме;видео;анилиберти;"
 
@@ -1206,22 +1699,6 @@ msgid ""
 msgstr ""
 "Контент (каталог, описания и субтитры) предоставляется на русском языке "
 "через AniLiberty API."
-
-#: data/net.armatik.Kitsune.metainfo.xml.in:20
-msgid "anime"
-msgstr "аниме"
-
-#: data/net.armatik.Kitsune.metainfo.xml.in:21
-msgid "russian"
-msgstr "русский"
-
-#: data/net.armatik.Kitsune.metainfo.xml.in:22
-msgid "anilibria"
-msgstr "анилибрия"
-
-#: data/net.armatik.Kitsune.metainfo.xml.in:23
-msgid "aniliberty"
-msgstr "анилиберти"
 
 #: data/net.armatik.Kitsune.metainfo.xml.in:43
 msgid "Browse the anime catalog"
@@ -1275,522 +1752,501 @@ msgstr "Страница профиля на мобильном"
 msgid "Navigation sheet on mobile"
 msgstr "Панель навигации на мобильном"
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:120
-msgid "Semen (Armatik) Fomchenkov"
-msgstr "Семён (Armatik) Фомченков"
+#~ msgid "anime"
+#~ msgstr "аниме"
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:148
-msgid ""
-"First major release — Kitsune now signs you in to your AniLiberty account "
-"and keeps your library in sync across devices."
-msgstr ""
-"Первый мажорный релиз — Kitsune теперь входит в ваш аккаунт AniLiberty и "
-"синхронизирует библиотеку между устройствами."
+#~ msgid "russian"
+#~ msgstr "русский"
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:149
-msgid ""
-"Account sync. Log in with credentials or OTP through a new dialog with "
-"secure system token storage. Favorites, the five built-in collections "
-"(Watching, Watched, Planned, Postponed, Abandoned) and per-episode watch "
-"positions sync bidirectionally with the server — automatically in the "
-"background, and pending changes are queued so nothing is lost offline or "
-"between restarts. If the session expires, a banner offers to sign in again."
-msgstr ""
-"Синхронизация аккаунта. Вход по логину и паролю или OTP-коду через новый "
-"диалог, токен надёжно хранится в системе. Избранное, пять встроенных "
-"коллекций (Смотрю, Просмотрено, В планах, Отложено, Брошено) и позиции "
-"просмотра серий синхронизируются с сервером в обе стороны — автоматически в "
-"фоне, а ожидающие изменения ставятся в очередь и не теряются без интернета "
-"или между перезапусками. При истёкшей сессии баннер предложит войти снова."
+#~ msgid "anilibria"
+#~ msgstr "анилибрия"
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:150
-msgid ""
-"Profile view. New profile page with parallax hero image, server avatar with "
-"initials fallback, collection stat cards with count-up animation, total "
-"titles and watched episodes counters, pending-ops indicator with retry, "
-"manual sync and logout buttons, and a one-click local data reset. The left "
-"sidebar gains a bottom-pinned auth row showing nickname and last sync time, "
-"with an animated progress indicator while a sync is running."
-msgstr ""
-"Экран профиля. Новая страница профиля с параллакс-изображением, серверным "
-"аватаром с запасным вариантом по инициалам, карточками коллекций с анимацией "
-"счётчиков, счётчиками всего тайтлов и просмотренных серий, индикатором "
-"ожидающих операций с повтором, кнопками синхронизации и выхода и сбросом "
-"локальных данных в один клик. В левой панели внизу закреплена строка "
-"аккаунта с никнеймом и временем последней синхронизации, с анимированным "
-"индикатором во время синхронизации."
+#~ msgid "aniliberty"
+#~ msgstr "анилиберти"
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:151
-msgid ""
-"Smart collections. Built-in collection tags carry a cloud badge when synced. "
-"Mutex enforcement on collection swaps surfaces a toast when a release moves "
-"out of its previous collection. Auto-collection logic moves releases between "
-"Watching/Watched/Postponed/Abandoned based on watch activity and an idle "
-"scan — 30-day pause and 180-day abandon thresholds, all toggleable in "
-"preferences. \"Mark all watched\" and \"Unmark all\" episode bulk actions on "
-"the release page."
-msgstr ""
-"Умные коллекции. Синхронизированные встроенные коллекции отмечены облачным "
-"значком. При смене коллекции уведомление сообщает о перемещении релиза из "
-"предыдущей. Автоколлекции перемещают релизы между Смотрю/Просмотрено/"
-"Отложено/Брошено по активности просмотра и фоновому сканированию — пороги 30 "
-"дней для отложено и 180 дней для брошено, всё настраивается в параметрах. "
-"Массовые действия «Отметить все серии» и «Снять отметки» на странице релиза."
+#~ msgid "Semen (Armatik) Fomchenkov"
+#~ msgstr "Семён (Armatik) Фомченков"
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:152
-msgid ""
-"Player. Playback speed control from 0.5x to 2.5x with natural-sounding audio "
-"(contributed by @utlark). Screen rotation button for vertical content on "
-"convertible devices. Episode IDs threaded through watch position storage for "
-"cross-device timecode sync."
-msgstr ""
-"Плеер. Выбор скорости воспроизведения от 0.5x до 2.5x со звуком без "
-"искажений (спасибо @utlark). Кнопка поворота экрана для вертикального видео "
-"на устройствах-трансформерах. ID эпизодов встроены в хранилище позиций "
-"просмотра для синхронизации таймкодов между устройствами."
+#~ msgid ""
+#~ "First major release — Kitsune now signs you in to your AniLiberty account "
+#~ "and keeps your library in sync across devices."
+#~ msgstr ""
+#~ "Первый мажорный релиз — Kitsune теперь входит в ваш аккаунт AniLiberty и "
+#~ "синхронизирует библиотеку между устройствами."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:153
-msgid ""
-"Brand refresh. New scalable and symbolic app icons plus a refreshed brand "
-"color palette (contributed by @gingercat). Built-in tags use emoji icons "
-"with theme-aware color tints from the GNOME HIG palette A. Bundled symbolic "
-"icons namespaced under the app ID to avoid collisions."
-msgstr ""
-"Обновление бренда. Новые масштабируемые и символьные иконки приложения и "
-"обновлённая фирменная палитра (спасибо @gingercat). Встроенные теги "
-"используют эмодзи-значки с цветовыми акцентами из палитры GNOME HIG. "
-"Символьные иконки встроены в ресурсы под пространством имён приложения во "
-"избежание конфликтов."
+#~ msgid ""
+#~ "Account sync. Log in with credentials or OTP through a new dialog with "
+#~ "secure system token storage. Favorites, the five built-in collections "
+#~ "(Watching, Watched, Planned, Postponed, Abandoned) and per-episode watch "
+#~ "positions sync bidirectionally with the server — automatically in the "
+#~ "background, and pending changes are queued so nothing is lost offline or "
+#~ "between restarts. If the session expires, a banner offers to sign in "
+#~ "again."
+#~ msgstr ""
+#~ "Синхронизация аккаунта. Вход по логину и паролю или OTP-коду через новый "
+#~ "диалог, токен надёжно хранится в системе. Избранное, пять встроенных "
+#~ "коллекций (Смотрю, Просмотрено, В планах, Отложено, Брошено) и позиции "
+#~ "просмотра серий синхронизируются с сервером в обе стороны — автоматически "
+#~ "в фоне, а ожидающие изменения ставятся в очередь и не теряются без "
+#~ "интернета или между перезапусками. При истёкшей сессии баннер предложит "
+#~ "войти снова."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:154
-msgid ""
-"Adult content gating. 18+ titles ship with blurred posters and a "
-"confirmation dialog before opening the release page, with a global \"don't "
-"show again\" opt-out persisted in GSettings. Content rating updated "
-"accordingly."
-msgstr ""
-"Контроль взрослого контента. Постеры тайтлов 18+ размыты, перед открытием "
-"страницы показывается диалог подтверждения с глобальной опцией «больше не "
-"показывать». Возрастной рейтинг обновлён соответствующим образом."
+#~ msgid ""
+#~ "Profile view. New profile page with parallax hero image, server avatar "
+#~ "with initials fallback, collection stat cards with count-up animation, "
+#~ "total titles and watched episodes counters, pending-ops indicator with "
+#~ "retry, manual sync and logout buttons, and a one-click local data reset. "
+#~ "The left sidebar gains a bottom-pinned auth row showing nickname and last "
+#~ "sync time, with an animated progress indicator while a sync is running."
+#~ msgstr ""
+#~ "Экран профиля. Новая страница профиля с параллакс-изображением, серверным "
+#~ "аватаром с запасным вариантом по инициалам, карточками коллекций с "
+#~ "анимацией счётчиков, счётчиками всего тайтлов и просмотренных серий, "
+#~ "индикатором ожидающих операций с повтором, кнопками синхронизации и "
+#~ "выхода и сбросом локальных данных в один клик. В левой панели внизу "
+#~ "закреплена строка аккаунта с никнеймом и временем последней "
+#~ "синхронизации, с анимированным индикатором во время синхронизации."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:155
-msgid ""
-"Catalog improvements. Pull-to-refresh on mobile with tinted spinner and "
-"elevated headerbar, dedicated refresh button on desktop, viewport-sized "
-"loading that prefetches more cards as the window grows, mobile-only touchpad "
-"scroll filter to avoid accidental refreshes."
-msgstr ""
-"Улучшения каталога. Pull-to-refresh на мобильных с окрашенным индикатором и "
-"приподнятой панелью, отдельная кнопка обновления на десктопе, загрузка "
-"размером с вьюпорт с подгрузкой карточек при увеличении окна, фильтр "
-"прокрутки тачпада только на мобильных против случайных обновлений."
+#~ msgid ""
+#~ "Smart collections. Built-in collection tags carry a cloud badge when "
+#~ "synced. Mutex enforcement on collection swaps surfaces a toast when a "
+#~ "release moves out of its previous collection. Auto-collection logic moves "
+#~ "releases between Watching/Watched/Postponed/Abandoned based on watch "
+#~ "activity and an idle scan — 30-day pause and 180-day abandon thresholds, "
+#~ "all toggleable in preferences. \"Mark all watched\" and \"Unmark all\" "
+#~ "episode bulk actions on the release page."
+#~ msgstr ""
+#~ "Умные коллекции. Синхронизированные встроенные коллекции отмечены "
+#~ "облачным значком. При смене коллекции уведомление сообщает о перемещении "
+#~ "релиза из предыдущей. Автоколлекции перемещают релизы между Смотрю/"
+#~ "Просмотрено/Отложено/Брошено по активности просмотра и фоновому "
+#~ "сканированию — пороги 30 дней для отложено и 180 дней для брошено, всё "
+#~ "настраивается в параметрах. Массовые действия «Отметить все серии» и "
+#~ "«Снять отметки» на странице релиза."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:156
-msgid ""
-"Adaptive layout. Edge-to-edge profile on mobile with a transparent header "
-"bar, bottom-sheet navigation accommodating the auth row."
-msgstr ""
-"Адаптивная вёрстка. Профиль во всю ширину на мобильных с прозрачной панелью, "
-"нижняя навигация с учётом строки аккаунта."
+#~ msgid ""
+#~ "Player. Playback speed control from 0.5x to 2.5x with natural-sounding "
+#~ "audio (contributed by @utlark). Screen rotation button for vertical "
+#~ "content on convertible devices. Episode IDs threaded through watch "
+#~ "position storage for cross-device timecode sync."
+#~ msgstr ""
+#~ "Плеер. Выбор скорости воспроизведения от 0.5x до 2.5x со звуком без "
+#~ "искажений (спасибо @utlark). Кнопка поворота экрана для вертикального "
+#~ "видео на устройствах-трансформерах. ID эпизодов встроены в хранилище "
+#~ "позиций просмотра для синхронизации таймкодов между устройствами."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:157
-msgid ""
-"UI polish. All grid cards — releases, tags, genres and franchises — glow on "
-"hover with the same animated halo as episode cards, and release cards add an "
-"Ambilight-style under-glow tinted by the poster's own colors."
-msgstr ""
-"Полировка интерфейса. Все карточки сетки — релизы, теги, жанры и франшизы — "
-"светятся при наведении тем же анимированным ореолом, что и карточки серий, а "
-"карточки релизов дополнительно подсвечиваются снизу в стиле Ambilight, "
-"подхватывая цвета обложки."
+#~ msgid ""
+#~ "Brand refresh. New scalable and symbolic app icons plus a refreshed brand "
+#~ "color palette (contributed by @gingercat). Built-in tags use emoji icons "
+#~ "with theme-aware color tints from the GNOME HIG palette A. Bundled "
+#~ "symbolic icons namespaced under the app ID to avoid collisions."
+#~ msgstr ""
+#~ "Обновление бренда. Новые масштабируемые и символьные иконки приложения и "
+#~ "обновлённая фирменная палитра (спасибо @gingercat). Встроенные теги "
+#~ "используют эмодзи-значки с цветовыми акцентами из палитры GNOME HIG. "
+#~ "Символьные иконки встроены в ресурсы под пространством имён приложения во "
+#~ "избежание конфликтов."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:158
-msgid ""
-"Stability. The sync engine was hardened through a full audit and live "
-"testing: pending changes can no longer get stuck, server watch positions "
-"pull down correctly (with a one-time library reindex on first login), and "
-"only locally changed positions are pushed. Destructive actions — logout, "
-"unmark-all, data reset, \"Keep server\" merge — now ask for confirmation. An "
-"experimental macOS build with media keys and Now Playing integration joins "
-"the Linux release (contributed by Anton Palgunov)."
-msgstr ""
-"Стабильность. Движок синхронизации укреплён после полного аудита и живого "
-"тестирования: ожидающие изменения больше не могут застрять, серверные "
-"позиции просмотра загружаются корректно (с одноразовой реиндексацией "
-"библиотеки при первом входе), а отправляются только локально изменённые "
-"позиции. Деструктивные действия — выход, снятие отметок, сброс данных, "
-"слияние «Оставить серверные» — теперь требуют подтверждения. "
-"Экспериментальная macOS-сборка с медиаклавишами и интеграцией Now Playing "
-"(спасибо Антону Пальгунову) присоединяется к Linux-релизу."
+#~ msgid ""
+#~ "Adult content gating. 18+ titles ship with blurred posters and a "
+#~ "confirmation dialog before opening the release page, with a global "
+#~ "\"don't show again\" opt-out persisted in GSettings. Content rating "
+#~ "updated accordingly."
+#~ msgstr ""
+#~ "Контроль взрослого контента. Постеры тайтлов 18+ размыты, перед открытием "
+#~ "страницы показывается диалог подтверждения с глобальной опцией «больше не "
+#~ "показывать». Возрастной рейтинг обновлён соответствующим образом."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:159
-msgid ""
-"Translations. Russian translation refreshed and completed for all new sync "
-"and profile strings."
-msgstr ""
-"Переводы. Русский перевод обновлён и дополнен для всех новых строк "
-"синхронизации и профиля."
+#~ msgid ""
+#~ "Catalog improvements. Pull-to-refresh on mobile with tinted spinner and "
+#~ "elevated headerbar, dedicated refresh button on desktop, viewport-sized "
+#~ "loading that prefetches more cards as the window grows, mobile-only "
+#~ "touchpad scroll filter to avoid accidental refreshes."
+#~ msgstr ""
+#~ "Улучшения каталога. Pull-to-refresh на мобильных с окрашенным индикатором "
+#~ "и приподнятой панелью, отдельная кнопка обновления на десктопе, загрузка "
+#~ "размером с вьюпорт с подгрузкой карточек при увеличении окна, фильтр "
+#~ "прокрутки тачпада только на мобильных против случайных обновлений."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:164
-msgid ""
-"Removed light theme screenshot variants — AppStream does not support "
-"grouping by color scheme, so only dark theme screenshots are kept for a "
-"cleaner app listing."
-msgstr ""
-"Убраны скриншоты светлой темы — AppStream не поддерживает группировку по "
-"цветовой схеме, поэтому оставлены только скриншоты тёмной темы для более "
-"аккуратного представления приложения."
+#~ msgid ""
+#~ "Adaptive layout. Edge-to-edge profile on mobile with a transparent header "
+#~ "bar, bottom-sheet navigation accommodating the auth row."
+#~ msgstr ""
+#~ "Адаптивная вёрстка. Профиль во всю ширину на мобильных с прозрачной "
+#~ "панелью, нижняя навигация с учётом строки аккаунта."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:169
-msgid ""
-"Home button on nested navigation pages — quickly return to the main screen "
-"from deep release, genre, franchise or tag drill-downs. Hidden on the first "
-"level where back already leads home."
-msgstr ""
-"Кнопка «Домой» на вложенных страницах навигации — быстрый возврат на главный "
-"экран из глубокой навигации по релизам, жанрам, франшизам и тегам. Скрыта на "
-"первом уровне, где кнопка «Назад» уже ведёт домой."
+#~ msgid ""
+#~ "UI polish. All grid cards — releases, tags, genres and franchises — glow "
+#~ "on hover with the same animated halo as episode cards, and release cards "
+#~ "add an Ambilight-style under-glow tinted by the poster's own colors."
+#~ msgstr ""
+#~ "Полировка интерфейса. Все карточки сетки — релизы, теги, жанры и франшизы "
+#~ "— светятся при наведении тем же анимированным ореолом, что и карточки "
+#~ "серий, а карточки релизов дополнительно подсвечиваются снизу в стиле "
+#~ "Ambilight, подхватывая цвета обложки."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:170
-msgid ""
-"Fixed bottom bar overlapping the last card in mobile layout. Genres and "
-"franchises now show an end-of-list indicator after all items load."
-msgstr ""
-"Исправлено перекрытие последней карточки нижней панелью в мобильной "
-"компоновке. Жанры и франшизы теперь показывают индикатор конца списка после "
-"загрузки всех элементов."
+#~ msgid ""
+#~ "Stability. The sync engine was hardened through a full audit and live "
+#~ "testing: pending changes can no longer get stuck, server watch positions "
+#~ "pull down correctly (with a one-time library reindex on first login), and "
+#~ "only locally changed positions are pushed. Destructive actions — logout, "
+#~ "unmark-all, data reset, \"Keep server\" merge — now ask for confirmation. "
+#~ "An experimental macOS build with media keys and Now Playing integration "
+#~ "joins the Linux release (contributed by Anton Palgunov)."
+#~ msgstr ""
+#~ "Стабильность. Движок синхронизации укреплён после полного аудита и живого "
+#~ "тестирования: ожидающие изменения больше не могут застрять, серверные "
+#~ "позиции просмотра загружаются корректно (с одноразовой реиндексацией "
+#~ "библиотеки при первом входе), а отправляются только локально изменённые "
+#~ "позиции. Деструктивные действия — выход, снятие отметок, сброс данных, "
+#~ "слияние «Оставить серверные» — теперь требуют подтверждения. "
+#~ "Экспериментальная macOS-сборка с медиаклавишами и интеграцией Now Playing "
+#~ "(спасибо Антону Пальгунову) присоединяется к Linux-релизу."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:171
-msgid ""
-"Card labels clamped to 252px and the grid wrapped in Adw.Clamp(1600) so "
-"titles stay close to posters on wide screens."
-msgstr ""
-"Подписи карточек ограничены до 252px, сетка обёрнута в Adw.Clamp(1600), "
-"чтобы названия оставались рядом с постерами на широких экранах."
+#~ msgid ""
+#~ "Translations. Russian translation refreshed and completed for all new "
+#~ "sync and profile strings."
+#~ msgstr ""
+#~ "Переводы. Русский перевод обновлён и дополнен для всех новых строк "
+#~ "синхронизации и профиля."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:172
-msgid ""
-"Smoother release page transitions — heavy widget construction deferred to "
-"the shown signal instead of blocking during the animation. Accent color "
-"extraction moved to idle callback. Loading spinner fills the viewport until "
-"episodes appear, preventing poster resize jumps."
-msgstr ""
-"Плавные переходы на страницу релиза — тяжёлое построение виджетов отложено "
-"до сигнала shown вместо блокировки во время анимации. Извлечение акцентного "
-"цвета перенесено в idle-колбэк. Спиннер загрузки заполняет область просмотра "
-"до появления серий, предотвращая скачки при изменении размера постера."
+#~ msgid ""
+#~ "Removed light theme screenshot variants — AppStream does not support "
+#~ "grouping by color scheme, so only dark theme screenshots are kept for a "
+#~ "cleaner app listing."
+#~ msgstr ""
+#~ "Убраны скриншоты светлой темы — AppStream не поддерживает группировку по "
+#~ "цветовой схеме, поэтому оставлены только скриншоты тёмной темы для более "
+#~ "аккуратного представления приложения."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:173
-msgid ""
-"Added 23 screenshots to metainfo covering all views in light and dark "
-"themes, desktop and mobile layouts."
-msgstr ""
-"Добавлены 23 скриншота в metainfo, охватывающие все экраны в светлой и "
-"тёмной темах, десктопной и мобильной компоновках."
+#~ msgid ""
+#~ "Home button on nested navigation pages — quickly return to the main "
+#~ "screen from deep release, genre, franchise or tag drill-downs. Hidden on "
+#~ "the first level where back already leads home."
+#~ msgstr ""
+#~ "Кнопка «Домой» на вложенных страницах навигации — быстрый возврат на "
+#~ "главный экран из глубокой навигации по релизам, жанрам, франшизам и "
+#~ "тегам. Скрыта на первом уровне, где кнопка «Назад» уже ведёт домой."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:178
-msgid ""
-"Added Russian content notice to description and keywords to metainfo. "
-"Clarified in README that API content is in Russian."
-msgstr ""
-"Добавлено уведомление о русскоязычном контенте в описание и ключевые слова "
-"metainfo. Уточнено в README, что контент API на русском языке."
+#~ msgid ""
+#~ "Fixed bottom bar overlapping the last card in mobile layout. Genres and "
+#~ "franchises now show an end-of-list indicator after all items load."
+#~ msgstr ""
+#~ "Исправлено перекрытие последней карточки нижней панелью в мобильной "
+#~ "компоновке. Жанры и франшизы теперь показывают индикатор конца списка "
+#~ "после загрузки всех элементов."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:183
-msgid ""
-"Preparing for Flathub publication. Added English README and separate Russian "
-"translation for multilingual repository support. Fixed minimum dependency "
-"versions in documentation (Libadwaita &gt;= 1.6, GStreamer &gt;= 1.24). "
-"Fixed translate URL in metainfo pointing to wrong branch."
-msgstr ""
-"Подготовка к публикации на Flathub. Добавлен английский README и отдельный "
-"русский перевод для мультиязычной поддержки репозитория. Исправлены "
-"минимальные версии зависимостей в документации (Libadwaita >= 1.6, GStreamer "
-">= 1.24). Исправлен URL переводов в metainfo, указывавший на неверную ветку."
+#~ msgid ""
+#~ "Card labels clamped to 252px and the grid wrapped in Adw.Clamp(1600) so "
+#~ "titles stay close to posters on wide screens."
+#~ msgstr ""
+#~ "Подписи карточек ограничены до 252px, сетка обёрнута в Adw.Clamp(1600), "
+#~ "чтобы названия оставались рядом с постерами на широких экранах."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:188
-msgid ""
-"Fixed release page not loading content — deferred initialization via GLib."
-"idle_add was cancelled by NavigationView internal map/unmap cycle during "
-"push animation. Now uses the showing signal which fires after the transition "
-"completes."
-msgstr ""
-"Исправлена незагрузка контента страницы релиза — отложенная инициализация "
-"через GLib.idle_add отменялась внутренним циклом map/unmap NavigationView во "
-"время push-анимации. Теперь используется сигнал showing, который срабатывает "
-"после завершения перехода."
+#~ msgid ""
+#~ "Smoother release page transitions — heavy widget construction deferred to "
+#~ "the shown signal instead of blocking during the animation. Accent color "
+#~ "extraction moved to idle callback. Loading spinner fills the viewport "
+#~ "until episodes appear, preventing poster resize jumps."
+#~ msgstr ""
+#~ "Плавные переходы на страницу релиза — тяжёлое построение виджетов "
+#~ "отложено до сигнала shown вместо блокировки во время анимации. Извлечение "
+#~ "акцентного цвета перенесено в idle-колбэк. Спиннер загрузки заполняет "
+#~ "область просмотра до появления серий, предотвращая скачки при изменении "
+#~ "размера постера."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:193
-msgid ""
-"Search dialog — full-featured search with category tabs (anime, genres, "
-"franchises, tags), animated scroll tracking, smart tag filtering, ongoing "
-"release refresh, episode progress display, and configurable category order. "
-"Keyboard navigation with Escape to close and category tab click-to-scroll."
-msgstr ""
-"Диалог поиска — полнофункциональный поиск с вкладками категорий (аниме, "
-"жанры, франшизы, теги), анимированным отслеживанием скролла, умной "
-"фильтрацией по тегам, обновлением онгоингов, отображением прогресса серий и "
-"настраиваемым порядком категорий. Клавиатурная навигация: Escape для "
-"закрытия и клик по вкладке для прокрутки."
+#~ msgid ""
+#~ "Added 23 screenshots to metainfo covering all views in light and dark "
+#~ "themes, desktop and mobile layouts."
+#~ msgstr ""
+#~ "Добавлены 23 скриншота в metainfo, охватывающие все экраны в светлой и "
+#~ "тёмной темах, десктопной и мобильной компоновках."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:194
-msgid ""
-"Redesigned preferences — blur unwatched episodes toggle, search category "
-"ordering with drag-and-drop, storage page reorganized into Cache and User "
-"Data groups with inline clear buttons. All reorderable lists use GNOME-style "
-"drag handles."
-msgstr ""
-"Обновлённые настройки — переключатель размытия непросмотренных серий, "
-"настройка порядка категорий поиска перетаскиванием, страница хранилища "
-"разделена на группы «Кэш» и «Данные пользователя» с встроенными кнопками "
-"очистки. Все переупорядочиваемые списки используют ручки перетаскивания в "
-"стиле GNOME."
+#~ msgid ""
+#~ "Added Russian content notice to description and keywords to metainfo. "
+#~ "Clarified in README that API content is in Russian."
+#~ msgstr ""
+#~ "Добавлено уведомление о русскоязычном контенте в описание и ключевые "
+#~ "слова metainfo. Уточнено в README, что контент API на русском языке."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:195
-msgid ""
-"Watch progress improvements — 90%% watched threshold marks episodes as "
-"completed across the app (release page, search dialog, progress bars, "
-"checkmarks). Near-end detection replaces fixed-seconds threshold."
-msgstr ""
-"Улучшения прогресса просмотра — порог 90%% просмотра отмечает серии как "
-"завершённые по всему приложению (страница релиза, поиск, полосы прогресса, "
-"галочки). Определение конца серии заменяет фиксированный порог в секундах."
+#~ msgid ""
+#~ "Preparing for Flathub publication. Added English README and separate "
+#~ "Russian translation for multilingual repository support. Fixed minimum "
+#~ "dependency versions in documentation (Libadwaita &gt;= 1.6, GStreamer "
+#~ "&gt;= 1.24). Fixed translate URL in metainfo pointing to wrong branch."
+#~ msgstr ""
+#~ "Подготовка к публикации на Flathub. Добавлен английский README и "
+#~ "отдельный русский перевод для мультиязычной поддержки репозитория. "
+#~ "Исправлены минимальные версии зависимостей в документации (Libadwaita >= "
+#~ "1.6, GStreamer >= 1.24). Исправлен URL переводов в metainfo, указывавший "
+#~ "на неверную ветку."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:196
-msgid ""
-"Smooth animations — release page content loads after push animation via "
-"deferred initialization, eliminating the stutter in the last pixels of "
-"navigation transitions."
-msgstr ""
-"Плавные анимации — содержимое страницы релиза загружается после анимации "
-"перехода через отложенную инициализацию, устраняя подёргивание в последних "
-"пикселях навигационных переходов."
+#~ msgid ""
+#~ "Fixed release page not loading content — deferred initialization via "
+#~ "GLib.idle_add was cancelled by NavigationView internal map/unmap cycle "
+#~ "during push animation. Now uses the showing signal which fires after the "
+#~ "transition completes."
+#~ msgstr ""
+#~ "Исправлена незагрузка контента страницы релиза — отложенная инициализация "
+#~ "через GLib.idle_add отменялась внутренним циклом map/unmap NavigationView "
+#~ "во время push-анимации. Теперь используется сигнал showing, который "
+#~ "срабатывает после завершения перехода."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:197
-msgid ""
-"Accessibility and polish — player buttons have tooltips for screen readers, "
-"tag color circles use theme-safe borders for light and dark themes, episode "
-"separators adapt to current theme, GSettings enum keys validated with "
-"choices."
-msgstr ""
-"Доступность и полировка — кнопки плеера с подсказками для программ чтения "
-"экрана, рамки цветных кругов тегов адаптируются к светлой и тёмной темам, "
-"разделители серий подстраиваются под текущую тему, строковые ключи GSettings "
-"валидируются через choices."
+#~ msgid ""
+#~ "Search dialog — full-featured search with category tabs (anime, genres, "
+#~ "franchises, tags), animated scroll tracking, smart tag filtering, ongoing "
+#~ "release refresh, episode progress display, and configurable category "
+#~ "order. Keyboard navigation with Escape to close and category tab click-to-"
+#~ "scroll."
+#~ msgstr ""
+#~ "Диалог поиска — полнофункциональный поиск с вкладками категорий (аниме, "
+#~ "жанры, франшизы, теги), анимированным отслеживанием скролла, умной "
+#~ "фильтрацией по тегам, обновлением онгоингов, отображением прогресса серий "
+#~ "и настраиваемым порядком категорий. Клавиатурная навигация: Escape для "
+#~ "закрытия и клик по вкладке для прокрутки."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:198
-msgid ""
-"Reliability — async API callbacks guarded against destroyed widgets, HTTP "
-"4xx errors no longer degrade the client to offline mode, scroll animation "
-"timers properly cleaned up on dialog close, pycairo dependency validated at "
-"build time."
-msgstr ""
-"Надёжность — асинхронные API-колбэки защищены от обращения к уничтоженным "
-"виджетам, HTTP-ошибки 4xx больше не переводят клиент в офлайн-режим, таймеры "
-"анимации скролла корректно очищаются при закрытии диалога, зависимость "
-"pycairo проверяется при сборке."
+#~ msgid ""
+#~ "Redesigned preferences — blur unwatched episodes toggle, search category "
+#~ "ordering with drag-and-drop, storage page reorganized into Cache and User "
+#~ "Data groups with inline clear buttons. All reorderable lists use GNOME-"
+#~ "style drag handles."
+#~ msgstr ""
+#~ "Обновлённые настройки — переключатель размытия непросмотренных серий, "
+#~ "настройка порядка категорий поиска перетаскиванием, страница хранилища "
+#~ "разделена на группы «Кэш» и «Данные пользователя» с встроенными кнопками "
+#~ "очистки. Все переупорядочиваемые списки используют ручки перетаскивания в "
+#~ "стиле GNOME."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:203
-msgid ""
-"Fixed video player not starting — NavigationView internally maps and unmaps "
-"pages during push transitions, which caused the playback idle source to be "
-"cancelled before it could fire."
-msgstr ""
-"Исправлен незапуск видеоплеера — NavigationView внутренне монтирует и "
-"размонтирует страницы во время push-переходов, что приводило к отмене idle-"
-"источника воспроизведения до его срабатывания."
+#~ msgid ""
+#~ "Watch progress improvements — 90%% watched threshold marks episodes as "
+#~ "completed across the app (release page, search dialog, progress bars, "
+#~ "checkmarks). Near-end detection replaces fixed-seconds threshold."
+#~ msgstr ""
+#~ "Улучшения прогресса просмотра — порог 90%% просмотра отмечает серии как "
+#~ "завершённые по всему приложению (страница релиза, поиск, полосы "
+#~ "прогресса, галочки). Определение конца серии заменяет фиксированный порог "
+#~ "в секундах."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:204
-msgid ""
-"Fixed catalog and other views showing infinite spinners on first launch — "
-"the same map/unmap cycle was aborting in-flight API requests and clearing "
-"pending data."
-msgstr ""
-"Исправлены бесконечные спиннеры в каталоге и других видах при первом запуске "
-"— тот же цикл монтирования/размонтирования прерывал текущие API-запросы и "
-"очищал ожидающие данные."
+#~ msgid ""
+#~ "Smooth animations — release page content loads after push animation via "
+#~ "deferred initialization, eliminating the stutter in the last pixels of "
+#~ "navigation transitions."
+#~ msgstr ""
+#~ "Плавные анимации — содержимое страницы релиза загружается после анимации "
+#~ "перехода через отложенную инициализацию, устраняя подёргивание в "
+#~ "последних пикселях навигационных переходов."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:209
-msgid ""
-"Configurable navigation — rearrange, show or hide tabs in the sidebar and "
-"bottom bar. First 3 tabs are shown as buttons, overflow tabs open in a "
-"BottomSheet with drag handle. Changes apply live without restart. Grid and "
-"list display styles for the sheet."
-msgstr ""
-"Настраиваемая навигация — меняйте порядок, скрывайте и показывайте вкладки в "
-"боковой и нижней панели. Первые 3 вкладки отображаются кнопками, остальные "
-"открываются в выдвижной панели. Изменения применяются мгновенно без "
-"перезапуска. Режимы отображения: сетка и список."
+#~ msgid ""
+#~ "Accessibility and polish — player buttons have tooltips for screen "
+#~ "readers, tag color circles use theme-safe borders for light and dark "
+#~ "themes, episode separators adapt to current theme, GSettings enum keys "
+#~ "validated with choices."
+#~ msgstr ""
+#~ "Доступность и полировка — кнопки плеера с подсказками для программ чтения "
+#~ "экрана, рамки цветных кругов тегов адаптируются к светлой и тёмной темам, "
+#~ "разделители серий подстраиваются под текущую тему, строковые ключи "
+#~ "GSettings валидируются через choices."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:210
-msgid ""
-"Stability fixes — idle source tracking and cleanup on view unmap prevents "
-"use-after-free crashes, GStreamer bus signal handlers are properly "
-"disconnected on player cleanup, API callbacks are always invoked even in "
-"offline error paths, and duplicate GLib.source_remove calls have been "
-"eliminated."
-msgstr ""
-"Исправления стабильности — отслеживание idle-источников и очистка при "
-"уничтожении виджетов предотвращает краши, обработчики сигналов GStreamer "
-"корректно отключаются при очистке плеера, API-колбэки вызываются даже при "
-"ошибках в офлайн-режиме, устранены дублирующиеся вызовы GLib.source_remove."
+#~ msgid ""
+#~ "Reliability — async API callbacks guarded against destroyed widgets, HTTP "
+#~ "4xx errors no longer degrade the client to offline mode, scroll animation "
+#~ "timers properly cleaned up on dialog close, pycairo dependency validated "
+#~ "at build time."
+#~ msgstr ""
+#~ "Надёжность — асинхронные API-колбэки защищены от обращения к уничтоженным "
+#~ "виджетам, HTTP-ошибки 4xx больше не переводят клиент в офлайн-режим, "
+#~ "таймеры анимации скролла корректно очищаются при закрытии диалога, "
+#~ "зависимость pycairo проверяется при сборке."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:211
-msgid ""
-"Code quality — release detail page decomposed into focused helper modules "
-"(episodes, related releases, tags), genre and franchise views unified under "
-"a shared base class, storage modules consolidated with shared atomic write, "
-"and widget-level tests added for views and widgets."
-msgstr ""
-"Качество кода — страница релиза декомпозирована на модули (серии, связанные "
-"релизы, теги), жанры и франшизы объединены через общий базовый класс, "
-"хранилище консолидировано с общей атомарной записью, добавлены виджет-тесты."
+#~ msgid ""
+#~ "Fixed video player not starting — NavigationView internally maps and "
+#~ "unmaps pages during push transitions, which caused the playback idle "
+#~ "source to be cancelled before it could fire."
+#~ msgstr ""
+#~ "Исправлен незапуск видеоплеера — NavigationView внутренне монтирует и "
+#~ "размонтирует страницы во время push-переходов, что приводило к отмене "
+#~ "idle-источника воспроизведения до его срабатывания."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:212
-msgid ""
-"Visual polish — adaptive tag pills switch between full and compact mode "
-"based on available space, SVG icon replaces text plus on tag badges, double "
-"hover background on sheet grid items removed, native BottomSheet animation "
-"with custom drag handle pills."
-msgstr ""
-"Визуальные улучшения — адаптивные пилюли тегов переключаются между полным и "
-"компактным режимом, SVG-иконка вместо текстового «+» на бейджах тегов, убран "
-"двойной фон наведения на элементах панели, нативная анимация выдвижной "
-"панели."
+#~ msgid ""
+#~ "Fixed catalog and other views showing infinite spinners on first launch — "
+#~ "the same map/unmap cycle was aborting in-flight API requests and clearing "
+#~ "pending data."
+#~ msgstr ""
+#~ "Исправлены бесконечные спиннеры в каталоге и других видах при первом "
+#~ "запуске — тот же цикл монтирования/размонтирования прерывал текущие API-"
+#~ "запросы и очищал ожидающие данные."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:217
-msgid ""
-"Bugfix: renamed action icons with app_id prefix (net.armatik.Kitsune.*) to "
-"prevent file conflicts with other applications when installed to the shared "
-"icon directory."
-msgstr ""
-"Исправление: иконки действий переименованы с префиксом app_id (net.armatik."
-"Kitsune.*) для предотвращения файловых конфликтов с другими приложениями при "
-"установке в общий каталог иконок."
+#~ msgid ""
+#~ "Configurable navigation — rearrange, show or hide tabs in the sidebar and "
+#~ "bottom bar. First 3 tabs are shown as buttons, overflow tabs open in a "
+#~ "BottomSheet with drag handle. Changes apply live without restart. Grid "
+#~ "and list display styles for the sheet."
+#~ msgstr ""
+#~ "Настраиваемая навигация — меняйте порядок, скрывайте и показывайте "
+#~ "вкладки в боковой и нижней панели. Первые 3 вкладки отображаются "
+#~ "кнопками, остальные открываются в выдвижной панели. Изменения применяются "
+#~ "мгновенно без перезапуска. Режимы отображения: сетка и список."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:222
-msgid ""
-"Tags and favorites — a new system for organizing your library. Create custom "
-"tags with emoji or colored icons, assign them to any release via the star "
-"button on the release page, and browse tagged collections in the new "
-"\"Favorites &amp; Tags\" tab. Tags are displayed as compact badges on "
-"catalog cards and as interactive pills on release pages. The tag creation "
-"dialog features an Adw.ToggleGroup switcher between emoji and color modes "
-"with inline icon chooser, color ring picker, duplicate name validation, and "
-"auto-generated names for color tags. Tag view supports both card grid and "
-"list modes with persistent mode preference. Tags can be deleted from the "
-"header bar or list view with a confirmation dialog, and changes propagate "
-"instantly to all visible cards."
-msgstr ""
-"Теги и избранное — новая система организации библиотеки. Создавайте теги с "
-"эмодзи или цветными иконками, назначайте их любому релизу через кнопку-"
-"звезду на странице релиза и просматривайте коллекции по тегам на новой "
-"вкладке «Избранное и теги». Теги отображаются как компактные бейджи на "
-"карточках каталога и как интерактивные пилюли на страницах релизов. Диалог "
-"создания тега с переключателем между режимами эмодзи и цвета, встроенным "
-"выбором иконки, палитрой цветов, проверкой дубликатов и автогенерацией "
-"названий для цветовых тегов. Режим просмотра тегов (карточки/список) "
-"сохраняется между сессиями. Теги можно удалять из заголовка или списка с "
-"диалогом подтверждения, изменения мгновенно обновляются на всех карточках."
+#~ msgid ""
+#~ "Stability fixes — idle source tracking and cleanup on view unmap prevents "
+#~ "use-after-free crashes, GStreamer bus signal handlers are properly "
+#~ "disconnected on player cleanup, API callbacks are always invoked even in "
+#~ "offline error paths, and duplicate GLib.source_remove calls have been "
+#~ "eliminated."
+#~ msgstr ""
+#~ "Исправления стабильности — отслеживание idle-источников и очистка при "
+#~ "уничтожении виджетов предотвращает краши, обработчики сигналов GStreamer "
+#~ "корректно отключаются при очистке плеера, API-колбэки вызываются даже при "
+#~ "ошибках в офлайн-режиме, устранены дублирующиеся вызовы "
+#~ "GLib.source_remove."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:223
-msgid ""
-"Episode watch progress tracking — progress bars appear on episode cards and "
-"list rows showing how much of each episode has been watched. Completed "
-"episodes are marked with an accent-colored checkmark. Unwatched episode "
-"previews can be blurred (configurable in preferences). Episodes can be "
-"filtered by watched/unwatched status using toggle buttons. Preview images "
-"show a loading spinner while loading and a placeholder icon when "
-"unavailable. Progress is refreshed automatically when returning from the "
-"player."
-msgstr ""
-"Отслеживание прогресса просмотра серий — полосы прогресса на карточках и "
-"строках серий показывают, сколько просмотрено. Просмотренные серии "
-"отмечаются галочкой акцентного цвета. Превью непросмотренных серий можно "
-"размыть (настраивается в параметрах). Серии можно фильтровать по статусу "
-"просмотра. Превью показывают спиннер при загрузке и иконку-заглушку при "
-"недоступности. Прогресс обновляется автоматически при возврате из плеера."
+#~ msgid ""
+#~ "Code quality — release detail page decomposed into focused helper modules "
+#~ "(episodes, related releases, tags), genre and franchise views unified "
+#~ "under a shared base class, storage modules consolidated with shared "
+#~ "atomic write, and widget-level tests added for views and widgets."
+#~ msgstr ""
+#~ "Качество кода — страница релиза декомпозирована на модули (серии, "
+#~ "связанные релизы, теги), жанры и франшизы объединены через общий базовый "
+#~ "класс, хранилище консолидировано с общей атомарной записью, добавлены "
+#~ "виджет-тесты."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:224
-msgid ""
-"Redesigned filter panel — the filter dialog has been replaced with a sliding "
-"side panel (OverlaySplitView) that overlays the entire window. Filters auto-"
-"apply with a 1-second debounce, genres and year ranges update "
-"asynchronously, and redundant catalog reloads on unchanged filters are "
-"suppressed."
-msgstr ""
-"Обновлённая панель фильтров — диалог фильтров заменён на выдвижную боковую "
-"панель, перекрывающую всё окно. Фильтры применяются автоматически с "
-"задержкой в 1 секунду, жанры и диапазон годов обновляются асинхронно, лишние "
-"перезагрузки каталога при неизменённых фильтрах подавляются."
+#~ msgid ""
+#~ "Visual polish — adaptive tag pills switch between full and compact mode "
+#~ "based on available space, SVG icon replaces text plus on tag badges, "
+#~ "double hover background on sheet grid items removed, native BottomSheet "
+#~ "animation with custom drag handle pills."
+#~ msgstr ""
+#~ "Визуальные улучшения — адаптивные пилюли тегов переключаются между полным "
+#~ "и компактным режимом, SVG-иконка вместо текстового «+» на бейджах тегов, "
+#~ "убран двойной фон наведения на элементах панели, нативная анимация "
+#~ "выдвижной панели."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:225
-msgid ""
-"Genre navigation from release pages — clicking a genre chip on a release "
-"page now opens that genre's releases as a NavigationPage with a back button, "
-"instead of switching to the Genres tab. Genre chips have hover effects."
-msgstr ""
-"Навигация по жанрам со страницы релиза — клик на жанр открывает релизы этого "
-"жанра как отдельную страницу с кнопкой «назад», вместо переключения на "
-"вкладку жанров. Чипы жанров с эффектом наведения."
+#~ msgid ""
+#~ "Bugfix: renamed action icons with app_id prefix (net.armatik.Kitsune.*) "
+#~ "to prevent file conflicts with other applications when installed to the "
+#~ "shared icon directory."
+#~ msgstr ""
+#~ "Исправление: иконки действий переименованы с префиксом app_id "
+#~ "(net.armatik.Kitsune.*) для предотвращения файловых конфликтов с другими "
+#~ "приложениями при установке в общий каталог иконок."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:226
-msgid ""
-"Dynamic release page tabs — empty tabs (related releases, team, torrents) "
-"are hidden automatically instead of showing blank placeholders. Tabs appear "
-"dynamically when async data arrives."
-msgstr ""
-"Динамические вкладки страницы релиза — пустые вкладки (связанные релизы, "
-"команда, торренты) скрываются автоматически. Вкладки появляются динамически "
-"при получении данных."
+#~ msgid ""
+#~ "Tags and favorites — a new system for organizing your library. Create "
+#~ "custom tags with emoji or colored icons, assign them to any release via "
+#~ "the star button on the release page, and browse tagged collections in the "
+#~ "new \"Favorites &amp; Tags\" tab. Tags are displayed as compact badges on "
+#~ "catalog cards and as interactive pills on release pages. The tag creation "
+#~ "dialog features an Adw.ToggleGroup switcher between emoji and color modes "
+#~ "with inline icon chooser, color ring picker, duplicate name validation, "
+#~ "and auto-generated names for color tags. Tag view supports both card grid "
+#~ "and list modes with persistent mode preference. Tags can be deleted from "
+#~ "the header bar or list view with a confirmation dialog, and changes "
+#~ "propagate instantly to all visible cards."
+#~ msgstr ""
+#~ "Теги и избранное — новая система организации библиотеки. Создавайте теги "
+#~ "с эмодзи или цветными иконками, назначайте их любому релизу через кнопку-"
+#~ "звезду на странице релиза и просматривайте коллекции по тегам на новой "
+#~ "вкладке «Избранное и теги». Теги отображаются как компактные бейджи на "
+#~ "карточках каталога и как интерактивные пилюли на страницах релизов. "
+#~ "Диалог создания тега с переключателем между режимами эмодзи и цвета, "
+#~ "встроенным выбором иконки, палитрой цветов, проверкой дубликатов и "
+#~ "автогенерацией названий для цветовых тегов. Режим просмотра тегов "
+#~ "(карточки/список) сохраняется между сессиями. Теги можно удалять из "
+#~ "заголовка или списка с диалогом подтверждения, изменения мгновенно "
+#~ "обновляются на всех карточках."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:227
-msgid ""
-"Visual improvements — smooth CSS hover transitions (200ms ease-out-quad) "
-"across flowbox items, sidebar rows, navigation tabs, player buttons, and "
-"filter chips. Watch progress bar increased to 4px with accent color for "
-"better visibility. Tag cards with centered titles and emoji background blur "
-"effects."
-msgstr ""
-"Визуальные улучшения — плавные CSS-анимации наведения (200мс) на элементах "
-"каталога, боковой панели, вкладках, кнопках плеера и чипах фильтров. Полоса "
-"прогресса увеличена до 4px с акцентным цветом. Карточки тегов с "
-"центрированными заголовками и размытым эмодзи-фоном."
+#~ msgid ""
+#~ "Episode watch progress tracking — progress bars appear on episode cards "
+#~ "and list rows showing how much of each episode has been watched. "
+#~ "Completed episodes are marked with an accent-colored checkmark. Unwatched "
+#~ "episode previews can be blurred (configurable in preferences). Episodes "
+#~ "can be filtered by watched/unwatched status using toggle buttons. Preview "
+#~ "images show a loading spinner while loading and a placeholder icon when "
+#~ "unavailable. Progress is refreshed automatically when returning from the "
+#~ "player."
+#~ msgstr ""
+#~ "Отслеживание прогресса просмотра серий — полосы прогресса на карточках и "
+#~ "строках серий показывают, сколько просмотрено. Просмотренные серии "
+#~ "отмечаются галочкой акцентного цвета. Превью непросмотренных серий можно "
+#~ "размыть (настраивается в параметрах). Серии можно фильтровать по статусу "
+#~ "просмотра. Превью показывают спиннер при загрузке и иконку-заглушку при "
+#~ "недоступности. Прогресс обновляется автоматически при возврате из плеера."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:228
-msgid ""
-"Player stability — fixed player cleanup on navigation back by removing "
-"unreliable hiding/unmap signals. Cleanup now fires only via explicit back "
-"button, NavigationView pop, and window close. Idempotent cleanup prevents "
-"double-stop issues."
-msgstr ""
-"Стабильность плеера — исправлена очистка плеера при навигации назад. Очистка "
-"происходит только через кнопку «назад», сигнал NavigationView и закрытие "
-"окна. Идемпотентная очистка предотвращает двойную остановку."
+#~ msgid ""
+#~ "Redesigned filter panel — the filter dialog has been replaced with a "
+#~ "sliding side panel (OverlaySplitView) that overlays the entire window. "
+#~ "Filters auto-apply with a 1-second debounce, genres and year ranges "
+#~ "update asynchronously, and redundant catalog reloads on unchanged filters "
+#~ "are suppressed."
+#~ msgstr ""
+#~ "Обновлённая панель фильтров — диалог фильтров заменён на выдвижную "
+#~ "боковую панель, перекрывающую всё окно. Фильтры применяются автоматически "
+#~ "с задержкой в 1 секунду, жанры и диапазон годов обновляются асинхронно, "
+#~ "лишние перезагрузки каталога при неизменённых фильтрах подавляются."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:229
-msgid ""
-"Infrastructure — centralized AniLibria API URLs into a single constants "
-"file. Image download limit increased from 10 MB to 30 MB. Tags statistics "
-"and clear button added to preferences. Repository moved to alt-gnome "
-"organization, project Telegram channel and chat added."
-msgstr ""
-"Инфраструктура — URL-адреса API централизованы в один файл констант. Лимит "
-"загрузки изображений увеличен с 10 МБ до 30 МБ. Статистика тегов и кнопка "
-"очистки добавлены в настройки. Репозиторий перенесён в организацию alt-"
-"gnome, добавлены Telegram-канал и чат проекта."
+#~ msgid ""
+#~ "Genre navigation from release pages — clicking a genre chip on a release "
+#~ "page now opens that genre's releases as a NavigationPage with a back "
+#~ "button, instead of switching to the Genres tab. Genre chips have hover "
+#~ "effects."
+#~ msgstr ""
+#~ "Навигация по жанрам со страницы релиза — клик на жанр открывает релизы "
+#~ "этого жанра как отдельную страницу с кнопкой «назад», вместо переключения "
+#~ "на вкладку жанров. Чипы жанров с эффектом наведения."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:234
-msgid ""
-"Major update with genres, franchises, tabbed release page, Blueprint UI, "
-"accent colors, offline mode, and full Russian translation."
-msgstr ""
-"Крупное обновление: жанры, франшизы, страница релиза с вкладками, Blueprint "
-"UI, акцентные цвета, офлайн-режим и полный перевод на русский язык."
+#~ msgid ""
+#~ "Dynamic release page tabs — empty tabs (related releases, team, torrents) "
+#~ "are hidden automatically instead of showing blank placeholders. Tabs "
+#~ "appear dynamically when async data arrives."
+#~ msgstr ""
+#~ "Динамические вкладки страницы релиза — пустые вкладки (связанные релизы, "
+#~ "команда, торренты) скрываются автоматически. Вкладки появляются "
+#~ "динамически при получении данных."
 
-#: data/net.armatik.Kitsune.metainfo.xml.in:239
-msgid "Initial release with catalog, search, and video player."
-msgstr "Первый выпуск с каталогом, поиском и видеоплеером."
+#~ msgid ""
+#~ "Visual improvements — smooth CSS hover transitions (200ms ease-out-quad) "
+#~ "across flowbox items, sidebar rows, navigation tabs, player buttons, and "
+#~ "filter chips. Watch progress bar increased to 4px with accent color for "
+#~ "better visibility. Tag cards with centered titles and emoji background "
+#~ "blur effects."
+#~ msgstr ""
+#~ "Визуальные улучшения — плавные CSS-анимации наведения (200мс) на "
+#~ "элементах каталога, боковой панели, вкладках, кнопках плеера и чипах "
+#~ "фильтров. Полоса прогресса увеличена до 4px с акцентным цветом. Карточки "
+#~ "тегов с центрированными заголовками и размытым эмодзи-фоном."
+
+#~ msgid ""
+#~ "Player stability — fixed player cleanup on navigation back by removing "
+#~ "unreliable hiding/unmap signals. Cleanup now fires only via explicit back "
+#~ "button, NavigationView pop, and window close. Idempotent cleanup prevents "
+#~ "double-stop issues."
+#~ msgstr ""
+#~ "Стабильность плеера — исправлена очистка плеера при навигации назад. "
+#~ "Очистка происходит только через кнопку «назад», сигнал NavigationView и "
+#~ "закрытие окна. Идемпотентная очистка предотвращает двойную остановку."
+
+#~ msgid ""
+#~ "Infrastructure — centralized AniLibria API URLs into a single constants "
+#~ "file. Image download limit increased from 10 MB to 30 MB. Tags statistics "
+#~ "and clear button added to preferences. Repository moved to alt-gnome "
+#~ "organization, project Telegram channel and chat added."
+#~ msgstr ""
+#~ "Инфраструктура — URL-адреса API централизованы в один файл констант. "
+#~ "Лимит загрузки изображений увеличен с 10 МБ до 30 МБ. Статистика тегов и "
+#~ "кнопка очистки добавлены в настройки. Репозиторий перенесён в организацию "
+#~ "alt-gnome, добавлены Telegram-канал и чат проекта."
+
+#~ msgid ""
+#~ "Major update with genres, franchises, tabbed release page, Blueprint UI, "
+#~ "accent colors, offline mode, and full Russian translation."
+#~ msgstr ""
+#~ "Крупное обновление: жанры, франшизы, страница релиза с вкладками, "
+#~ "Blueprint UI, акцентные цвета, офлайн-режим и полный перевод на русский "
+#~ "язык."
+
+#~ msgid "Initial release with catalog, search, and video player."
+#~ msgstr "Первый выпуск с каталогом, поиском и видеоплеером."
 
 #~ msgid ""
 #~ "Reliability. Atomic JSON writes now fsync before rename so the pending "
@@ -1866,9 +2322,6 @@ msgstr "Первый выпуск с каталогом, поиском и ви�
 #~ msgid "Cached Releases"
 #~ msgstr "Кэшированные релизы"
 
-#~ msgid "Clear Release Cache"
-#~ msgstr "Очистить кэш релизов"
-
 #~ msgid "Remove all cached release data"
 #~ msgstr "Удалить все кэшированные данные релизов"
 
@@ -1883,9 +2336,6 @@ msgstr "Первый выпуск с каталогом, поиском и ви�
 
 #~ msgid "Clear Tags"
 #~ msgstr "Очистить теги"
-
-#~ msgid "Remove all tags and favorites"
-#~ msgstr "Удалить все теги и избранное"
 
 #~ msgid "Enter a title name to find it"
 #~ msgstr "Введите название для поиска"

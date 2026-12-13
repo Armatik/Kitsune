@@ -285,10 +285,10 @@ namespace Kitsune {
             try {
                 var preserved = CorruptionQuarantine.preserve (target);
                 return blocked (StorageStatus.CORRUPT,
-                    "Corrupt tags were preserved as %s: %s".printf (preserved.get_path (), detail));
+                    _("Corrupt tags were preserved as %s: %s").printf (preserved.get_path (), detail));
             } catch (GLib.Error error) {
                 return new TagsLoadResult (null, StorageStatus.IO_ERROR, false, true,
-                    "Could not quarantine corrupt tags: %s".printf (error.message));
+                    _("Could not quarantine corrupt tags: %s").printf (error.message));
             }
         }
 
@@ -303,7 +303,7 @@ namespace Kitsune {
                 try {
                     if (CorruptionQuarantine.exists (target)) {
                         return blocked (StorageStatus.CORRUPT,
-                            "Tags remain blocked until explicit recovery after corruption");
+                            _("Tags remain blocked until explicit recovery after corruption"));
                     }
                 } catch (GLib.Error quarantine_error) {
                     return new TagsLoadResult (null, StorageStatus.IO_ERROR, false, true,
@@ -449,7 +449,7 @@ namespace Kitsune {
         public void save (TagsSnapshot snapshot) throws GLib.Error {
             var state = load_store ();
             if (!state.can_write) {
-                throw new GLib.IOError.PERMISSION_DENIED (state.warning ?? "Tags are read-only");
+                throw new GLib.IOError.PERMISSION_DENIED (state.warning ?? _("Tags are read-only"));
             }
             write_snapshot (snapshot);
         }

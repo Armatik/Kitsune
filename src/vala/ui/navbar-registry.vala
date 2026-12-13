@@ -5,7 +5,7 @@ namespace Kitsune {
         public const string[] ALL_TAB_IDS = { "catalog", "genres", "franchises", "tags" };
 
         private const string[] LABELS = {
-            "Catalog", "Genres", "Franchises", "Favorites and Tags"
+            N_("Catalog"), N_("Genres"), N_("Franchises"), N_("Favorites and Tags")
         };
         private const string[] ICONS = {
             "net.armatik.Kitsune.view-grid-symbolic",
@@ -90,7 +90,7 @@ namespace Kitsune {
         }
 
         public static string label_for (string id) {
-            return LABELS[index_for (id)] ?? "Catalog";
+            return _(LABELS[index_for (id)]) ?? _("Catalog");
         }
 
         public static string icon_for (string id) {

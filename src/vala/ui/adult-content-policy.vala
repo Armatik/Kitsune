@@ -126,16 +126,16 @@ namespace Kitsune {
             if (dialog != null) {
                 return;
             }
-            var current = new Adw.AlertDialog ("Adult content",
-                "This title is marked 18+ and may contain explicit material. Continue?");
-            current.add_response ("cancel", "Cancel");
-            current.add_response ("continue", "Continue");
+            var current = new Adw.AlertDialog (_("Adult content"),
+                _("This title is marked 18+ and may contain explicit material. Continue?"));
+            current.add_response ("cancel", _("Cancel"));
+            current.add_response ("continue", _("Continue"));
             current.set_response_appearance ("continue",
                 Adw.ResponseAppearance.SUGGESTED);
             current.set_default_response ("cancel");
             current.set_close_response ("cancel");
             var check = new Gtk.CheckButton.with_label (
-                "Don't warn again and show 18+ posters");
+                _("Don't warn again and show 18+ posters"));
             check.margin_top = 8;
             current.set_extra_child (check);
             dialog_check = check;

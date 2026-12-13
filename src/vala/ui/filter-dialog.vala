@@ -166,7 +166,7 @@ namespace Kitsune {
                 halign = Gtk.Align.END
             };
             var close = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.sidebar-collapse-right-symbolic") {
-                tooltip_text = "Close"
+                tooltip_text = _("Close")
             };
             close.clicked.connect (() => close_requested ());
             close_box.append (close);
@@ -183,15 +183,15 @@ namespace Kitsune {
             append (scrolled);
 
             var sorting_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            sorting_row.append (new Gtk.Label ("Sorting") { xalign = 0, hexpand = true });
+            sorting_row.append (new Gtk.Label (_("Sorting")) { xalign = 0, hexpand = true });
             sorting_btn = new Gtk.MenuButton ();
             var menu = new GLib.Menu ();
             string[] sorting_labels = {
-                "By default", "Recently updated", "Year (new ones first)",
-                "Year (old ones first)", "By rating"
+                N_("By default"), N_("Recently updated"), N_("Year (new ones first)"),
+                N_("Year (old ones first)"), N_("By rating")
             };
             for (int index = 0; index < SORTING.length; index++) {
-                var item = new GLib.MenuItem (sorting_labels[index], null);
+                var item = new GLib.MenuItem (_(sorting_labels[index]), null);
                 item.set_action_and_target_value ("filter.set-sorting",
                     new GLib.Variant.string (SORTING[index]));
                 menu.append_item (item);
@@ -211,36 +211,38 @@ namespace Kitsune {
             content_box.append (sorting_row);
             update_sorting_label ();
 
-            content_box.append (new Gtk.Label ("Release period") { xalign = 0 });
+            content_box.append (new Gtk.Label (_("Release period")) { xalign = 0 });
             var years = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            years.append (new Gtk.Label ("from"));
+            years.append (new Gtk.Label (_("from")));
             year_from = new Gtk.SpinButton.with_range (minimum_year, maximum_year, 1);
             year_from.value_changed.connect (() => on_year_changed (year_from));
             years.append (year_from);
-            years.append (new Gtk.Label ("to"));
+            years.append (new Gtk.Label (_("to")));
             year_to = new Gtk.SpinButton.with_range (minimum_year, maximum_year, 1);
             year_to.value_changed.connect (() => on_year_changed (year_to));
             years.append (year_to);
             content_box.append (years);
 
-            content_box.append (section_label ("Type"));
-            type_buttons = add_chips (content_box, TYPES, TYPES);
-            content_box.append (section_label ("Season"));
-            season_buttons = add_chips (content_box, SEASONS, SEASONS);
-            content_box.append (section_label ("Age Rating"));
+            content_box.append (section_label (_("Type")));
+            type_buttons = add_chips (content_box, TYPES,
+                { "TV", "ONA", "WEB", "OVA", "OAD", _("Movie"), _("Dorama"), _("Special") });
+            content_box.append (section_label (_("Season")));
+            season_buttons = add_chips (content_box, SEASONS,
+                { _("Winter"), _("Spring"), _("Summer"), _("Autumn") });
+            content_box.append (section_label (_("Age Rating")));
             age_buttons = add_chips (content_box, AGE_RATINGS,
                 { "0+", "6+", "12+", "16+", "18+" });
-            content_box.append (section_label ("Release status"));
+            content_box.append (section_label (_("Release status")));
             publish_buttons = add_chips (content_box, PUBLISH_STATUSES,
-                { "Ongoing", "Not ongoing" });
-            content_box.append (section_label ("Dubbing status"));
+                { _("Ongoing"), _("Not ongoing") });
+            content_box.append (section_label (_("Dubbing status")));
             production_buttons = add_chips (content_box, PRODUCTION_STATUSES,
-                { "Now dubbing", "Dubbing completed" });
+                { _("Now dubbing"), _("Dubbing completed") });
 
             var footer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
                 margin_start = 16, margin_end = 16, margin_top = 10, margin_bottom = 12
             };
-            reset_btn = new Gtk.Button.with_label ("Reset") {
+            reset_btn = new Gtk.Button.with_label (_("Reset")) {
                 hexpand = true, sensitive = false
             };
             reset_btn.add_css_class ("destructive-action");
@@ -379,13 +381,13 @@ namespace Kitsune {
 
         private void update_sorting_label () {
             string[] labels = {
-                "By default", "Recently updated", "Year (new ones first)",
-                "Year (old ones first)", "By rating"
+                N_("By default"), N_("Recently updated"), N_("Year (new ones first)"),
+                N_("Year (old ones first)"), N_("By rating")
             };
-            sorting_btn.label = labels[0];
+            sorting_btn.label = _(labels[0]);
             for (int index = 0; index < SORTING.length; index++) {
                 if (SORTING[index] == selected_sorting) {
-                    sorting_btn.label = labels[index];
+                    sorting_btn.label = _(labels[index]);
                     return;
                 }
             }

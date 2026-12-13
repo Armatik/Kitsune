@@ -73,6 +73,7 @@ kitsune_vala_dep = declare_dependency(
 
 kitsune_vala = executable('kitsune-vala',
   vala_main,
+  c_args: ['-DGETTEXT_PACKAGE="kitsune"'],
   dependencies: kitsune_vala_dep,
   install: true,
 )

@@ -99,7 +99,7 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
         populated = true;
         grid.set_spinner_visible (false);
         if (releases.length == 0) {
-            grid.show_end ("No releases in this franchise yet");
+            grid.show_end (_("No releases in this franchise yet"));
             return;
         }
         batch = releases;

@@ -24,22 +24,23 @@ namespace Kitsune {
 
         public static string color_display_name (string color_name) {
             switch (color_name) {
-                case "blue": return "Blue";
-                case "teal": return "Teal";
-                case "green": return "Green";
-                case "yellow": return "Yellow";
-                case "orange": return "Orange";
-                case "red": return "Red";
-                case "pink": return "Pink";
-                case "purple": return "Purple";
-                case "slate": return "Slate";
+                case "blue": return _("Blue");
+                case "teal": return _("Teal");
+                case "green": return _("Green");
+                case "yellow": return _("Yellow");
+                case "orange": return _("Orange");
+                case "red": return _("Red");
+                case "pink": return _("Pink");
+                case "purple": return _("Purple");
+                case "slate": return _("Slate");
                 default: return color_name;
             }
         }
 
         public static string display_name (Tag tag) {
-            // Builtin names are stored in English; gettext lands in Phase 6.
-            return tag.name;
+            if (!tag.builtin) return tag.name;
+            if (tag.id == "favorites") return _("Favorites");
+            return collection_name (tag.id);
         }
 
         public static string? resolved_color (Tag tag) {
@@ -57,11 +58,11 @@ namespace Kitsune {
 
         public static string collection_name (string tag_id) {
             switch (tag_id) {
-                case "watching": return "Watching";
-                case "watched": return "Watched";
-                case "planned": return "Planned";
-                case "postponed": return "Postponed";
-                case "abandoned": return "Abandoned";
+                case "watching": return _("Watching");
+                case "watched": return _("Watched");
+                case "planned": return _("Planned");
+                case "postponed": return _("Postponed");
+                case "abandoned": return _("Abandoned");
                 default: return tag_id;
             }
         }

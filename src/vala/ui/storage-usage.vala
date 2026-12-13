@@ -10,15 +10,15 @@ namespace Kitsune {
         // one-decimal KB/MB/GB.
         public static string format_bytes (int64 bytes) {
             if (bytes < 1024) {
-                return ("%ld B".printf ((long) bytes));
+                return _("%ld B").printf ((long) bytes);
             }
             if (bytes < 1024 * 1024) {
-                return "%s KB".printf (format_decimal (bytes / 1024.0));
+                return _("%s KB").printf (format_decimal (bytes / 1024.0));
             }
             if (bytes < 1024 * 1024 * 1024) {
-                return "%s MB".printf (format_decimal (bytes / (1024.0 * 1024.0)));
+                return _("%s MB").printf (format_decimal (bytes / (1024.0 * 1024.0)));
             }
-            return "%s GB".printf (format_decimal (bytes / (1024.0 * 1024.0 * 1024.0)));
+            return _("%s GB").printf (format_decimal (bytes / (1024.0 * 1024.0 * 1024.0)));
         }
 
         // Locale-independent one-decimal formatting: GLib.Double.format uses

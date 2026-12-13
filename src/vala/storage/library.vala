@@ -121,7 +121,7 @@ namespace Kitsune {
         }
 
         private void warn_blocked (string? warning) {
-            storage_warning (warning ?? "Library storage is read-only");
+            storage_warning (warning ?? _("Library storage is read-only"));
         }
 
         public bool is_favorited (int release_id) {

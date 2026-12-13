@@ -59,23 +59,15 @@ namespace Kitsune {
             int duration = episode.duration ?? 0;
             if (WatchPositions.is_completed (pos, duration)) {
                 if (duration > 0) {
-                    parts += _("Watched") + " (" + (duration / 60).to_string () + " " + _("min") + ")";
+                    parts += _("Watched (%d min)").printf (duration / 60);
                 } else {
                     parts += _("Watched");
                 }
             } else if (pos > 0 && duration > 0) {
                 int remaining = int.max (0, duration - (int) pos);
-                string remaining_template = _("Remaining: {} min of {} min");
-                int first = remaining_template.index_of ("{}");
-                remaining_template = remaining_template.substring (0, first)
-                    + (remaining / 60).to_string ()
-                    + remaining_template.substring (first + 2);
-                int second = remaining_template.index_of ("{}");
-                parts += remaining_template.substring (0, second)
-                    + (duration / 60).to_string ()
-                    + remaining_template.substring (second + 2);
+                parts += _("Remaining: %d min of %d min").printf (remaining / 60, duration / 60);
             } else if (duration > 0) {
-                parts += (duration / 60).to_string () + " " + _("min");
+                parts += _("%d min").printf (duration / 60);
             }
             string[] qualities = {};
             string? hls_1080 = episode.hls_1080;

@@ -133,11 +133,11 @@ namespace Kitsune {
                 var preserved = CorruptionQuarantine.preserve (target);
                 return new PendingQueueLoadResult (
                     new PendingQueueSnapshot.empty (), StorageStatus.CORRUPT, true, true,
-                    "Corrupt pending queue was preserved as %s: %s".printf (preserved.get_path (), detail));
+                    _("Corrupt pending queue was preserved as %s: %s").printf (preserved.get_path (), detail));
             } catch (GLib.Error error) {
                 return new PendingQueueLoadResult (
                     null, StorageStatus.IO_ERROR, false, true,
-                    "Could not quarantine corrupt pending queue: %s".printf (error.message));
+                    _("Could not quarantine corrupt pending queue: %s").printf (error.message));
             }
         }
 
@@ -154,7 +154,7 @@ namespace Kitsune {
                     if (CorruptionQuarantine.exists (target)) {
                         return new PendingQueueLoadResult (
                             new PendingQueueSnapshot.empty (), StorageStatus.CORRUPT, true, true,
-                            "Pending queue remains blocked until explicit recovery after corruption");
+                            _("Pending queue remains blocked until explicit recovery after corruption"));
                     }
                 } catch (GLib.Error quarantine_error) {
                     return new PendingQueueLoadResult (
@@ -188,7 +188,7 @@ namespace Kitsune {
             if (!object.has_member ("version")) {
                 return new PendingQueueLoadResult (
                     null, StorageStatus.UNKNOWN_VERSION, false, true,
-                    "Pending queue uses an unknown persistent version");
+                    _("Pending queue uses an unknown persistent version"));
             }
             var version_node = object.get_member ("version");
             if (version_node.get_node_type () != Json.NodeType.VALUE ||
@@ -196,7 +196,7 @@ namespace Kitsune {
                 object.get_int_member ("version") != 1) {
                 return new PendingQueueLoadResult (
                     null, StorageStatus.UNKNOWN_VERSION, false, true,
-                    "Pending queue uses an unknown persistent version");
+                    _("Pending queue uses an unknown persistent version"));
             }
             var operations_node = object.get_member ("ops");
             if (operations_node == null || operations_node.get_node_type () != Json.NodeType.ARRAY) {
@@ -270,7 +270,7 @@ namespace Kitsune {
             var state = load_store ();
             if (!state.can_write) {
                 throw new GLib.IOError.PERMISSION_DENIED (
-                    state.warning ?? "Pending queue is read-only");
+                    state.warning ?? _("Pending queue is read-only"));
             }
             var node = new Json.Node (Json.NodeType.OBJECT);
             node.set_object (snapshot.to_json ());
