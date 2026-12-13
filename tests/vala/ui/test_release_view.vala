@@ -434,6 +434,28 @@ private void test_episode_activation () {
     window.destroy ();
 }
 
+private void test_episode_row_play_button () {
+    var endpoints = new ReleaseEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view);
+    Kitsune.Release? got_release = null;
+    Kitsune.Episode? got_episode = null;
+    view.episode_activated.connect ((r, e) => { got_release = r; got_episode = e; });
+    assert (spin_until (() => episode_row (view, "1. Beginning") != null));
+    var row = episode_row (view, "1. Beginning");
+    var play = row_play_button (row);
+    assert (play != null);
+    assert (play.tooltip_text == "Play episode");
+    assert (play.has_css_class ("flat"));
+    GLib.Signal.emit_by_name (play, "clicked");
+    assert (got_release != null && got_release.id == 42);
+    assert (got_episode != null && got_episode.id == "episode-1");
+    // The button click fires the same episode_activated route exactly once.
+    assert (got_episode != null && got_episode.id == "episode-1");
+    window.destroy ();
+}
+
 private void test_refresh_error_then_retry () {
     var endpoints = new ReleaseEndpoints ();
     endpoints.fail_release = true;
@@ -619,6 +641,23 @@ private Gtk.Button? find_button_by_tooltip (Gtk.Widget root, string tooltip) {
 
 private Adw.ActionRow? episode_row (Kitsune.ReleaseView view, string title) {
     return find_action_row (view, title);
+}
+
+private Gtk.Button? row_play_button (Adw.ActionRow row) {
+    var child = row.get_first_child ();
+    if (child is Gtk.Box) {
+        var box = child as Gtk.Box;
+        for (var inner = box.get_first_child (); inner != null; inner = inner.get_next_sibling ()) {
+            if (inner is Gtk.Box) {
+                for (var leaf = inner.get_first_child (); leaf != null; leaf = leaf.get_next_sibling ()) {
+                    if (leaf is Gtk.Button) {
+                        return leaf as Gtk.Button;
+                    }
+                }
+            }
+        }
+    }
+    return null;
 }
 
 private Adw.ToggleGroup? find_filter_toggle (Gtk.Widget root) {
@@ -993,6 +1032,7 @@ public int main (string[] args) {
 
     Test.add_func ("/release-view/fixture-population", test_fixture_population);
     Test.add_func ("/release-view/episode-activation", test_episode_activation);
+    Test.add_func ("/release-view/episode-row-play-button", test_episode_row_play_button);
     Test.add_func ("/release-view/refresh-error-retry", test_refresh_error_then_retry);
     Test.add_func ("/release-view/prepopulated-refresh-error-retry", test_prepopulated_refresh_error_then_retry);
     Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);

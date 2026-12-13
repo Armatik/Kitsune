@@ -584,6 +584,13 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 progress.set_size_request (60, -1);
                 row.add_suffix (progress);
             }
+            var play_button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.media-playback-start-symbolic") {
+                valign = Gtk.Align.CENTER,
+                css_classes = { "flat" },
+                tooltip_text = _("Play episode")
+            };
+            connect_episode_play_button (play_button, this, episode);
+            row.add_suffix (play_button);
             episodes_list.append (row);
         }
     }
@@ -608,6 +615,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private static void connect_episode_row (Adw.ActionRow row, ReleaseView view, Episode episode) {
         var weak_view = GLib.WeakRef (view);
         row.activated.connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null) {
+                target.episode_activated (target.release, episode);
+            }
+        });
+    }
+
+    private static void connect_episode_play_button (Gtk.Button button, ReleaseView view, Episode episode) {
+        var weak_view = GLib.WeakRef (view);
+        button.clicked.connect (() => {
             var target = weak_view.get () as ReleaseView;
             if (target != null) {
                 target.episode_activated (target.release, episode);
