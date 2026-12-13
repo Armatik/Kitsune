@@ -103,6 +103,36 @@ template $KitsunePreferencesWindow: Adw.PreferencesDialog {
         visible: false;
       }
     }
+
+    Adw.PreferencesGroup native_playback_group {
+      title: _("Native Playback");
+      visible: false;
+
+      Adw.ComboRow quality_row {
+        title: _("Preferred Quality");
+        subtitle: _("Default stream quality");
+        visible: false;
+
+        model: Gtk.StringList {
+          strings ["1080p", "720p", "480p"]
+        };
+      }
+
+      Adw.SpinRow volume_row {
+        title: _("Default Volume");
+        subtitle: _("Player volume");
+        visible: false;
+        digits: 2;
+
+        adjustment: Gtk.Adjustment {
+          lower: 0.0;
+          upper: 1.0;
+          step-increment: 0.05;
+          page-increment: 0.1;
+          value: 1.0;
+        };
+      }
+    }
   }
 
   Adw.PreferencesPage {
@@ -189,6 +219,21 @@ template $KitsunePreferencesWindow: Adw.PreferencesDialog {
         subtitle: _("Blur posters and ask before opening a title marked 18+");
       }
     }
+
+    Adw.PreferencesGroup native_tags_group {
+      title: _("Native Tags");
+      visible: false;
+
+      Adw.ComboRow tags_mode_row {
+        title: _("Tags View");
+        subtitle: _("Default tags layout");
+        visible: false;
+
+        model: Gtk.StringList {
+          strings [_("Cards"), _("List")]
+        };
+      }
+    }
   }
 
   Adw.PreferencesPage {
@@ -233,6 +278,23 @@ template $KitsunePreferencesWindow: Adw.PreferencesDialog {
           label: _("Clear");
           valign: center;
           clicked => $on_clear_release_clicked();
+
+          styles ["destructive-action"]
+        }
+      }
+    }
+
+    Adw.PreferencesGroup native_search_group {
+      visible: false;
+
+      Adw.ActionRow search_size_row {
+        title: _("Search Index");
+        visible: false;
+
+        [suffix]
+        Gtk.Button clear_search_btn {
+          label: _("Clear");
+          valign: center;
 
           styles ["destructive-action"]
         }

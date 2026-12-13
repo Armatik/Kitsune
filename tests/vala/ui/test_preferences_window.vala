@@ -1053,10 +1053,506 @@ private void test_order_serialize () {
     assert (search.serialize () == "[\"genres\",\"anime\",\"franchises\",\"tags\"]");
 }
 
+// --- P2-B native preferences dialog ----------------------------------------
+
+private T pref_widget<T> (Kitsune.PreferencesWindow dialog, string title) {
+    string id;
+    switch (title) {
+        case "": id = "style_toggle"; break;
+        case "Mobile Mode": id = "mobile_enabled_row"; break;
+        case "Glass Effect": id = "glass_effect_row"; break;
+        case "Color Points": id = "color_points_row"; break;
+        case "Fade Duration": id = "fade_duration_row"; break;
+        case "Blur Unwatched": id = "blur_unwatched_row"; break;
+        case "Close Button": id = "close_button_row"; break;
+        case "Rotate Button": id = "rotate_button_row"; break;
+        case "Preferred Quality": id = "quality_row"; break;
+        case "Default Volume": id = "volume_row"; break;
+        case "From watch activity": id = "auto_watch_events_row"; break;
+        case "Idle timer": id = "auto_idle_scan_row"; break;
+        case "Tags View": id = "tags_mode_row"; break;
+        case "Sync mobile with desktop": id = "navbar_sync_row"; break;
+        case "Expanded menu style": id = "navbar_sheet_style_row"; break;
+        case "Show 18+ confirmation": id = "adult_warning_row"; break;
+        case "Accent Colors Settings": id = "accent_group"; break;
+        case "Native Playback": id = "native_playback_group"; break;
+        case "Native Tags": id = "native_tags_group"; break;
+        case "Native Search": id = "native_search_group"; break;
+        case "Posters": id = "cache_size_row"; break;
+        case "Episode Previews": id = "preview_size_row"; break;
+        case "Releases": id = "release_size_row"; break;
+        case "Search Index": id = "search_size_row"; break;
+        case "Watch Progress": id = "watch_size_row"; break;
+        case "Tags and Favorites": id = "tags_size_row"; break;
+        default: assert_not_reached ();
+    }
+    var widget = dialog.get_template_child (typeof (Kitsune.PreferencesWindow), id);
+    assert (widget != null);
+    return (T) widget;
+}
+
+private Gtk.Widget? pref_find_type_in (Gtk.Widget root, GLib.Type type) {
+    if (root.get_type ().is_a (type)) {
+        return root;
+    }
+    for (var child = root.get_first_child (); child != null;
+         child = child.get_next_sibling ()) {
+        var found = pref_find_type_in (child, type);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button pref_clear_button (Kitsune.PreferencesWindow dialog, string title) {
+    var row = pref_widget<Adw.ActionRow> (dialog, title);
+    var button = pref_find_type_in (row, typeof (Gtk.Button)) as Gtk.Button;
+    assert (button != null);
+    return button;
+}
+
+private Adw.AlertDialog? pref_alert_in (Gtk.Widget root) {
+    var dialog = root as Adw.AlertDialog;
+    if (dialog != null && dialog.visible) {
+        return dialog;
+    }
+    for (var child = root.get_first_child (); child != null;
+         child = child.get_next_sibling ()) {
+        var found = pref_alert_in (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Adw.AlertDialog? pref_alert (Gtk.Window host) {
+    var found = pref_alert_in (host);
+    if (found != null) {
+        return found;
+    }
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        found = pref_alert_in (toplevel);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private bool pref_spin_until_alert (Gtk.Window host) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (pref_alert (host) == null) {
+        if (timer.elapsed () > 2.0) {
+            return false;
+        }
+        GLib.MainContext.default ().iteration (false);
+    }
+    return true;
+}
+
+private class PreferencesFixture : Object {
+    public string directory;
+    public GLib.Settings settings;
+    public Kitsune.Library library;
+    public Kitsune.PreferencesWindow dialog;
+    public Gtk.Window host;
+    public string[] toasts = {};
+
+    public PreferencesFixture (bool seed = false, Kitsune.LibraryWriter? writer = null) {
+        directory = temp_directory ("kitsune-p2b-preferences");
+        settings = make_settings ();
+        try {
+            var paths = Kitsune.StoragePaths.for_profile (
+                GLib.Path.build_filename (directory, "data"),
+                GLib.Path.build_filename (directory, "cache"), "profile");
+            paths.data_dir.make_directory_with_parents ();
+            paths.cache_dir.make_directory_with_parents ();
+            library = new Kitsune.Library (paths, writer);
+            if (seed) {
+                seed_preferences_storage (library);
+            }
+            var posters = new Kitsune.ImageLoader (paths.cache_dir.get_child ("posters"));
+            var previews = new Kitsune.ImageLoader (paths.cache_dir.get_child ("previews"));
+            dialog = new Kitsune.PreferencesWindow (settings, library, posters, previews);
+        } catch (GLib.Error error) {
+            GLib.Test.fail_printf ("%s", error.message);
+            assert_not_reached ();
+        }
+        dialog.toast_requested.connect ((toast) => { toasts += toast.title; });
+        host = new Gtk.Window ();
+        host.present ();
+        dialog.present (host);
+    }
+
+    public void cleanup () {
+        dialog.close ();
+        host.close ();
+        remove_tree (directory);
+    }
+}
+
+private void seed_preferences_storage (Kitsune.Library library) {
+    try {
+        var posters = library.paths.cache_dir.get_child ("posters");
+        var previews = library.paths.cache_dir.get_child ("previews");
+        posters.make_directory_with_parents ();
+        previews.make_directory_with_parents ();
+        write_file (posters.get_child ("poster.jpg"), "poster");
+        write_file (previews.get_child ("preview.jpg"), "preview");
+        var raw = new Json.Node (Json.NodeType.OBJECT);
+        var object = new Json.Object ();
+        object.set_int_member ("id", 42);
+        object.set_string_member ("name", "Fixture");
+        raw.set_object (object);
+        library.release_cache.save (42, raw);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    assert (library.save_position (42, 1.0, 30.0, "episode"));
+    assert (library.toggle_favorite (42));
+}
+
+private void test_native_settings_roundtrips () {
+    var settings = make_settings ();
+    settings.set_string ("release-page-style", "accent");
+    settings.set_boolean ("accent-mobile-enabled", true);
+    settings.set_boolean ("accent-glass-effect", true);
+    settings.set_int ("accent-color-points", 6);
+    settings.set_int ("accent-fade-duration", 3000);
+    settings.set_boolean ("blur-unwatched-episodes", false);
+    settings.set_boolean ("player-show-close-button", false);
+    settings.set_boolean ("player-show-rotate-button", true);
+    settings.set_string ("preferred-quality", "720");
+    settings.set_double ("volume", 0.35);
+    settings.set_boolean ("auto-collections-watch-events", false);
+    settings.set_boolean ("auto-collections-idle-scan", false);
+    settings.set_string ("tags-view-mode", "list");
+    settings.set_boolean ("navbar-sync", true);
+    settings.set_string ("navbar-sheet-style", "list");
+    settings.set_boolean ("adult-warning-disabled", true);
+
+    string directory = temp_directory ("kitsune-p2b-bindings");
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (directory, directory, "profile");
+        var library = new Kitsune.Library (paths);
+        var posters = new Kitsune.ImageLoader (paths.cache_dir.get_child ("posters"));
+        var previews = new Kitsune.ImageLoader (paths.cache_dir.get_child ("previews"));
+        var dialog = new Kitsune.PreferencesWindow (settings, library, posters, previews);
+        assert (pref_widget<Adw.ToggleGroup> (dialog, "").active_name == "accent");
+        assert (pref_widget<Adw.SwitchRow> (dialog, "Mobile Mode").active);
+        assert (pref_widget<Adw.SwitchRow> (dialog, "Glass Effect").active);
+        assert (pref_widget<Adw.SpinRow> (dialog, "Color Points").value == 6.0);
+        assert (pref_widget<Adw.SpinRow> (dialog, "Fade Duration").value == 3000.0);
+        assert (!pref_widget<Adw.SwitchRow> (dialog, "Blur Unwatched").active);
+        assert (!pref_widget<Adw.SwitchRow> (dialog, "Close Button").active);
+        assert (pref_widget<Adw.SwitchRow> (dialog, "Rotate Button").active);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Preferred Quality").selected == 1);
+        assert (pref_widget<Adw.SpinRow> (dialog, "Default Volume").value == 0.35);
+        assert (!pref_widget<Adw.SwitchRow> (dialog, "From watch activity").active);
+        assert (!pref_widget<Adw.SwitchRow> (dialog, "Idle timer").active);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Tags View").selected == 1);
+        assert (pref_widget<Adw.SwitchRow> (dialog, "Sync mobile with desktop").active);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Expanded menu style").selected == 1);
+        assert (!pref_widget<Adw.SwitchRow> (dialog, "Show 18+ confirmation").active);
+        assert (pref_widget<Adw.PreferencesGroup> (dialog, "Accent Colors Settings").visible);
+        assert (pref_widget<Adw.PreferencesGroup> (dialog, "Native Playback").visible);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Preferred Quality").visible);
+        assert (pref_widget<Adw.SpinRow> (dialog, "Default Volume").visible);
+        assert (pref_widget<Adw.PreferencesGroup> (dialog, "Native Tags").visible);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Tags View").visible);
+        assert (pref_widget<Adw.PreferencesGroup> (dialog, "Native Search").visible);
+        assert (pref_widget<Adw.ActionRow> (dialog, "Search Index").visible);
+        var style_label = dialog.get_template_child (typeof (Kitsune.PreferencesWindow),
+            "style_description") as Gtk.Label;
+        assert (style_label.label.contains ("Gradient"));
+
+        pref_widget<Adw.ToggleGroup> (dialog, "").active_name = "classic";
+        pref_widget<Adw.SwitchRow> (dialog, "Mobile Mode").active = false;
+        pref_widget<Adw.SwitchRow> (dialog, "Glass Effect").active = false;
+        pref_widget<Adw.SpinRow> (dialog, "Color Points").value = 2;
+        pref_widget<Adw.SpinRow> (dialog, "Fade Duration").value = 100;
+        pref_widget<Adw.SwitchRow> (dialog, "Blur Unwatched").active = true;
+        pref_widget<Adw.SwitchRow> (dialog, "Close Button").active = true;
+        pref_widget<Adw.SwitchRow> (dialog, "Rotate Button").active = false;
+        pref_widget<Adw.ComboRow> (dialog, "Preferred Quality").selected = 2;
+        pref_widget<Adw.SpinRow> (dialog, "Default Volume").value = 0.8;
+        pref_widget<Adw.SwitchRow> (dialog, "From watch activity").active = true;
+        pref_widget<Adw.SwitchRow> (dialog, "Idle timer").active = true;
+        pref_widget<Adw.ComboRow> (dialog, "Tags View").selected = 0;
+        pref_widget<Adw.SwitchRow> (dialog, "Sync mobile with desktop").active = false;
+        pref_widget<Adw.ComboRow> (dialog, "Expanded menu style").selected = 0;
+        pref_widget<Adw.SwitchRow> (dialog, "Show 18+ confirmation").active = true;
+
+        assert (settings.get_string ("release-page-style") == "classic");
+        assert (!settings.get_boolean ("accent-mobile-enabled"));
+        assert (!settings.get_boolean ("accent-glass-effect"));
+        assert (settings.get_int ("accent-color-points") == 2);
+        assert (settings.get_int ("accent-fade-duration") == 100);
+        assert (settings.get_boolean ("blur-unwatched-episodes"));
+        assert (settings.get_boolean ("player-show-close-button"));
+        assert (!settings.get_boolean ("player-show-rotate-button"));
+        assert (settings.get_string ("preferred-quality") == "480");
+        assert (settings.get_double ("volume") == 0.8);
+        assert (settings.get_boolean ("auto-collections-watch-events"));
+        assert (settings.get_boolean ("auto-collections-idle-scan"));
+        assert (settings.get_string ("tags-view-mode") == "cards");
+        assert (!settings.get_boolean ("navbar-sync"));
+        assert (settings.get_string ("navbar-sheet-style") == "grid");
+        assert (!settings.get_boolean ("adult-warning-disabled"));
+        assert (!pref_widget<Adw.PreferencesGroup> (dialog, "Accent Colors Settings").visible);
+        assert (style_label.label.contains ("Standard"));
+
+        settings.set_string ("preferred-quality", "1080");
+        settings.set_string ("tags-view-mode", "list");
+        settings.set_string ("navbar-sheet-style", "list");
+        settings.set_string ("release-page-style", "accent");
+        settings.set_boolean ("adult-warning-disabled", true);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Preferred Quality").selected == 0);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Tags View").selected == 1);
+        assert (pref_widget<Adw.ComboRow> (dialog, "Expanded menu style").selected == 1);
+        assert (pref_widget<Adw.ToggleGroup> (dialog, "").active_name == "accent");
+        assert (!pref_widget<Adw.SwitchRow> (dialog, "Show 18+ confirmation").active);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    remove_tree (directory);
+}
+
+private void test_native_only_template_defaults () {
+    var data = GLib.resources_lookup_data ("/net/armatik/Kitsune/preferences_window.ui",
+        GLib.ResourceLookupFlags.NONE).get_data ();
+    string xml = ((string) data).substring (0, data.length);
+    string[] ids = {
+        "native_playback_group", "quality_row", "volume_row",
+        "native_tags_group", "tags_mode_row", "native_search_group", "search_size_row"
+    };
+    foreach (var id in ids) {
+        string marker = "id=\"" + id + "\"";
+        int start = xml.index_of (marker);
+        assert (start >= 0);
+        int end = xml.index_of ("</object>", start);
+        assert (end > start);
+        assert (xml.substring (start, end - start).contains (
+            "<property name=\"visible\">false</property>"));
+    }
+}
+
+private void test_native_storage_counts_and_cache_clears () {
+    var fixture = new PreferencesFixture (true);
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Posters").subtitle.has_prefix ("1 — "));
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Episode Previews").subtitle.has_prefix ("1 — "));
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Releases").subtitle.has_prefix ("1 — "));
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Search Index").subtitle.has_prefix ("1 — "));
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Watch Progress").subtitle.has_prefix ("1 — "));
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Tags and Favorites").subtitle.has_prefix ("6 — "));
+
+    pref_clear_button (fixture.dialog, "Posters").clicked ();
+    pref_clear_button (fixture.dialog, "Episode Previews").clicked ();
+    pref_clear_button (fixture.dialog, "Releases").clicked ();
+    pref_clear_button (fixture.dialog, "Search Index").clicked ();
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Posters").subtitle == "0 — 0 B");
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Episode Previews").subtitle == "0 — 0 B");
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Releases").subtitle == "0 — 0 B");
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Search Index").subtitle.has_prefix ("0 — "));
+    assert (fixture.library.release_cache.get_count () == 0);
+    assert (fixture.library.search_index.get_count () == 0);
+    assert (fixture.toasts.length == 4);
+    foreach (var toast in fixture.toasts) {
+        assert (!toast.down ().contains ("failed"));
+    }
+    assert (pref_alert (fixture.host) == null);
+    fixture.cleanup ();
+}
+
+private void test_native_positions_confirmation_cancel_failure_success () {
+    var writer = new ClearRecordingWriter ();
+    var fixture = new PreferencesFixture (true, writer);
+    var positions = fixture.library.paths.data_dir.get_child ("watch_positions.json");
+    string before = read_file_or_sentinel (positions);
+
+    pref_clear_button (fixture.dialog, "Watch Progress").clicked ();
+    assert (pref_spin_until_alert (fixture.host));
+    GLib.Signal.emit_by_name (pref_alert (fixture.host), "response", "cancel");
+    assert (read_file_or_sentinel (positions) == before);
+    assert (fixture.toasts.length == 0);
+
+    writer.accept = false;
+    pref_clear_button (fixture.dialog, "Watch Progress").clicked ();
+    assert (pref_spin_until_alert (fixture.host));
+    GLib.Signal.emit_by_name (pref_alert (fixture.host), "response", "confirm");
+    assert (read_file_or_sentinel (positions) == before);
+    assert (fixture.toasts.length == 1);
+    assert (fixture.toasts[0].down ().contains ("failed"));
+
+    writer.accept = true;
+    pref_clear_button (fixture.dialog, "Watch Progress").clicked ();
+    assert (pref_spin_until_alert (fixture.host));
+    GLib.Signal.emit_by_name (pref_alert (fixture.host), "response", "confirm");
+    assert (fixture.library.positions.snapshot ().size == 0);
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Watch Progress").subtitle == "0 — 0 B");
+    assert (fixture.toasts.length == 2);
+    assert (!fixture.toasts[1].down ().contains ("failed"));
+    fixture.cleanup ();
+}
+
+private void test_native_tags_confirmation () {
+    var fixture = new PreferencesFixture (true);
+    assert (fixture.library.is_favorited (42));
+    pref_clear_button (fixture.dialog, "Tags and Favorites").clicked ();
+    assert (pref_spin_until_alert (fixture.host));
+    GLib.Signal.emit_by_name (pref_alert (fixture.host), "response", "cancel");
+    assert (fixture.library.is_favorited (42));
+    assert (fixture.toasts.length == 0);
+
+    pref_clear_button (fixture.dialog, "Tags and Favorites").clicked ();
+    assert (pref_spin_until_alert (fixture.host));
+    GLib.Signal.emit_by_name (pref_alert (fixture.host), "response", "confirm");
+    assert (!fixture.library.is_favorited (42));
+    assert (fixture.toasts.length == 1);
+    assert (!fixture.toasts[0].down ().contains ("failed"));
+    fixture.cleanup ();
+}
+
+private void test_native_clear_failure_does_not_refresh_or_report_success () {
+    var fixture = new PreferencesFixture (true);
+    var posters = fixture.library.paths.cache_dir.get_child ("posters");
+    string before = pref_widget<Adw.ActionRow> (fixture.dialog, "Posters").subtitle;
+    assert (before.has_prefix ("1 — "));
+    try {
+        posters.get_child ("poster.jpg").delete ();
+        posters.delete ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    write_file (posters, "not-a-directory");
+    pref_clear_button (fixture.dialog, "Posters").clicked ();
+    assert (posters.query_exists ());
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Posters").subtitle == before);
+    assert (fixture.toasts.length == 1);
+    assert (fixture.toasts[0].down ().contains ("failed"));
+    fixture.cleanup ();
+}
+
+private void test_native_release_and_search_failures_preserve_counts () {
+    var releases_fixture = new PreferencesFixture (true);
+    string releases_before = pref_widget<Adw.ActionRow> (
+        releases_fixture.dialog, "Releases").subtitle;
+    var index = releases_fixture.library.paths.cache_dir.get_child ("index.json");
+    try {
+        index.delete ();
+        index.make_directory_with_parents ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    pref_clear_button (releases_fixture.dialog, "Releases").clicked ();
+    assert (pref_widget<Adw.ActionRow> (releases_fixture.dialog, "Releases").subtitle == releases_before);
+    assert (releases_fixture.toasts.length == 1);
+    assert (releases_fixture.toasts[0].down ().contains ("failed"));
+    releases_fixture.cleanup ();
+
+    var search_fixture = new PreferencesFixture (true);
+    string search_before = pref_widget<Adw.ActionRow> (
+        search_fixture.dialog, "Search Index").subtitle;
+    index = search_fixture.library.paths.cache_dir.get_child ("index.json");
+    try {
+        index.delete ();
+        index.make_directory_with_parents ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    pref_clear_button (search_fixture.dialog, "Search Index").clicked ();
+    assert (pref_widget<Adw.ActionRow> (search_fixture.dialog, "Search Index").subtitle == search_before);
+    assert (search_fixture.toasts.length == 1);
+    assert (search_fixture.toasts[0].down ().contains ("failed"));
+    search_fixture.cleanup ();
+}
+
+private void test_native_tags_failure_preserves_changed_counts () {
+    var writer = new ClearRecordingWriter ();
+    var fixture = new PreferencesFixture (true, writer);
+    string before = pref_widget<Adw.ActionRow> (fixture.dialog, "Tags and Favorites").subtitle;
+    assert (fixture.library.create_tag ("Another", "emoji", "*") != null);
+    assert (fixture.library.tags_snapshot ().size == 7);
+    writer.accept = false;
+    pref_clear_button (fixture.dialog, "Tags and Favorites").clicked ();
+    assert (pref_spin_until_alert (fixture.host));
+    GLib.Signal.emit_by_name (pref_alert (fixture.host), "response", "confirm");
+    assert (fixture.library.tags_snapshot ().size == 7);
+    assert (pref_widget<Adw.ActionRow> (fixture.dialog, "Tags and Favorites").subtitle == before);
+    assert (fixture.toasts.length == 1);
+    assert (fixture.toasts[0].down ().contains ("failed"));
+    fixture.cleanup ();
+}
+
+private void pref_drain () {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (timer.elapsed () < 0.1) {
+        while (GLib.MainContext.default ().pending ()) {
+            GLib.MainContext.default ().iteration (false);
+        }
+        GLib.Thread.usleep (1000);
+    }
+}
+
+private void test_native_preferences_lifetime_and_disconnect () {
+    string directory = temp_directory ("kitsune-p2b-lifetime");
+    var settings = make_settings ();
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (directory, directory, "profile");
+        var library = new Kitsune.Library (paths);
+        Kitsune.PreferencesWindow? dialog = new Kitsune.PreferencesWindow (
+            settings, library,
+            new Kitsune.ImageLoader (paths.cache_dir.get_child ("posters")),
+            new Kitsune.ImageLoader (paths.cache_dir.get_child ("previews")));
+        Gtk.Window? host = new Gtk.Window ();
+        host.present ();
+        dialog.present (host);
+        Adw.ComboRow? old_quality = pref_widget<Adw.ComboRow> (dialog, "Preferred Quality");
+        assert (old_quality.selected == 0);
+        var reference = GLib.WeakRef (dialog);
+        dialog.close ();
+        host.destroy ();
+        dialog.dispose ();
+        dialog = null;
+        host = null;
+        pref_drain ();
+        assert (reference.get () == null);
+
+        dialog = new Kitsune.PreferencesWindow (settings, library,
+            new Kitsune.ImageLoader (paths.cache_dir.get_child ("posters")),
+            new Kitsune.ImageLoader (paths.cache_dir.get_child ("previews")));
+        host = new Gtk.Window ();
+        host.present ();
+        dialog.present (host);
+        var current_quality = pref_widget<Adw.ComboRow> (dialog, "Preferred Quality");
+        reference = GLib.WeakRef (dialog);
+        settings.set_string ("preferred-quality", "480");
+        assert (current_quality.selected == 2);
+        assert (old_quality.selected == 0);
+        dialog.close ();
+        host.destroy ();
+        dialog.dispose ();
+        dialog = null;
+        host = null;
+        current_quality = null;
+        old_quality = null;
+        pref_drain ();
+        assert (reference.get () == null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    remove_tree (directory);
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
     Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
     make_settings ();
 
     Test.add_func ("/preferences/byte-formatting", test_format_bytes);
@@ -1084,6 +1580,21 @@ public int main (string[] args) {
     Test.add_func ("/preferences/order-move-drop", test_order_move_and_drop);
     Test.add_func ("/preferences/order-last-visible-protection", test_order_last_visible_protection);
     Test.add_func ("/preferences/order-serialize", test_order_serialize);
+    Test.add_func ("/preferences/native-settings-roundtrips", test_native_settings_roundtrips);
+    Test.add_func ("/preferences/native-only-template-defaults", test_native_only_template_defaults);
+    Test.add_func ("/preferences/native-storage-counts-cache-clears",
+        test_native_storage_counts_and_cache_clears);
+    Test.add_func ("/preferences/native-positions-confirmation",
+        test_native_positions_confirmation_cancel_failure_success);
+    Test.add_func ("/preferences/native-tags-confirmation", test_native_tags_confirmation);
+    Test.add_func ("/preferences/native-clear-failure",
+        test_native_clear_failure_does_not_refresh_or_report_success);
+    Test.add_func ("/preferences/native-release-search-failures",
+        test_native_release_and_search_failures_preserve_counts);
+    Test.add_func ("/preferences/native-tags-failure-counts",
+        test_native_tags_failure_preserves_changed_counts);
+    Test.add_func ("/preferences/native-lifetime-disconnect",
+        test_native_preferences_lifetime_and_disconnect);
 
     return Test.run ();
 }

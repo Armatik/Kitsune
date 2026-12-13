@@ -18,6 +18,7 @@ kitsune_ui_sources = files(
   'navbar-registry.vala',
   'player-view.vala',
   'preference-order-rows.vala',
+  'preferences-window.vala',
   'profile-view.vala',
   'quick-play-selector.vala',
   'refreshable-view.vala',
