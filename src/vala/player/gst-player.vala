@@ -69,6 +69,12 @@ namespace Kitsune {
             var value = GLib.Value (typeof (Gdk.Paintable));
             sink.get_property ("paintable", ref value);
             paintable_value = (Gdk.Paintable?) value.get_object ();
+            // macOS: avoid glsinkbin because GstGL can't wrap the native
+            // NSView-backed paintable reliably; use the direct sink (oracle parity).
+            if (GLib.Environment.get_os_info ("NAME") == "Darwin") {
+                playbin.set_property ("video-sink", sink);
+                return;
+            }
             var gl_sink = Gst.ElementFactory.make ("glsinkbin", "glsink");
             if (gl_sink != null && gl_context_usable ()) {
                 gl_sink.set_property ("sink", sink);

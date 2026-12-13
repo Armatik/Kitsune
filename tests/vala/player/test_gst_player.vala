@@ -206,5 +206,17 @@ int main (string[] args) {
         }
     });
 
+    Test.add_func ("/gst-player/constructs-without-playback", () => {
+        try {
+            var player = new Kitsune.GstPlayer ();
+            assert (player.paintable != null);
+            assert (!player.is_playing);
+            assert (player.get_position () == 0.0);
+            player.cleanup ();
+        } catch (Kitsune.PlayerError e) {
+            GLib.Test.fail_printf ("playbin unavailable: %s", e.message);
+        }
+    });
+
     return Test.run ();
 }
