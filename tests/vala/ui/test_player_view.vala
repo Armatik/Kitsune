@@ -872,6 +872,85 @@ int main (string[] args) {
         }
     });
 
+    Test.add_func ("/player-view/dispose-before-first-map-cancels-start-idle", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            // Present maps the view; the first map schedules start_idle,
+            // which must be cancelled when the view is disposed before it
+            // fires, so no play_uri call may ever reach the backend.
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            view.unparent ();
+            view.dispose ();
+            window.destroy ();
+            // Drive the loop past the idle period: the cancelled start_idle
+            // must never reach play_uri, and cleanup must run exactly once.
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (1500, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "play_uri") == 0);
+            assert (count_calls (backend, "cleanup") == 1);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("dispose-before-map fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/dispose-cancels-pending-timers", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings.set_string ("preferred-quality", "720");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "play_uri") == 1);
+            // Arm hide (auto-hide after 2s), seek reset (1s) and seek
+            // debounce (500ms) timers, then tear the view down without
+            // unmapping: destroy the window, then dispose the view.
+            backend.emit_state ("playing");
+            backend.emit_position (100, 1440);
+            find_button_by_icon (view, "net.armatik.Kitsune.seek-forward-10-symbolic").clicked ();
+            view.unparent ();
+            view.dispose ();
+            window.destroy ();
+            int seek_calls = count_calls (backend, "seek");
+            int position_calls = count_calls (backend, "toggle");
+            // Drive the loop well past every timer period: no callback may
+            // resurrect playback, seek or save state after dispose.
+            GLib.Timeout.add (2600, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "seek") == seek_calls);
+            assert (count_calls (backend, "toggle") == position_calls);
+            assert (count_calls (backend, "cleanup") == 1);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("dispose timers fixture error: %s", e.message);
+        }
+    });
+
     int result = Test.run ();
     dbus.down ();
     return result;

@@ -453,6 +453,11 @@ namespace Kitsune {
                 GLib.SignalHandler.disconnect (settings, handler);
             }
             settings_handlers = {};
+            if (start_idle != 0) { GLib.Source.remove (start_idle); start_idle = 0; }
+            if (hide_timer != 0) { GLib.Source.remove (hide_timer); hide_timer = 0; }
+            if (seek_reset_timer != 0) { GLib.Source.remove (seek_reset_timer); seek_reset_timer = 0; }
+            if (seek_debounce != 0) { GLib.Source.remove (seek_debounce); seek_debounce = 0; }
+            if (fade_anim != null) { fade_anim.skip (); fade_anim = null; }
             cleanup_player ();
             base.dispose ();
         }
