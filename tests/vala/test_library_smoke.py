@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from test_slice_smoke import X11, wait_for
+from test_auth_sync_smoke import hold_click
 
 EPISODE_ID = "00000000-0000-0000-0000-000000000001"
 
@@ -209,21 +210,23 @@ def run_mode(binary, fixture_dir, mode, narrow, offline):
                 height = attributes.height
                 if offline:
                     if narrow:
-                        # The Tags tab is not a bottom-bar button in narrow mode
-                        # (only 3 fit); it lives in the bottom sheet, opened by
-                        # the drag-handle pill at ~(W/2, 448). The sheet's
-                        # Favorites entry at ~(60, 315) opens the tags view; the
-                        # Favorites tag card at ~(30, 100) opens the tag releases
-                        # view (posters fire here); the release card is at
-                        # ~(85, 100) and the favorite star at ~(300, 28).
-                        nav_steps = [(width // 2, 448), (60, 315), (30, 100)]
+                        # The drag pill opens the upstream grid sheet; its
+                        # fourth-grid Favorites button opens the tags view.
+                        nav_steps = [(width // 2, 454), (410, 285)]
                     else:
                         # Sidebar rows are ~56px tall starting below the
                         # header: the Tags row sits at ~(200, 220) at the
                         # default 900x600 window; the first tag card
                         # (Favorites) is at ~(340, 220) inside the tags view.
                         nav_steps = [(200, 220), (340, 220)]
-                    drive_until(x11, nav_steps,
+                    if narrow:
+                        for step in nav_steps:
+                            hold_click(x11, *step)
+                            time.sleep(1.0)
+                        card_nav_steps = [(30, 100)]
+                    else:
+                        card_nav_steps = nav_steps
+                    drive_until(x11, card_nav_steps,
                                 lambda: any(path == "/poster.png" for _, path in fixture.snapshot()),
                                 fixture.snapshot, settle=1.0 if narrow else 0.25)
                     # The release card lives at ~(340, 290) in the wide tag

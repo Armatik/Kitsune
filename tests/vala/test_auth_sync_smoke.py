@@ -699,7 +699,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             # controls: pill press-hold-release opens the sheet, the auth row
             # sits in the sheet's first ListBox row.
             pill = (width // 2, 538)
-            sheet_row = (width // 2, 455)
+            sheet_row = (int(width * 0.15), 455)
             sheet_close = (width // 2, 200)
             banner = (width // 2, height - 35)
             toast_close = (width - 68, height - 52)
