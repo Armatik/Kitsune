@@ -524,6 +524,93 @@ private void test_filter_values_reset_and_snapshot () {
     assert (emitted.is_empty ());
 }
 
+private void test_filter_template_geometry_and_actions () {
+    var dialog = new Kitsune.FilterDialog ();
+    assert (dialog.orientation == Gtk.Orientation.VERTICAL);
+    assert (dialog.width_request == 340);
+
+    var close_row = dialog.get_first_child () as Gtk.Box;
+    assert (close_row != null && close_row.halign == Gtk.Align.END);
+    assert (close_row.margin_end == 8 && close_row.margin_top == 8 && close_row.margin_bottom == 4);
+    var close = close_row.get_first_child () as Gtk.Button;
+    assert (close != null && close.has_css_class ("flat"));
+    assert (close.icon_name == "net.armatik.Kitsune.sidebar-collapse-right-symbolic");
+    int closes = 0;
+    dialog.close_requested.connect (() => { closes++; });
+    close.clicked ();
+    assert (closes == 1);
+
+    var scrolled = close_row.get_next_sibling () as Gtk.ScrolledWindow;
+    assert (scrolled != null && scrolled.vexpand);
+    assert (scrolled.hscrollbar_policy == Gtk.PolicyType.NEVER);
+    var viewport = scrolled.child as Gtk.Viewport;
+    var content = (viewport == null ? scrolled.child : viewport.child) as Gtk.Box;
+    assert (content != null && content.orientation == Gtk.Orientation.VERTICAL && content.spacing == 10);
+    assert (content.margin_start == 16 && content.margin_end == 16);
+    assert (content.margin_top == 6 && content.margin_bottom == 16);
+
+    var sorting_row = content.get_first_child () as Gtk.Box;
+    assert (sorting_row != null && sorting_row.spacing == 8);
+    var sorting_label = sorting_row.get_first_child () as Gtk.Label;
+    assert (sorting_label != null && sorting_label.label == "Sorting");
+    assert (sorting_label.xalign == 0 && sorting_label.hexpand && sorting_label.has_css_class ("heading"));
+    var sorting = sorting_label.get_next_sibling () as Gtk.MenuButton;
+    assert (sorting != null && sorting.halign == Gtk.Align.END && sorting.has_css_class ("flat"));
+    assert (sorting.menu_model != null && sorting.menu_model.get_n_items () == 5);
+
+    var period_label = sorting_row.get_next_sibling () as Gtk.Label;
+    assert (period_label != null && period_label.label == "Release period");
+    assert (period_label.margin_top == 2 && period_label.has_css_class ("heading"));
+    var years = period_label.get_next_sibling () as Gtk.Box;
+    assert (years != null && years.spacing == 8);
+    var from_label = years.get_first_child () as Gtk.Label;
+    assert (from_label != null && from_label.label == "from");
+    var from = from_label.get_next_sibling () as Gtk.SpinButton;
+    var to_label = from.get_next_sibling () as Gtk.Label;
+    var to = to_label.get_next_sibling () as Gtk.SpinButton;
+    assert (from != null && from.hexpand && to != null && to.hexpand);
+    assert (to_label.label == "to");
+
+    string[] headings = { "Type", "Season", "Age Rating", "Release status", "Dubbing status" };
+    int[] chips = { 8, 4, 5, 2, 2 };
+    var section = years.get_next_sibling ();
+    for (int index = 0; index < headings.length; index++) {
+        var label = section as Gtk.Label;
+        assert (label != null && label.label == headings[index]);
+        assert (label.xalign == 0 && label.margin_top == 2 && label.has_css_class ("heading"));
+        var wrap = label.get_next_sibling () as Adw.WrapBox;
+        assert (wrap != null && wrap.line_spacing == 6 && wrap.child_spacing == 6);
+        int count = 0;
+        for (var chip = wrap.get_first_child (); chip != null; chip = chip.get_next_sibling ()) {
+            var toggle = chip as Gtk.ToggleButton;
+            assert (toggle != null && toggle.has_css_class ("pill") && toggle.has_css_class ("filter-chip"));
+            count++;
+        }
+        assert (count == chips[index]);
+        section = wrap.get_next_sibling ();
+    }
+    assert (section == null);
+
+    var footer = scrolled.get_next_sibling () as Gtk.Box;
+    assert (footer != null && footer.margin_start == 16 && footer.margin_end == 16);
+    assert (footer.margin_top == 10 && footer.margin_bottom == 12);
+    var reset = footer.get_first_child () as Gtk.Button;
+    assert (reset != null && reset.label == "Reset" && reset.hexpand && !reset.sensitive);
+    assert (reset.has_css_class ("destructive-action") && footer.get_next_sibling () == null);
+
+    var tv = chip_by_label (dialog, "TV");
+    assert (tv != null);
+    tv.active = true;
+    from.value = 2001;
+    assert (reset.sensitive);
+    int emissions = 0;
+    Kitsune.CatalogFilters emitted = null;
+    dialog.filters_changed.connect ((filters) => { emissions++; emitted = filters; });
+    reset.clicked ();
+    assert (emissions == 1 && emitted != null && emitted.is_empty ());
+    assert (dialog.get_filters ().is_empty () && !reset.sensitive);
+}
+
 private Gtk.ToggleButton? chip_by_label (Gtk.Widget root, string label) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var button = child as Gtk.ToggleButton;
@@ -879,6 +966,28 @@ private void test_catalog_retry_generation_and_filter_metadata_preservation () {
     window.destroy ();
 }
 
+private void test_window_filter_split_close_and_tab_switch () {
+    var endpoints = new NavigationEndpoints ();
+    var window = show_window (endpoints, null, make_settings ());
+    var filter = button_by_tooltip (window, "Filters");
+    assert (filter != null);
+    filter.clicked ();
+    assert (spin_until (() => filter_split_show_sidebar (window)));
+    var split = find_descendant (window, typeof (Adw.OverlaySplitView)) as Adw.OverlaySplitView;
+    assert (split.sidebar_position == Gtk.PackType.END);
+    assert (split.collapsed && split.sidebar is Kitsune.FilterDialog);
+
+    button_by_tooltip (split.sidebar, "Close").clicked ();
+    assert (!split.show_sidebar);
+    filter.clicked ();
+    assert (split.show_sidebar);
+    var sidebar = first_listbox (window);
+    sidebar.select_row (sidebar.get_row_at_index (1));
+    assert (spin_until (() => !split.show_sidebar));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_window_filter_metadata_late_response_generation () {
     var endpoints = new NavigationEndpoints ();
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
@@ -1117,10 +1226,12 @@ public int main (string[] args) {
     Test.add_func ("/navbar/window-narrow-rebuild", test_window_narrow_rebuild_from_settings);
     Test.add_func ("/navbar/window-geometry", test_window_geometry_restore_and_non_maximized_save);
     Test.add_func ("/navbar/filter-dialog", test_filter_values_reset_and_snapshot);
+    Test.add_func ("/navbar/filter-template", test_filter_template_geometry_and_actions);
     Test.add_func ("/navbar/filter-chip-reset", test_filter_chip_reset_sensitivity_and_auto_apply);
     Test.add_func ("/navbar/filter-year-metadata", test_filter_year_clamping_and_metadata_update);
     Test.add_func ("/navbar/catalog-filters", test_catalog_filter_snapshot_and_late_page);
     Test.add_func ("/navbar/catalog-retry-generation", test_catalog_retry_generation_and_filter_metadata_preservation);
+    Test.add_func ("/navbar/window-filter-split", test_window_filter_split_close_and_tab_switch);
     Test.add_func ("/navbar/window-filter-metadata", test_window_filter_metadata_late_response_generation);
     Test.add_func ("/navbar/window-refresh-fallthrough", test_window_refresh_unknown_and_profile_no_catalog_fallthrough);
     Test.add_func ("/navbar/pushed-tag-refresh-retry", test_pushed_tag_refresh_and_retry_stay_on_page);

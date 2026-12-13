@@ -1022,6 +1022,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void switch_tab (string name) {
+        filter_split.show_sidebar = false;
         nav_view.pop_to_tag ("main");
         clear_profile_tag ();
         if (tags_view != null && tags_view.in_releases) {

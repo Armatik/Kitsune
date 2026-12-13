@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
+    [GtkTemplate (ui = "/net/armatik/Kitsune/filter_dialog.ui")]
+    [CCode (cname = "KitsuneFilterPanel")]
     public class FilterDialog : Gtk.Box {
         public signal void filters_changed (CatalogFilters filters);
         public signal void close_requested ();
@@ -20,11 +22,18 @@ namespace Kitsune {
             "IS_IN_PRODUCTION", "IS_NOT_IN_PRODUCTION"
         };
 
-        private Gtk.Box content_box;
-        private Gtk.MenuButton sorting_btn;
-        private Gtk.SpinButton year_from;
-        private Gtk.SpinButton year_to;
-        private Gtk.Button reset_btn;
+        private const string FILTER_CSS = """
+            .filter-chip { padding: 4px 10px; min-height: 0; min-width: 0; font-size: 13px; transition: background 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+            .filter-chip:checked { background: @accent_bg_color; color: @accent_fg_color; }
+            .filter-panel { background: @window_bg_color; border-left: 1px solid alpha(currentColor, 0.15); }
+        """;
+        private static bool filter_css_registered = false;
+
+        [GtkChild] private unowned Gtk.Box content_box;
+        [GtkChild] private unowned Gtk.MenuButton sorting_btn;
+        [GtkChild] private unowned Gtk.SpinButton year_from;
+        [GtkChild] private unowned Gtk.SpinButton year_to;
+        [GtkChild] private unowned Gtk.Button reset_btn;
         private Gtk.ToggleButton[] type_buttons = {};
         private Gtk.ToggleButton[] season_buttons = {};
         private Gtk.ToggleButton[] age_buttons = {};
@@ -42,13 +51,22 @@ namespace Kitsune {
         private bool suppressing = false;
 
         public FilterDialog (Genre[]? genres = null, YearRange? year_range = null) {
-            Object (orientation: Gtk.Orientation.VERTICAL);
+            Object ();
+            if (!filter_css_registered) {
+                var provider = new Gtk.CssProvider ();
+                provider.load_from_string (FILTER_CSS);
+                Gtk.StyleContext.add_provider_for_display (
+                    Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+                filter_css_registered = true;
+            }
             add_css_class ("filter-panel");
             if (year_range != null) {
                 minimum_year = year_range.minimum;
                 maximum_year = year_range.maximum;
             }
-            build_ui ();
+            setup_year_range ();
+            setup_sorting ();
+            build_chip_sections ();
             if (genres != null && genres.length > 0) {
                 update_genres (genres);
             }
@@ -161,30 +179,16 @@ namespace Kitsune {
             update_reset_sensitivity ();
         }
 
-        private void build_ui () {
-            var close_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
-                halign = Gtk.Align.END
-            };
-            var close = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.sidebar-collapse-right-symbolic") {
-                tooltip_text = _("Close")
-            };
-            close.clicked.connect (() => close_requested ());
-            close_box.append (close);
-            append (close_box);
+        private void setup_year_range () {
+            year_from.set_range (minimum_year, maximum_year);
+            year_from.set_increments (1, 5);
+            year_from.set_value (minimum_year);
+            year_to.set_range (minimum_year, maximum_year);
+            year_to.set_increments (1, 5);
+            year_to.set_value (maximum_year);
+        }
 
-            var scrolled = new Gtk.ScrolledWindow () {
-                vexpand = true,
-                hscrollbar_policy = Gtk.PolicyType.NEVER
-            };
-            content_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) {
-                margin_start = 16, margin_end = 16, margin_top = 6, margin_bottom = 16
-            };
-            scrolled.set_child (content_box);
-            append (scrolled);
-
-            var sorting_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            sorting_row.append (new Gtk.Label (_("Sorting")) { xalign = 0, hexpand = true });
-            sorting_btn = new Gtk.MenuButton ();
+        private void setup_sorting () {
             var menu = new GLib.Menu ();
             string[] sorting_labels = {
                 N_("By default"), N_("Recently updated"), N_("Year (new ones first)"),
@@ -207,22 +211,10 @@ namespace Kitsune {
             });
             actions.add_action (sorting_action);
             sorting_btn.insert_action_group ("filter", actions);
-            sorting_row.append (sorting_btn);
-            content_box.append (sorting_row);
             update_sorting_label ();
+        }
 
-            content_box.append (new Gtk.Label (_("Release period")) { xalign = 0 });
-            var years = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            years.append (new Gtk.Label (_("from")));
-            year_from = new Gtk.SpinButton.with_range (minimum_year, maximum_year, 1);
-            year_from.value_changed.connect (() => on_year_changed (year_from));
-            years.append (year_from);
-            years.append (new Gtk.Label (_("to")));
-            year_to = new Gtk.SpinButton.with_range (minimum_year, maximum_year, 1);
-            year_to.value_changed.connect (() => on_year_changed (year_to));
-            years.append (year_to);
-            content_box.append (years);
-
+        private void build_chip_sections () {
             content_box.append (section_label (_("Type")));
             type_buttons = add_chips (content_box, TYPES,
                 { "TV", "ONA", "WEB", "OVA", "OAD", _("Movie"), _("Dorama"), _("Special") });
@@ -238,17 +230,16 @@ namespace Kitsune {
             content_box.append (section_label (_("Dubbing status")));
             production_buttons = add_chips (content_box, PRODUCTION_STATUSES,
                 { _("Now dubbing"), _("Dubbing completed") });
+        }
 
-            var footer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
-                margin_start = 16, margin_end = 16, margin_top = 10, margin_bottom = 12
-            };
-            reset_btn = new Gtk.Button.with_label (_("Reset")) {
-                hexpand = true, sensitive = false
-            };
-            reset_btn.add_css_class ("destructive-action");
-            reset_btn.clicked.connect (() => reset ());
-            footer.append (reset_btn);
-            append (footer);
+        [GtkCallback]
+        private void on_close_clicked () {
+            close_requested ();
+        }
+
+        [GtkCallback]
+        private void on_reset () {
+            reset ();
         }
 
         private Gtk.ToggleButton[] add_chips (Gtk.Box parent, string[] values, string[] labels) {
@@ -300,7 +291,7 @@ namespace Kitsune {
         }
 
         private static Gtk.Label section_label (string text) {
-            return new Gtk.Label (text) { xalign = 0, css_classes = { "heading" } };
+            return new Gtk.Label (text) { xalign = 0, margin_top = 2, css_classes = { "heading" } };
         }
 
         private static Gtk.ToggleButton chip (string label) {
@@ -321,6 +312,7 @@ namespace Kitsune {
             schedule_auto_apply ();
         }
 
+        [GtkCallback]
         private void on_year_changed (Gtk.SpinButton source) {
             if (suppressing) {
                 return;
