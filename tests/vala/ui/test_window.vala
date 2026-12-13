@@ -1546,7 +1546,9 @@ private void test_close_flushes_new_timecode_before_sync_close () {
     critical_count = 0;
     var f = new WindowSessionFixture ();
     f.login_direct ();
-    var window = f.show_window ();
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
+    assert (spin_until (() => scheduler.starts == 1));
     assert (f.library.save_position (42, 1.0, 240.25, "episode-42-1"));
     assert (f.engine.queue_size == 1);
     assert (f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
@@ -1555,6 +1557,7 @@ private void test_close_flushes_new_timecode_before_sync_close () {
     assert (spin_until (() =>
         f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 1 &&
         f.engine.queue_size == 0 && !f.engine.can_dispatch));
+    assert (scheduler.starts == 1);
     assert (critical_count == 0);
 }
 

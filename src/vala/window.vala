@@ -556,7 +556,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void start_periodic_sync () {
-        if (periodic_sync_active || periodic_sync_disposed || session == null || sync == null ||
+        if (close_flush_running || periodic_sync_active || periodic_sync_disposed || session == null || sync == null ||
             !session.is_logged_in) {
             return;
         }
