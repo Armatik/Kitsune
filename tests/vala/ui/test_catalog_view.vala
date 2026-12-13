@@ -421,6 +421,91 @@ private void test_catalog_cards_render_library_badges () {
     window.destroy ();
 }
 
+
+
+private void test_filtered_empty_shows_nothing_matches () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.page_one_count = 0;
+    var view = catalog_view (endpoints);
+    var filters = new Kitsune.CatalogFilters ();
+    filters.genre_ids = { 3 };
+    view.apply_filters (filters);
+    var window = show_view (view);
+
+    assert (spin_until (() => end_label_of (view).get_visible ()));
+    assert (end_label_of (view).get_label () == "Nothing matches the current filters");
+    assert (card_count (view) == 0);
+    window.destroy ();
+}
+
+private void test_pull_refresh_on_edge_overshot () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.page_one_count = 2;
+    var view = catalog_view (endpoints);
+    var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
+    var revealer = find_descendant (grid, typeof (Gtk.Revealer)) as Gtk.Revealer;
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+
+    // Touchpad overshoot at the top edge arms the pull refresh and the
+    // one-second deliberate hold before the request fires.
+    GLib.Signal.emit_by_name (grid.get_scrolled_window (), "edge-overshot", Gtk.PositionType.TOP);
+    assert (revealer.get_reveal_child ());
+    spin_for (100);
+    assert (endpoints.pages.length == 1);
+    assert (spin_until (() => endpoints.pages.length == 2, 3000));
+    assert (spin_until (() => !revealer.get_reveal_child (), 3000));
+
+    // A second overshoot within the two-second debounce window is ignored.
+    GLib.Signal.emit_by_name (grid.get_scrolled_window (), "edge-overshot", Gtk.PositionType.TOP);
+    spin_for (1200);
+    assert (endpoints.pages.length == 2);
+
+    // Overshoots on the bottom edge never trigger a refresh.
+    spin_for (1000);
+    GLib.Signal.emit_by_name (grid.get_scrolled_window (), "edge-overshot", Gtk.PositionType.BOTTOM);
+    spin_for (1200);
+    assert (endpoints.pages.length == 2);
+    window.destroy ();
+}
+
+private void test_pull_refresh_rejected_for_mouse_and_loading () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.page_one_count = 2;
+    var view = catalog_view (endpoints);
+    var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
+    var revealer = find_descendant (grid, typeof (Gtk.Revealer)) as Gtk.Revealer;
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+
+    // Mouse-wheel overshoots are accidental: track a MOUSE source, then overshoot.
+    view.track_scroll_source (Gdk.InputSource.MOUSE);
+    GLib.Signal.emit_by_name (grid.get_scrolled_window (), "edge-overshot", Gtk.PositionType.TOP);
+    spin_for (1200);
+    assert (endpoints.pages.length == 1);
+    assert (!revealer.get_reveal_child ());
+
+    // Overshoot while a request is loading is ignored.
+    endpoints.pause_next = true;
+    view.refresh ();
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+    GLib.Signal.emit_by_name (grid.get_scrolled_window (), "edge-overshot", Gtk.PositionType.TOP);
+    spin_for (1200);
+    assert (endpoints.pages.length == 2);
+    endpoints.release_delayed ();
+    assert (spin_until (() => card_count (view) == 2));
+
+    // A non-mouse source arms the pull refresh; unmap cancels the pending fire.
+    view.track_scroll_source (Gdk.InputSource.TOUCHPAD);
+    spin_for (2100);
+    GLib.Signal.emit_by_name (grid.get_scrolled_window (), "edge-overshot", Gtk.PositionType.TOP);
+    assert (spin_until (() => revealer.get_reveal_child ()));
+    window.hide ();
+    spin_for (1200);
+    assert (endpoints.pages.length == 2);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -437,5 +522,8 @@ public int main (string[] args) {
     Test.add_func ("/catalog-view/scroll-during-batch", test_scroll_near_end_waits_for_pending_batches);
     Test.add_func ("/catalog-view/library-badges", test_catalog_cards_render_library_badges);
     Test.add_func ("/catalog-view/narrow", test_narrow_delegates_to_grid);
+    Test.add_func ("/catalog-view/filtered-empty", test_filtered_empty_shows_nothing_matches);
+    Test.add_func ("/catalog-view/pull-refresh", test_pull_refresh_on_edge_overshot);
+    Test.add_func ("/catalog-view/pull-refresh-reject", test_pull_refresh_rejected_for_mouse_and_loading);
     return Test.run ();
 }

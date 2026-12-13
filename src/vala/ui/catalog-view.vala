@@ -29,6 +29,12 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
     private uint viewport_idle = 0;
     private GLib.Cancellable? request_cancellable = null;
     private uint request_generation = 0;
+    // Pull-to-refresh state (oracle parity: edge-overshot at the top edge,
+    // mouse-wheel rejection, two-second debounce, one-second deliberate hold).
+    private Gdk.InputSource? last_scroll_source = null;
+    private bool pull_refresh_active = false;
+    private uint pull_timer_id = 0;
+    private double last_overshot = 0;
 
     public CatalogView (ApiClient client, ImageLoader image_loader, Library? library = null) {
         Object (orientation: Gtk.Orientation.VERTICAL, client: client, image_loader: image_loader,
@@ -43,6 +49,15 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
         grid.retry.connect (retry);
         grid.get_scrolled_window ().get_vadjustment ().changed.connect (on_viewport_changed);
         map.connect (on_map);
+        var scroll_ctrl = new Gtk.EventControllerScroll (
+            Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.KINETIC);
+        scroll_ctrl.set_propagation_phase (Gtk.PropagationPhase.CAPTURE);
+        scroll_ctrl.scroll.connect ((dx, dy) => {
+            track_scroll_source (scroll_ctrl.get_current_event_device ()?.get_source ());
+            return false;
+        });
+        grid.get_scrolled_window ().add_controller (scroll_ctrl);
+        grid.get_scrolled_window ().edge_overshot.connect (on_edge_overshot);
         load_next_page ();
     }
 
@@ -50,6 +65,10 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
         cancel_batch ();
         cancel_recheck ();
         cancel_viewport_check ();
+        if (pull_timer_id != 0) {
+            GLib.Source.remove (pull_timer_id);
+            pull_timer_id = 0;
+        }
         request_generation++;
         if (request_cancellable != null) {
             request_cancellable.cancel ();
@@ -62,6 +81,10 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
         cancel_batch ();
         cancel_recheck ();
         cancel_viewport_check ();
+        if (pull_timer_id != 0) {
+            GLib.Source.remove (pull_timer_id);
+            pull_timer_id = 0;
+        }
         base.unmap ();
     }
 
@@ -94,6 +117,44 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
 
     public void refresh () {
         restart_requests ();
+    }
+
+    // Test seam: record the last scroll event's input source.
+    public void track_scroll_source (Gdk.InputSource? source) {
+        last_scroll_source = source;
+    }
+
+    private void on_edge_overshot (Gtk.PositionType position) {
+        if (position != Gtk.PositionType.TOP || loading) {
+            return;
+        }
+        if (last_scroll_source == Gdk.InputSource.MOUSE) {
+            return;
+        }
+        double now = GLib.get_monotonic_time () / 1e6;
+        if (now - last_overshot < 2.0) {
+            return;
+        }
+        last_overshot = now;
+        pull_refresh_active = true;
+        grid.set_pull_refresh_active (true);
+        if (pull_timer_id != 0) {
+            GLib.Source.remove (pull_timer_id);
+        }
+        pull_timer_id = GLib.Timeout.add (1000, fire_pull_refresh);
+    }
+
+    private bool fire_pull_refresh () {
+        pull_timer_id = 0;
+        refresh ();
+        return GLib.Source.REMOVE;
+    }
+
+    private void end_pull_refresh () {
+        if (pull_refresh_active) {
+            pull_refresh_active = false;
+            grid.set_pull_refresh_active (false);
+        }
     }
 
     public void apply_filters (CatalogFilters? filters) {
@@ -157,6 +218,7 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
                 var response = client.get_catalog_filtered.end (result);
                 loading = false;
                 failed = false;
+                end_pull_refresh ();
                 last_page = response.meta.last_page;
                 pending_releases = response.releases;
                 add_pending_batch ();
@@ -164,6 +226,7 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
                 loading = false;
                 if (error.code != ApiError.CANCELLED) {
                     failed = true;
+                    end_pull_refresh ();
                     page = int.max (0, page - 1);
                     grid.show_error ();
                 }
@@ -245,7 +308,11 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
 
     private void show_end () {
         reached_end = true;
-        grid.show_end ();
+        if (current_filters != null && !grid.has_content ()) {
+            grid.show_end (_("Nothing matches the current filters"));
+        } else {
+            grid.show_end ();
+        }
     }
 
     private void on_map () {
