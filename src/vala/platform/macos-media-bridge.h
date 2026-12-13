@@ -35,7 +35,7 @@ void kitsune_mediabridge_update (const char *title, const char *artist,
                                  const char *album, double duration_sec,
                                  double elapsed_sec, int is_playing,
                                  const char *artwork_path);
-void kitsune_mediabridge_update_state (double elapsed_sec, bool is_playing);
+void kitsune_mediabridge_update_state (double elapsed_sec, int is_playing);
 
 #endif /* KITSUNE_MACOS_MEDIA_BRIDGE_H */
 

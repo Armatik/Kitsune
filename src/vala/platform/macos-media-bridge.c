@@ -173,7 +173,7 @@ kitsune_mediabridge_update (const char *title, const char *artist,
 }
 
 void
-kitsune_mediabridge_update_state (double elapsed_sec, bool is_playing)
+kitsune_mediabridge_update_state (double elapsed_sec, int is_playing)
 {
 	@autoreleasepool {
 		NSMutableDictionary *info =
@@ -222,7 +222,7 @@ kitsune_mediabridge_update (const char *title, const char *artist,
 }
 
 void
-kitsune_mediabridge_update_state (double elapsed_sec, bool is_playing)
+kitsune_mediabridge_update_state (double elapsed_sec, int is_playing)
 {
 	(void) elapsed_sec; (void) is_playing;
 }

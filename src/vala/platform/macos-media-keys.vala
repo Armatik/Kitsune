@@ -67,7 +67,13 @@ namespace Kitsune {
     [CCode (cname = "KitsuneMediaTrampoline")]
     [Compact]
     public class Trampoline {
-        public MacOsMediaKeys owner;
+        /* Weak so the closure never keeps a freed owner alive; guarded by
+         * the trampoline mutex against the main-thread clear(). */
+        public weak MacOsMediaKeys? owner;
+        public Mutex mutex = Mutex ();
+        /* Ids of queued idle sources, removed on clear(). */
+        public GLib.Source[] pending = {};
+        public int pending_count = 0;
     }
 
     public class MacOsMediaKeys : Object {
@@ -172,10 +178,40 @@ namespace Kitsune {
         }
 
         private void clear_trampoline () {
-            if (trampoline != null) {
-                trampoline.owner = null;
-                trampoline = null;
+            if (trampoline == null) {
+                return;
             }
+            unowned var t = trampoline;
+            trampoline = null;
+            t.mutex.lock ();
+            t.owner = null;
+            for (int i = 0; i < t.pending_count; i++) {
+                t.pending[i].destroy ();
+            }
+            t.pending = {};
+            t.pending_count = 0;
+            t.mutex.unlock ();
+        }
+
+        /* Queue an idle closure bound to the trampoline; the closure checks
+         * the weak owner under the mutex, so a concurrent clear() can only
+         * make it a no-op, never use freed memory. */
+        private static void queue_idle (Trampoline t, owned GLib.SourceFunc func) {
+            t.mutex.lock ();
+            var source = new GLib.IdleSource ();
+            source.set_callback ((owned) func);
+            source.attach (null);
+            if (t.pending == null) {
+                t.pending = new GLib.Source[8];
+            } else if (t.pending_count == t.pending.length) {
+                var grown = new GLib.Source[t.pending.length * 2];
+                for (int i = 0; i < t.pending_count; i++) {
+                    grown[i] = t.pending[i];
+                }
+                t.pending = grown;
+            }
+            t.pending[t.pending_count++] = source;
+            t.mutex.unlock ();
         }
 
         /* Static trampolines: invoked by the bridge on MediaPlayer's queue,
@@ -208,16 +244,19 @@ namespace Kitsune {
         }
 
         private static void dispatch_play_pause (Trampoline t, bool is_play) {
-            if (t == null || t.owner == null) {
+            if (t == null) {
                 return;
             }
-            var owner = t.owner;
-            GLib.Idle.add (() => {
+            queue_idle (t, () => {
+                t.mutex.lock ();
+                var owner = t.owner;
                 if (owner == null) {
+                    t.mutex.unlock ();
                     return false;
                 }
                 var now = GLib.get_monotonic_time ();
                 if (now - owner.last_play_pause < PLAY_PAUSE_DEBOUNCE_US) {
+                    t.mutex.unlock ();
                     return false;
                 }
                 owner.last_play_pause = now;
@@ -233,16 +272,19 @@ namespace Kitsune {
         }
 
         private static void dispatch_toggle (Trampoline t) {
-            if (t == null || t.owner == null) {
+            if (t == null) {
                 return;
             }
-            var owner = t.owner;
-            GLib.Idle.add (() => {
+            queue_idle (t, () => {
+                t.mutex.lock ();
+                var owner = t.owner;
                 if (owner == null) {
+                    t.mutex.unlock ();
                     return false;
                 }
                 var now = GLib.get_monotonic_time ();
                 if (now - owner.last_toggle < TOGGLE_DEBOUNCE_US) {
+                    t.mutex.unlock ();
                     return false;
                 }
                 owner.last_toggle = now;
@@ -254,12 +296,14 @@ namespace Kitsune {
         }
 
         private static void dispatch_simple (Trampoline t, bool is_next) {
-            if (t == null || t.owner == null) {
+            if (t == null) {
                 return;
             }
-            var owner = t.owner;
-            GLib.Idle.add (() => {
+            queue_idle (t, () => {
+                t.mutex.lock ();
+                var owner = t.owner;
                 if (owner == null) {
+                    t.mutex.unlock ();
                     return false;
                 }
                 if (is_next) {
