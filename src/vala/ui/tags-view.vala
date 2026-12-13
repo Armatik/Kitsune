@@ -360,18 +360,49 @@ namespace Kitsune {
                 if (target == null) {
                     return GLib.Source.REMOVE;
                 }
+                Gtk.Revealer? revealer = null;
                 if (target.expanded_tag_id != null) {
                     var row = find_list_row (target.list_container, target.expanded_tag_id);
                     if (row != null) {
+                        revealer = find_list_revealer (row);
+                        if (revealer != null && !revealer.child_revealed) {
+                            ulong reveal_handler = 0;
+                            reveal_handler = revealer.notify["child-revealed"].connect (() => {
+                                if (!revealer.child_revealed) {
+                                    return;
+                                }
+                                revealer.disconnect (reveal_handler);
+                                var revealed_target = reference.get () as TagsView;
+                                if (revealed_target != null) {
+                                    schedule_scroll_restore (revealed_target, saved_scroll);
+                                }
+                            });
+                        }
                         row.expanded = true;
                     }
                 }
                 var adjustment = target.list_scroll.get_vadjustment ();
                 adjustment.set_value (double.min (saved_scroll,
                     double.max (0.0, adjustment.get_upper () - adjustment.get_page_size ())));
-                schedule_scroll_restore (target, saved_scroll);
+                if (revealer == null || revealer.child_revealed) {
+                    schedule_scroll_restore (target, saved_scroll);
+                }
                 return GLib.Source.REMOVE;
             }, GLib.Priority.LOW);
+        }
+
+        private static Gtk.Revealer? find_list_revealer (Gtk.Widget root) {
+            var revealer = root as Gtk.Revealer;
+            if (revealer != null) {
+                return revealer;
+            }
+            for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+                var found = find_list_revealer (child);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
         }
 
         private static void schedule_scroll_restore (TagsView view, double saved_scroll) {

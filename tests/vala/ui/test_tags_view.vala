@@ -592,9 +592,10 @@ private void test_list_rows_expand_cache_and_preserve_refresh_state () {
     var scroller = ancestor_scroller (custom);
     assert (scroller != null);
     var adjustment = scroller.get_vadjustment ();
-    assert (spin_until (() => adjustment.get_upper () > adjustment.get_page_size ()));
-    double target = double.min (35.0, adjustment.get_upper () - adjustment.get_page_size ());
+    assert (spin_until (() => adjustment.get_upper () - adjustment.get_page_size () >= 35.0));
+    double target = 35.0;
     adjustment.set_value (target);
+    assert (adjustment.get_value () == target);
     view.refresh ();
     custom = expander_by_title (view, "Smoke tag");
     assert (custom != null);

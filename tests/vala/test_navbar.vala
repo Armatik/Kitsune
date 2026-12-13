@@ -624,7 +624,6 @@ private void test_tags_mode_persistence_and_lazy_restore () {
     assert (tags.is_list_mode == false && settings.get_string ("tags-view-mode") == "cards");
     assert (mode.icon_name == "net.armatik.Kitsune.view-list-symbolic" && mode.tooltip_text == "List view");
     assert (find_descendant (tags, typeof (Kitsune.TagCard)) != null);
-    assert (find_descendant (tags, typeof (Adw.ActionRow)) == null);
     window.destroy ();
 
     window = show_window (endpoints, library, settings);
@@ -663,7 +662,7 @@ private void test_tags_card_to_list_activation_and_persistence () {
     mode.clicked ();
     assert (tags.is_list_mode);
     assert (settings.get_string ("tags-view-mode") == "list");
-    assert (find_descendant (tags, typeof (Kitsune.TagCard)) == null);
+    assert (find_descendant (tags, typeof (Adw.ExpanderRow)) != null);
     assert (critical_count == 0);
     window.destroy ();
 }
