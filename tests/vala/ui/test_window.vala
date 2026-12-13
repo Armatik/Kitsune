@@ -1151,6 +1151,8 @@ private void test_auth_row_opens_fresh_dialog_per_open () {
     var window = f.show_window ();
     assert (auth_sidebar (window).visible);
     assert (auth_row (window).title == "Login");
+    GLib.Signal.emit_by_name (auth_row (window), "activated");
+    assert (find_auth_dialog () == null);
 
     auth_sidebar (window).select_row (auth_row (window));
     var first = find_auth_dialog ();
@@ -1203,7 +1205,12 @@ private void test_restored_token_validates_with_quiet_prefer_server () {
     f.endpoints.favorites_json = "[2]";
     f.initialize_session ();
     assert (f.session.is_logged_in);
+    assert (f.session.user == null);
     var window = f.show_window ();
+    assert (auth_row (window).title == "...");
+    assert (auth_row (window).subtitle == "Not synced yet");
+    var loading_avatar = find_descendant (auth_row (window), typeof (Adw.Avatar)) as Adw.Avatar;
+    assert (loading_avatar != null && loading_avatar.text == "...");
     assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/profile") >= 1));
     assert (auth_row (window).title == "Fox");
     // Quiet PREFER_SERVER pull: server membership replaces local, no writes.
@@ -1483,6 +1490,10 @@ private void test_narrow_sheet_auth_row_opens_dialog () {
     }
     assert (has_click_gesture);
     // row-activated is the keyboard/programmatic activation path.
+    // AuthRows' isolated activated signal is not a second Window route:
+    // only the original ListBox/GestureClick integration opens the dialog.
+    GLib.Signal.emit_by_name (row, "activated");
+    assert (find_auth_dialog () == null);
     var gesture2 = row_click_gesture (row);
 
     GLib.Signal.emit_by_name (gesture2, "released", 1, 0.0, 0.0);

@@ -70,6 +70,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private ulong[] session_handlers = {};
     private ulong[] sync_handlers = {};
     private ulong close_handler = 0;
+    private ulong narrow_auth_handler = 0;
     [CCode (cheader_filename = "gio/gsettings.h")]
     private delegate void NavbarChangedFunc ();
     [CCode (cheader_filename = "gobject/gsignal.h", cname = "g_signal_connect_data")]
@@ -304,7 +305,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         auth_rows = new AuthRows ();
         auth_row = auth_rows.wide_row;
         narrow_auth_row = auth_rows.narrow_row;
-        auth_rows.activated.connect (on_narrow_auth_activated);
         auth_sidebar_list.append (auth_row);
 
         // Narrow: the wide sidebar is hidden, so the sheet carries the same
@@ -316,6 +316,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         sheet_list.append (narrow_auth_row);
         narrow_auth_list = sheet_list;
 
+        narrow_auth_handler = sheet_list.row_activated.connect ((row) => {
+            on_narrow_auth_activated ();
+        });
         // Pointer path: a row-level click gesture claims the button sequence
         // before the sheet/listbox gestures can swallow it (the BottomSheet
         // drag/click-outside interplay otherwise leaves the row click-dead).
@@ -341,8 +344,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (auth_rows == null) {
             return;
         }
-        auth_rows.update (session != null && session.is_logged_in ? session.user : null,
-            format_last_sync ());
+        User? user = null;
+        if (session != null && session.is_logged_in) {
+            user = session.user ?? new User () { nickname = "..." };
+        }
+        auth_rows.update (user, format_last_sync ());
     }
 
     private string format_last_sync () {
@@ -1320,6 +1326,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (close_handler != 0) {
             GLib.SignalHandler.disconnect (this, close_handler);
             close_handler = 0;
+        }
+        if (narrow_auth_handler != 0 && narrow_auth_list != null) {
+            GLib.SignalHandler.disconnect (narrow_auth_list, narrow_auth_handler);
+            narrow_auth_handler = 0;
         }
         if (settings != null) {
             foreach (var handler in navbar_handlers) {
