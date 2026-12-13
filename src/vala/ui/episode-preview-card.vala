@@ -28,7 +28,7 @@ namespace Kitsune {
 
         private Gtk.Picture picture;
         private Adw.Spinner spinner;
-        private Gtk.Overlay label_box;
+        private Gtk.Box label_box;
         private Gtk.Box progress_box;
         private Gtk.ProgressBar progress_bar;
         private Gtk.Box check_box;
@@ -46,15 +46,23 @@ namespace Kitsune {
 
         public EpisodePreviewCard (ImageLoader? image_loader = null) {
             this.image_loader = image_loader;
-            overlay = new Gtk.Overlay ();
+            overlay = new Gtk.Overlay () {
+                width_request = CARD_WIDTH,
+                height_request = CARD_HEIGHT,
+            };
             overlay.set_overflow (Gtk.Overflow.HIDDEN);
-            append (overlay);
+            var clamp = new Adw.Clamp () {
+                maximum_size = CARD_WIDTH,
+                child = overlay,
+            };
+            append (clamp);
             add_css_class ("episode-card");
-            set_size_request (CARD_WIDTH, CARD_HEIGHT);
 
             picture = new Gtk.Picture () {
                 content_fit = Gtk.ContentFit.COVER,
-                can_shrink = true,
+                can_shrink = false,
+                width_request = CARD_WIDTH,
+                height_request = CARD_HEIGHT,
             };
             overlay.set_child (picture);
 
@@ -74,24 +82,13 @@ namespace Kitsune {
             };
             overlay.add_overlay (gradient);
 
-            label_box = new Gtk.Overlay () {
+            label_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
                 valign = Gtk.Align.END,
                 hexpand = true,
-            };
-            var labels = new Gtk.Box (Gtk.Orientation.VERTICAL, 1) {
                 margin_start = 10,
                 margin_end = 10,
                 margin_bottom = 8,
-                valign = Gtk.Align.END,
-                hexpand = true,
             };
-            label_box.set_child (labels);
-            ((Gtk.Overlay) label_box).add_overlay (new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
-                valign = Gtk.Align.END,
-                halign = Gtk.Align.END,
-                margin_end = 10,
-                margin_bottom = 8,
-            });
             overlay.add_overlay (label_box);
 
             progress_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
@@ -190,7 +187,7 @@ namespace Kitsune {
         }
 
         private void populate_labels (Episode episode, double position) {
-            var labels = (Gtk.Box) label_box.get_child ();
+            var labels = label_box;
             Gtk.Widget? child = null;
             while ((child = labels.get_first_child ()) != null) {
                 labels.remove (child);

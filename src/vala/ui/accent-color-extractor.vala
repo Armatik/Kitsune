@@ -264,6 +264,10 @@ namespace Kitsune {
             }
         }
 
+        private static string css_number (double value, int precision) {
+            return "%.*f".printf (precision, value).replace (",", ".");
+        }
+
         public static string gradient_css (RgbPoint[] colors, int points, bool glass) {
             RgbPoint[] source = colors;
             if (source.length == 0) {
@@ -284,9 +288,9 @@ namespace Kitsune {
                 double cy = (0.05 + seed.next_double () * 0.5) * 100.0;
                 double radius = (0.25 + seed.next_double () * 0.25) * 100.0;
                 double alpha = 0.6 + seed.next_double () * 0.35;
-                layers += "radial-gradient(circle at %.2f%% %.2f%%, rgba(%u,%u,%u,%.3f) %.2f%%, rgba(%u,%u,%u,0) 100%)".printf (
-                    cx, cy, point.r, point.g, point.b, alpha, radius,
-                    point.r, point.g, point.b);
+                layers += "radial-gradient(circle at %s%% %s%%, rgba(%u,%u,%u,%s) %s%%, rgba(%u,%u,%u,0) 100%)".printf (
+                    css_number (cx, 2), css_number (cy, 2), point.r, point.g, point.b,
+                    css_number (alpha, 3), css_number (radius, 2), point.r, point.g, point.b);
             }
             string[] blend_modes = {};
             string[] sizes = {};

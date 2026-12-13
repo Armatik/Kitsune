@@ -213,12 +213,23 @@ private bool card_non_picture_has_blur (Gtk.Widget card) {
 }
 
 private Gtk.Picture? card_picture (Gtk.Widget card) {
-    var overlay = (Gtk.Overlay?) ((Gtk.Box) card).get_first_child ();
-    return (Gtk.Picture?) overlay.get_child ();
+    return (Gtk.Picture?) card_overlay (card).get_child ();
 }
 
 private Gtk.Overlay card_overlay (Gtk.Widget card) {
-    return (Gtk.Overlay) ((Gtk.Box) card).get_first_child ();
+    var clamp = (Adw.Clamp?) ((Gtk.Box) card).get_first_child ();
+    return (Gtk.Overlay) (clamp != null ? clamp.get_child () : ((Gtk.Box) card).get_first_child ());
+}
+
+private Gtk.Widget? card_label_box (Gtk.Widget card) {
+    var overlay = card_overlay (card);
+    for (unowned Gtk.Widget child = overlay.get_first_child ();
+        child != null; child = child.get_next_sibling ()) {
+        if (child is Gtk.Box && child.valign == Gtk.Align.END && child.get_margin_bottom () == 8) {
+            return child;
+        }
+    }
+    return null;
 }
 
 private bool card_has_fallback (Gtk.Widget card) {
@@ -272,12 +283,23 @@ private void test_card_geometry_overlays_and_blur () {
         var loader = new Kitsune.ImageLoader (root, test_session ());
         var card = make_card (loader);
 
-        assert (card.width_request == 240);
-        assert (card.height_request == 135);
+        // Upstream 1.0.0 sizes the overlay and its picture, not the card box:
+        // the card is wrapped in an Adw.Clamp(maximum_size = 240).
+        assert (card.width_request == -1);
+        assert (card.height_request == -1);
+        var clamp = (Adw.Clamp?) card.get_first_child ();
+        assert (clamp != null);
+        assert (clamp.maximum_size == 240);
+        assert (card_overlay (card).width_request == 240);
+        assert (card_overlay (card).height_request == 135);
+        assert (card_picture (card).width_request == 240);
+        assert (card_picture (card).height_request == 135);
+        assert (!card_picture (card).can_shrink);
 
         var ep = episode ("Beginning", 1.0, 125);
         ep.preview = fixture.base_url + "/a.png";
         card.set_episode (ep, 0.0, true);
+        assert (card_label_box (card) is Gtk.Box);
         assert (!card_progress_visible (card));
         // Unwatched + blur setting: blur lands on the picture only.
         assert (card_has_blur (card_picture (card)));
@@ -873,8 +895,8 @@ private void test_view_preview_cards_and_ownership () {
     assert (e3_grid_child_count (fixture.view) == 3);
     var first = ((Gtk.FlowBoxChild) grid.get_first_child ()).get_child () as Kitsune.EpisodePreviewCard;
     assert (first != null);
-    assert (first.width_request == Kitsune.EpisodePreviewCard.CARD_WIDTH);
-    assert (first.height_request == Kitsune.EpisodePreviewCard.CARD_HEIGHT);
+    assert (card_overlay (first).width_request == Kitsune.EpisodePreviewCard.CARD_WIDTH);
+    assert (card_overlay (first).height_request == Kitsune.EpisodePreviewCard.CARD_HEIGHT);
 
     Kitsune.Episode? activated = null;
     Kitsune.Release? activated_release = null;

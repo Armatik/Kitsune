@@ -554,7 +554,35 @@ private void test_background_poster_becomes_visible () {
     });
     assert (spin_until (() => loaded != null));
     assert (spin_until (() => find_poster (view).paintable != null));
-    assert (has_opacity (view, 0.15));
+    // Upstream 1.0.0 never touches bg_wrapper.opacity in code: the <=550px
+    // breakpoint in release_view.blp owns the fade, so a wide window keeps the
+    // wrapper fully transparent and shows the accent gradient instead.
+    assert (!has_opacity (view, 0.15));
+    assert (!find_button_by_tooltip (view, "Home").visible);
+}
+
+// The accent gradient is baked into CSS, so its numbers must never go through
+// a locale-aware printf: under ru_RU a decimal comma breaks the CSS parser.
+private void test_gradient_css_parses_under_ru_locale () {
+    var colors = new Kitsune.RgbPoint[2];
+    colors[0] = Kitsune.AccentColorExtractor.fallback_point ();
+    colors[1].r = 200;
+    colors[1].g = 20;
+    colors[1].b = 30;
+    assert (parses_gradient_css (Kitsune.AccentColorExtractor.gradient_css (colors, 2, true)));
+    assert (parses_gradient_css (Kitsune.AccentColorExtractor.gradient_css (colors, 2, false)));
+}
+
+private bool parses_gradient_css (string css) {
+    assert (css.contains ("radial-gradient"));
+    var provider = new Gtk.CssProvider ();
+    try {
+        provider.load_from_string (css);
+    } catch (GLib.Error error) {
+        GLib.Test.message ("gradient CSS rejected: %s\n%s", error.message, css);
+        return false;
+    }
+    return true;
 }
 
 private void test_stale_poster_result_is_ignored () {
@@ -1051,5 +1079,6 @@ public int main (string[] args) {
     Test.add_func ("/release-view/collection-move-toast", test_collection_move_toast);
     Test.add_func ("/release-view/zero-id-positions-refresh", test_zero_id_positions_refreshes_progress_and_blur);
     Test.add_func ("/release-view/zero-id-tags-refresh", test_zero_id_tags_refreshes_favorite_and_pills);
+    Test.add_func ("/release-view/gradient-css-locale-safe", test_gradient_css_parses_under_ru_locale);
     return Test.run ();
 }

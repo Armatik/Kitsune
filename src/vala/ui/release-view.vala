@@ -18,6 +18,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkChild] private unowned Gtk.Box info_box;
     [GtkChild] private unowned Gtk.Label description_label;
     [GtkChild] private unowned Gtk.Overlay bg_wrapper;
+    [GtkChild] private unowned Gtk.Button home_btn;
     [GtkChild] private unowned Gtk.Picture bg_poster;
     [GtkChild] private unowned Adw.Spinner loading_spinner;
     [GtkChild] private unowned Gtk.ScrolledWindow tabs_scroll;
@@ -150,6 +151,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     construct {
+        home_btn.visible = false;
         if (settings == null) {
             settings = new GLib.Settings ("net.armatik.Kitsune");
         }
@@ -869,7 +871,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (texture != null) {
             poster.paintable = texture;
             bg_poster.paintable = texture;
-            bg_wrapper.opacity = 0.15;
             bg_wrapper.queue_draw ();
             accent_poster_pending = true;
             refresh_accent ();
@@ -880,7 +881,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         poster_generation++;
         poster.paintable = null;
         bg_poster.paintable = null;
-        bg_wrapper.opacity = 0;
         accent_poster_pending = false;
         if (release.poster != null && release.poster.length > 0) {
             load_poster.begin (release.poster);
@@ -1379,6 +1379,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_apply () {
         narrow_mode = true;
+        home_btn.visible = true;
         if (episodes_filter != null) {
             episodes_filter.visible = false;
         }
@@ -1397,6 +1398,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_unapply () {
         narrow_mode = false;
+        home_btn.visible = false;
         if (episodes_filter != null) {
             episodes_filter.visible = true;
         }
