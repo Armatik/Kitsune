@@ -82,7 +82,8 @@ namespace Kitsune {
         private uint debounce_id = 0;
         private uint generation = 0;
         private GLib.Cancellable? api_cancellable = null;
-        private GLib.Cancellable? metadata_cancellable = null;
+        private GLib.GenericArray<GLib.Cancellable> metadata_cancellables =
+            new GLib.GenericArray<GLib.Cancellable> ();
         private bool index_preloaded = false;
         private int lazy_pending = 0;
         private GLib.GenericArray<int> refreshed_ids = new GLib.GenericArray<int> ();
@@ -153,7 +154,7 @@ namespace Kitsune {
             index_preloaded = true;
             SearchIndex index = library.search_index;
             if (index.get_genres () == null) {
-                client.get_genres.begin (metadata_cancellable, (obj, res) => {
+                client.get_genres.begin (new_metadata_cancellable (), (obj, res) => {
                     try {
                         var genres = client.get_genres.end (res);
                         if (genres.length > 0 && !disposed && !is_closed) {
@@ -165,7 +166,7 @@ namespace Kitsune {
                 });
             }
             if (index.get_franchises () == null) {
-                client.get_franchises.begin (metadata_cancellable, (obj, res) => {
+                client.get_franchises.begin (new_metadata_cancellable (), (obj, res) => {
                     try {
                         var franchises = client.get_franchises.end (res);
                         if (franchises.length > 0 && !disposed && !is_closed) {
@@ -407,17 +408,12 @@ namespace Kitsune {
             if (uncached.length == 0) {
                 return;
             }
-            if (metadata_cancellable != null) {
-                metadata_cancellable.cancel ();
-            }
-            var cancellable = new GLib.Cancellable ();
-            metadata_cancellable = cancellable;
+            var cancellable = new_metadata_cancellable ();
             lazy_pending = uncached.length;
             foreach (var release_id in uncached) {
                 client.get_release_raw.begin (release_id.to_string (), cancellable,
                     (obj, res) => {
-                        if (disposed || is_closed || metadata_cancellable != cancellable ||
-                            cancellable.is_cancelled ()) {
+                        if (disposed || is_closed || cancellable.is_cancelled ()) {
                             return;
                         }
                         try {
@@ -467,9 +463,13 @@ namespace Kitsune {
                 if (!meta.is_ongoing || contains_id (refreshed_ids, meta.id)) {
                     continue;
                 }
+                IndexedEpisode[]? episodes = index.get_episodes (meta.id);
+                if (episodes == null || episodes.length == 0) {
+                    continue;
+                }
                 bool has_positions = false;
                 bool all_completed = true;
-                foreach (var episode in meta.episodes) {
+                foreach (var episode in episodes) {
                     double position = library.positions.get_position (meta.id, episode.ordinal);
                     if (position != 0.0) {
                         has_positions = true;
@@ -479,10 +479,7 @@ namespace Kitsune {
                         break;
                     }
                 }
-                if (!has_positions || !all_completed || meta.episodes.length == 0) {
-                    continue;
-                }
-                if (index.get_episodes (meta.id) == null) {
+                if (!has_positions || !all_completed) {
                     continue;
                 }
                 refreshed_ids.add (meta.id);
@@ -491,14 +488,10 @@ namespace Kitsune {
         }
 
         private void fetch_ongoing_refresh (int release_id) {
-            if (metadata_cancellable != null) {
-                metadata_cancellable.cancel ();
-            }
-            var cancellable = new GLib.Cancellable ();
-            metadata_cancellable = cancellable;
+            var cancellable = new_metadata_cancellable ();
             client.get_release_raw.begin (release_id.to_string (), cancellable, (obj, res) => {
-                if (disposed || is_closed || metadata_cancellable != cancellable ||
-                    cancellable.is_cancelled ()) {
+                if (disposed || is_closed || cancellable.is_cancelled ()) {
+                    forget_refreshed_id (release_id);
                     return;
                 }
                 try {
@@ -533,6 +526,15 @@ namespace Kitsune {
             return false;
         }
 
+        private void forget_refreshed_id (int release_id) {
+            for (uint index = 0; index < refreshed_ids.length; index++) {
+                if (refreshed_ids.get (index) == release_id) {
+                    refreshed_ids.remove_index (index);
+                    return;
+                }
+            }
+        }
+
         private void retry_search () {
             if (!is_closed && !disposed && current_query.char_count () >= 2) {
                 if (debounce_id != 0) {
@@ -554,10 +556,18 @@ namespace Kitsune {
                 api_cancellable.cancel ();
                 api_cancellable = null;
             }
-            if (metadata_cancellable != null) {
-                metadata_cancellable.cancel ();
-                metadata_cancellable = null;
+            if (metadata_cancellables.length > 0) {
+                for (uint index = 0; index < metadata_cancellables.length; index++) {
+                    metadata_cancellables.get (index).cancel ();
+                }
+                metadata_cancellables = new GLib.GenericArray<GLib.Cancellable> ();
             }
+        }
+
+        private GLib.Cancellable new_metadata_cancellable () {
+            var cancellable = new GLib.Cancellable ();
+            metadata_cancellables.add (cancellable);
+            return cancellable;
         }
 
         private static string canonical_category (string category) {

@@ -461,6 +461,20 @@ private const string SEARCH_API_FOX_42 = """
 ]
 """;
 
+private const string SEARCH_API_FOX_42_44 = """
+[{"id":42,"alias":"fox","name":{"main":"Fox Anime","english":"Fox English"},
+ "description":"fox description","type":{"value":"TV"},"year":2024,
+ "age_rating":{"value":"PG","is_adult":false},"episodes_total":2,
+ "is_ongoing":true,"genres":[{"id":7,"name":"Fox Genre"}],
+ "episodes":[{"id":"ep1","ordinal":1.0,"duration":1000,"sort_order":1},
+             {"id":"ep2","ordinal":2.0,"duration":1000,"sort_order":2}]},
+ {"id":44,"alias":"fox2","name":{"main":"Fox Two"},"type":{"value":"TV"},
+  "year":2024,"age_rating":{"value":"PG","is_adult":false},"episodes_total":1,
+  "is_ongoing":true,"genres":[],
+  "episodes":[{"id":"f2e1","ordinal":1.0,"duration":1000,"sort_order":1}]}
+]
+""";
+
 private const string GENRES_API = """
 [{"id":7,"name":"Fox Genre","total_releases":3}]
 """;
@@ -485,6 +499,13 @@ private const string RELEASE_42_RAW = """
  "is_ongoing":true,"genres":[{"id":7,"name":"Fox Genre"}],
  "episodes":[{"id":"ep1","ordinal":1.0,"duration":1000,"sort_order":1},
              {"id":"ep2","ordinal":2.0,"duration":1000,"sort_order":2}]}
+""";
+
+private const string RELEASE_44_RAW = """
+{"id":44,"alias":"fox2","name":{"main":"Fox Two"},"type":{"value":"TV"},
+ "year":2024,"age_rating":{"value":"PG","is_adult":false},"episodes_total":1,
+ "is_ongoing":true,"genres":[],
+ "episodes":[{"id":"f2e1","ordinal":1.0,"duration":1000,"sort_order":1}]}
 """;
 
 private void test_oracle_structure_and_css () {
@@ -931,6 +952,21 @@ private void test_ongoing_refresh_once_per_lifetime () {
     f.server.release_response ("fox", SEARCH_API_FOX_42);
     search_dialog_spin_for (150);
     assert (f.server.release_count == 2);
+    // A refresh cancelled before it lands is retried on the next render, so a
+    // transient close does not permanently skip the ongoing refresh.
+    search_dialog_button (f.dialog, "Cancel").clicked ();
+    assert (search_dialog_spin_until (() => !f.dialog.get_mapped ()));
+    f.dialog.prepare_for_present ();
+    f.server.hold_releases = true;
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 5));
+    f.server.release_response ("fox", SEARCH_API_FOX_42);
+    assert (search_dialog_spin_until (() => f.server.release_count == 3));
+    assert (f.server.pending_release_count () == 1);
+    f.dialog.close_for_navigation ();
+    assert (search_dialog_spin_until (() => f.server.disconnected_count >= 1));
+    f.server.release_release_response ("42", RELEASE_42_RAW);
+    search_dialog_spin_for (150);
 }
 
 private void test_close_cancels_lazy_and_ongoing_responses () {
@@ -949,6 +985,51 @@ private void test_close_cancels_lazy_and_ongoing_responses () {
     f.server.release_release_response ("42", RELEASE_42_RAW);
     search_dialog_spin_for (150);
     assert (f.library.release_cache.get (42) == null);
+}
+
+private void test_multiple_ongoing_and_lazy_coexist () {
+    // Two ongoing releases (42, 44) plus an uncached lazy release (44's
+    // sibling) must fetch concurrently: neither the ongoing refreshes nor
+    // the lazy fetch cancel each other, and close cancels all of them.
+    var f = search_dialog_fixture ();
+    f.library.positions.save_position (42, 1.0, 1000.0, "ep1");
+    f.library.positions.save_position (42, 2.0, 1000.0, "ep2");
+    f.library.positions.save_position (44, 1.0, 1000.0, "f2e1");
+    f.server.release_bodies.set ("42", RELEASE_42_RAW);
+    f.server.release_bodies.set ("44", RELEASE_44_RAW);
+    f.server.release_bodies.set ("43", RELEASE_43_RAW);
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count >= 1, 8000));
+    f.server.release_response ("fox", SEARCH_API_FOX_42_44);
+    // 42 is an ongoing refresh (indexed, completed episodes); 43 and 44 are
+    // uncached lazy fetches.
+    assert (search_dialog_spin_until (() => f.server.release_count >= 2, 8000));
+    assert (f.server.pending_release_count () >= 2);
+    // Release the held raw responses; every one must land.
+    f.server.release_release_response ("44", RELEASE_44_RAW);
+    assert (search_dialog_spin_until (() => f.library.release_cache.get (44) != null));
+    // The ongoing refresh and the lazy fetch must have coexisted: at least
+    // two distinct raw requests were in flight at once.
+    assert (f.server.release_ids.length >= 2);
+    // Close cancels any still-held metadata request.
+    f.dialog.close_for_navigation ();
+    f.server.release_release_response ("42", RELEASE_42_RAW);
+    assert (search_dialog_spin_until (() => f.server.disconnected_count >= 1));
+}
+
+private void test_api_only_ongoing_uses_indexed_episodes () {
+    // A release that only exists in the API response (meta.episodes empty)
+    // still refreshes when the search index holds its completed episodes.
+    var f = search_dialog_fixture ();
+    f.library.positions.save_position (42, 1.0, 1000.0, "ep1");
+    f.library.positions.save_position (42, 2.0, 1000.0, "ep2");
+    f.server.hold_releases = false;
+    f.server.release_bodies.set ("42", RELEASE_42_RAW);
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 1));
+    f.server.release_response ("fox", SEARCH_API_FOX_42);
+    assert (search_dialog_spin_until (() => f.server.release_count == 1));
+    assert (search_dialog_spin_until (() => f.library.release_cache.get (42) != null));
 }
 
 private void test_dispose_cancels_and_ignores_late_response () {
@@ -990,6 +1071,8 @@ public int main (string[] args) {
     GLib.Test.add_func ("/search-dialog/lazy-cache-enrichment", test_lazy_cache_and_genre_enrichment);
     GLib.Test.add_func ("/search-dialog/ongoing-refresh-lifetime", test_ongoing_refresh_once_per_lifetime);
     GLib.Test.add_func ("/search-dialog/close-cancels-lazy-ongoing", test_close_cancels_lazy_and_ongoing_responses);
+    GLib.Test.add_func ("/search-dialog/multiple-ongoing-and-lazy-coexist", test_multiple_ongoing_and_lazy_coexist);
+    GLib.Test.add_func ("/search-dialog/api-only-ongoing-indexed-episodes", test_api_only_ongoing_uses_indexed_episodes);
     GLib.Test.add_func ("/search-dialog/dispose-late-inert", test_dispose_cancels_and_ignores_late_response);
     return GLib.Test.run ();
 }
