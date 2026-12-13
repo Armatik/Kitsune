@@ -28,7 +28,7 @@ from test_auth_sync_smoke import (
 
 MEDIA_DIR = HERE.parent / "fixtures" / "media"
 WIDE_EPISODE_ROW = (400, 557)
-NARROW_EPISODE_ROW = (240, 414)
+NARROW_EPISODE_ROW = (240, 450)
 WIDE_LOGIN_ROW = (110, 600 - 37)
 WIDE_CATALOG_ROW = (110, 81)
 PLAY_TIME = 6

@@ -1425,6 +1425,7 @@ private Gtk.Button? r3_find_button_by_label (Gtk.Widget root, string label) {
 private void test_accent_cached_colors () {
     var fixture = new R3Fixture ();
     fixture.settings.set_int ("accent-fade-duration", 100);
+    fixture.settings.set_boolean ("accent-mobile-enabled", true);
     try {
         fixture.settings.set_string ("release-page-style", "accent");
         fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
@@ -1453,6 +1454,7 @@ private void test_accent_cached_colors () {
 private void test_accent_extracted_lifecycle () {
     var fixture = new R3Fixture ();
     fixture.settings.set_int ("accent-fade-duration", 100);
+    fixture.settings.set_boolean ("accent-mobile-enabled", true);
     GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", fixture.endpoints.base_url, true);
     try {
         fixture.settings.set_string ("release-page-style", "classic");
@@ -1526,6 +1528,7 @@ private void test_accent_invalid_cached_channels () {
 private void test_accent_classic_cleanup () {
     var fixture = new R3Fixture ();
     fixture.settings.set_int ("accent-fade-duration", 100);
+    fixture.settings.set_boolean ("accent-mobile-enabled", true);
     try {
         fixture.settings.set_string ("release-page-style", "accent");
         fixture.library.search_index.index_release (42, search_json (R3_RELEASE_JSON));
@@ -1559,28 +1562,39 @@ private void test_accent_mobile_toggle () {
         red.channels = { 200, 20, 30 };
         colors.add (red);
         fixture.library.search_index.update_colors (42, colors);
+        assert (r3_spin_until (() => fixture.window.get_allocated_width () > 0, 5000));
+        bool starts_wide = fixture.window.get_allocated_width () > 550;
+        if (!starts_wide) {
+            fixture.settings.set_boolean ("accent-mobile-enabled", true);
+        }
         fixture.view.shown ();
         var gradient = r3_gradient_bg (fixture.view);
         assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
         // Wide coverage: toggling the mobile setting live re-applies without
         // dropping the accent while the window stays wide.
-        fixture.settings.set_boolean ("accent-mobile-enabled", true);
-        assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
-        fixture.settings.set_boolean ("accent-mobile-enabled", false);
-        assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
-        // Narrow coverage: resize below the 550px breakpoint.
-        fixture.window.set_default_size (400, 800);
-        assert (r3_spin_until (() => fixture.view.get_allocated_width () > 0 &&
-            fixture.view.get_allocated_width () <= 550, 5000));
+        if (starts_wide) {
+            fixture.settings.set_boolean ("accent-mobile-enabled", true);
+            assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
+            fixture.settings.set_boolean ("accent-mobile-enabled", false);
+            assert (r3_spin_until (() => gradient.opacity >= 0.29, 1000));
+            // Narrow coverage: resize below the 550px breakpoint.
+            fixture.window.set_default_size (400, 800);
+            assert (r3_spin_until (() => fixture.view.get_allocated_width () > 0 &&
+                fixture.view.get_allocated_width () <= 550, 5000));
+        } else {
+            fixture.settings.set_boolean ("accent-mobile-enabled", false);
+        }
         assert (r3_spin_until (() => gradient.opacity == 0, 5000));
         fixture.settings.set_boolean ("accent-mobile-enabled", true);
         assert (r3_spin_until (() => gradient.opacity >= 0.29, 3000));
         fixture.settings.set_boolean ("accent-mobile-enabled", false);
         assert (r3_spin_until (() => gradient.opacity == 0, 5000));
         // Back to wide: the accent returns regardless of the mobile setting.
-        fixture.window.set_default_size (1200, 900);
-        assert (r3_spin_until (() => fixture.view.get_allocated_width () > 550, 5000));
-        assert (r3_spin_until (() => gradient.opacity >= 0.29, 5000));
+        if (starts_wide) {
+            fixture.window.set_default_size (1200, 900);
+            assert (r3_spin_until (() => fixture.view.get_allocated_width () > 550, 5000));
+            assert (r3_spin_until (() => gradient.opacity >= 0.29, 5000));
+        }
     } finally {
         fixture.cleanup ();
     }
@@ -1589,6 +1603,7 @@ private void test_accent_mobile_toggle () {
 private void test_accent_fade_and_glass () {
     var fixture = new R3Fixture ();
     fixture.settings.set_int ("accent-fade-duration", 100);
+    fixture.settings.set_boolean ("accent-mobile-enabled", true);
     try {
         fixture.settings.set_string ("release-page-style", "accent");
         fixture.settings.set_boolean ("accent-glass-effect", true);

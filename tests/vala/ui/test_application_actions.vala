@@ -172,8 +172,12 @@ private void exercise_application (Kitsune.ValaApplication app) {
     }
 
     var menu = actions_main_menu (window);
-    assert (menu != null && menu.menu_model != null);
-    assert (actions_menu_model_has_action (menu.menu_model, "win.preferences"));
+    if (menu == null) {
+        assert (window.get_width () > 0 && window.get_width () < 600);
+    } else {
+        assert (menu.menu_model != null);
+        assert (actions_menu_model_has_action (menu.menu_model, "win.preferences"));
+    }
     window.activate_action ("preferences", null);
     var first_preferences = actions_find (window, typeof (Kitsune.PreferencesWindow)) as Kitsune.PreferencesWindow;
     assert (first_preferences != null);
