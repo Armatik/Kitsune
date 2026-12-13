@@ -34,6 +34,8 @@ vala_contract_driver = executable('vala-contract-driver',
 
 vala_rollback_env = environment()
 vala_rollback_env.set('KITSUNE_VALA_CONTRACT_DRIVER', vala_contract_driver.full_path())
+vala_rollback_env.set('KITSUNE_CONTRACT_FIXTURES',
+  meson.project_source_root() / 'tests' / 'fixtures' / 'contract')
 vala_rollback_env.set('LC_ALL', 'C')
 vala_rollback_env.set('LANGUAGE', 'C')
 
@@ -47,6 +49,7 @@ test('vala_rollback', py_installation,
 vala_rollback_library_env = environment()
 vala_rollback_library_env.set('KITSUNE_VALA_CONTRACT_DRIVER', vala_contract_driver.full_path())
 vala_rollback_library_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
+vala_rollback_library_env.set('KITSUNE_GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
 vala_rollback_library_env.set('GSETTINGS_BACKEND', 'keyfile')
 vala_rollback_library_env.set('LC_ALL', 'C')
 vala_rollback_library_env.set('LANGUAGE', 'C')
