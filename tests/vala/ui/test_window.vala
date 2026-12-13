@@ -11,6 +11,7 @@ private class WindowEndpoints : Object {
     internal string profile_json =
         "{\"id\":7,\"login\":\"fox\",\"nickname\":\"Fox\",\"email\":\"fox@example.com\",\"created_at\":\"2020-05-15T10:00:00Z\"}";
     internal uint profile_status = 200;
+    internal uint favorites_status = 200;
     internal bool fail_mutations = false;
 
     internal WindowEndpoints () throws GLib.Error {
@@ -139,8 +140,11 @@ private class WindowEndpoints : Object {
             return;
         }
         if (path == "/accounts/users/me/favorites/ids") {
-            message.set_status (200, null);
-            message.set_response ("application/json", Soup.MemoryUse.COPY, favorites_json.data);
+            uint status = favorites_status;
+            favorites_status = 200;
+            message.set_status (status, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                status == 200 ? favorites_json.data : null);
             return;
         }
         if (path == "/accounts/users/me/collections/ids") {
@@ -1171,29 +1175,145 @@ private void test_auth_row_opens_fresh_dialog_per_open () {
     window.destroy ();
 }
 
-private void test_login_shows_profile_and_merges () {
-    critical_count = 0;
-    var f = new WindowSessionFixture ();
+private Kitsune.Window fresh_login_merge_dialog (WindowSessionFixture f, out Adw.AlertDialog dialog) {
     assert (f.library.set_membership ("favorites", 1, true));
+    assert (f.library.set_membership ("watching", 11, true));
+    f.endpoints.favorites_json = "[2,3]";
+    f.endpoints.collections_json = "[[4,\"WATCHING\"],[5,\"WATCHED\"],[6,\"PLANNED\"]]";
+    f.engine.pause ();
+    int sync_starts = 0;
+    f.engine.sync_started.connect (() => { sync_starts++; });
     var window = f.show_window ();
     auth_sidebar (window).select_row (auth_row (window));
-    var dialog = find_auth_dialog ();
-    assert (dialog != null);
-    drive_dialog_login (dialog);
-    var stack = content_stack (window);
-    assert (spin_until (() => stack.visible_child_name == "profile"));
-    assert (f.session.is_logged_in);
-    assert (f.settings.get_int ("last-user-id") == 7);
-    var profile = find_descendant (window, typeof (Kitsune.ProfileView)) as Kitsune.ProfileView;
-    assert (profile != null);
-    assert (spin_until (() => find_label (profile, "Fox") != null));
-    assert (auth_row (window).title == "Fox");
-    // Fresh login uses MERGE: the local-only favorite becomes queue intent
-    // and is dispatched to the server.
+    var auth = find_auth_dialog ();
+    assert (auth != null);
+    drive_dialog_login (auth);
+    assert (spin_until (() => {
+        var candidate = find_alert_dialog (window);
+        return candidate != null && candidate.heading == "Sync data";
+    }));
+    dialog = find_alert_dialog (window);
+    string expected_body = "Local: 1 favorites, 1 in collections\n" +
+        "Server: 2 favorites, 3 in collections\n" +
+        "\"Keep server\" removes the local data";
+    assert (dialog.body == expected_body);
+    assert (sync_starts == 0);
+    assert (f.engine.last_sync == 0.0);
+    assert (f.engine.queue_size == 0);
+    assert (f.library.is_favorited (1) && !f.library.is_favorited (2));
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/collections/ids") == 1);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+    assert (f.endpoints.non_get_count () == 1);
+    return window;
+}
+
+private void test_login_merge_choice_waits_then_merges () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    Adw.AlertDialog dialog;
+    var window = fresh_login_merge_dialog (f, out dialog);
+    int sync_starts = 0;
+    f.engine.sync_started.connect (() => { sync_starts++; });
+    GLib.Signal.emit_by_name (dialog, "response", "merge");
+    GLib.Signal.emit_by_name (dialog, "response", "merge");
+    assert (spin_until (() => f.engine.last_sync > 0));
+    assert (sync_starts == 1);
+    assert (f.library.is_favorited (1) && f.library.is_favorited (2) && f.library.is_favorited (3));
+    f.engine.resume ();
     assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/me/favorites") >= 1));
     assert (spin_until (() => f.engine.queue_size == 0));
     assert (critical_count == 0);
     window.destroy ();
+}
+
+private void test_login_keep_local_uses_prefer_local () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    Adw.AlertDialog dialog;
+    var window = fresh_login_merge_dialog (f, out dialog);
+    GLib.Signal.emit_by_name (dialog, "response", "local");
+    assert (spin_until (() => f.engine.last_sync > 0));
+    assert (f.library.is_favorited (1) && !f.library.is_favorited (2));
+    assert (f.engine.queue_size > 0);
+    f.engine.resume ();
+    assert (spin_until (() => f.endpoints.count_path ("DELETE", "/accounts/users/me/favorites") >= 2));
+    assert (spin_until (() => f.engine.queue_size == 0));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_login_keep_server_resets_local_before_pull () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    Adw.AlertDialog dialog;
+    var window = fresh_login_merge_dialog (f, out dialog);
+    GLib.Signal.emit_by_name (dialog, "response", "server");
+    assert (spin_until (() => f.engine.last_sync > 0));
+    assert (!f.library.is_favorited (1) && f.library.is_favorited (2) && f.library.is_favorited (3));
+    assert (f.library.tags_snapshot ().release_ids_for_tag ("watching").length == 1);
+    assert (f.library.tags_snapshot ().release_ids_for_tag ("watching")[0] == 4);
+    assert (f.engine.queue_size == 0);
+    f.engine.resume ();
+    spin_until (() => false, 100);
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 0);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_login_merge_cancel_is_inert_and_releases_dialog () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    Adw.AlertDialog dialog;
+    var window = fresh_login_merge_dialog (f, out dialog);
+    var dialog_reference = GLib.WeakRef (dialog);
+    GLib.Signal.emit_by_name (dialog, "response", "cancel");
+    dialog.close ();
+    dialog = null;
+    assert (spin_until (() => dialog_reference.get () == null));
+    spin_until (() => false, 100);
+    assert (f.engine.last_sync == 0.0 && f.engine.queue_size == 0);
+    assert (f.library.is_favorited (1) && !f.library.is_favorited (2));
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+    assert (f.endpoints.non_get_count () == 1);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_login_merge_count_failure_falls_back_to_merge () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    assert (f.library.set_membership ("favorites", 1, true));
+    f.endpoints.favorites_json = "[2]";
+    f.endpoints.favorites_status = 500;
+    f.engine.pause ();
+    var window = f.show_window ();
+    auth_sidebar (window).select_row (auth_row (window));
+    drive_dialog_login (find_auth_dialog ());
+    assert (spin_until (() => f.engine.last_sync > 0));
+    var alert = find_alert_dialog (window);
+    assert (alert == null || alert.heading != "Sync data");
+    f.engine.resume ();
+    assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/me/favorites") >= 1));
+    window.destroy ();
+}
+
+private void test_login_merge_response_after_logout_or_close_is_inert () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    Adw.AlertDialog dialog;
+    var window = fresh_login_merge_dialog (f, out dialog);
+    f.session.logout.begin ();
+    assert (spin_until (() => !f.session.is_logged_in));
+    GLib.Signal.emit_by_name (dialog, "response", "server");
+    spin_until (() => false, 100);
+    assert (f.engine.last_sync == 0.0 && f.engine.queue_size == 0);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+    window.destroy ();
+    GLib.Signal.emit_by_name (dialog, "response", "merge");
+    spin_until (() => false, 50);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+    assert (critical_count == 0);
 }
 
 private void test_restored_token_validates_with_quiet_prefer_server () {
@@ -1983,7 +2103,12 @@ public int main (string[] args) {
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
     Test.add_func ("/window/auth-rows-sync", test_auth_rows_keep_presentations_in_sync);
     Test.add_func ("/window/auth-row-fresh-dialog", test_auth_row_opens_fresh_dialog_per_open);
-    Test.add_func ("/window/login-profile-merge", test_login_shows_profile_and_merges);
+    Test.add_func ("/window/login-merge-choice", test_login_merge_choice_waits_then_merges);
+    Test.add_func ("/window/login-keep-local", test_login_keep_local_uses_prefer_local);
+    Test.add_func ("/window/login-keep-server", test_login_keep_server_resets_local_before_pull);
+    Test.add_func ("/window/login-merge-cancel", test_login_merge_cancel_is_inert_and_releases_dialog);
+    Test.add_func ("/window/login-merge-count-failure", test_login_merge_count_failure_falls_back_to_merge);
+    Test.add_func ("/window/login-merge-late-response", test_login_merge_response_after_logout_or_close_is_inert);
     Test.add_func ("/window/restored-prefer-server", test_restored_token_validates_with_quiet_prefer_server);
     Test.add_func ("/window/expired-banner-pause", test_401_reveals_expired_banner_and_pauses_sync);
     Test.add_func ("/window/banner-relogin-restores", test_banner_login_same_user_restores_and_resumes);

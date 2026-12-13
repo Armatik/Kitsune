@@ -78,8 +78,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         GLib.Object instance, string detailed_signal,
         NavbarChangedFunc closure, GLib.DestroyNotify? destroy_data, uint flags);
     private AuthDialog? active_auth_dialog = null;
+    private Adw.AlertDialog? active_merge_dialog = null;
+    private bool merge_counts_pending = false;
+    private uint merge_generation = 0;
     private bool restored_started = false;
-    // One-shot guard for the post-MERGE drain kick (see on_logged_in).
+    // One-shot guard for the post-initial-sync drain kick.
     private bool merge_drain_pending = false;
     private string[] sidebar_tab_ids = {};
     private string[] narrow_tab_ids = {};
@@ -239,6 +242,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             restore_session ();
         }
         close_handler = close_request.connect (() => {
+            invalidate_merge_choice ();
             if (close_flush_running) {
                 return true;
             }
@@ -396,19 +400,134 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             tags_view.refresh ();
         }
         switch_tab ("profile");
-        // Fresh login merges local intent into the server library. The merge
-        // drain kick is one-shot: armed here, consumed in the completion
-        // callback, so idle/backoff drain completions can never re-arm it.
-        merge_drain_pending = true;
-        sync.initial_sync.begin (MergeStrategy.MERGE, null, (obj, res) => {
-            sync.initial_sync.end (res);
-            if (merge_drain_pending) {
-                merge_drain_pending = false;
-                if (sync.queue_size > 0) {
-                    sync.drain_ready.begin ((drain_obj, drain_res) => {
-                        sync.drain_ready.end (drain_res);
-                    });
+        show_merge_dialog ();
+    }
+
+    private void show_merge_dialog () {
+        if (sync == null || session == null || library == null ||
+            merge_counts_pending || active_merge_dialog != null) {
+            return;
+        }
+        merge_counts_pending = true;
+        uint generation = ++merge_generation;
+        var window_reference = GLib.WeakRef (this);
+        var engine = sync;
+        engine.fetch_server_counts.begin ((obj, res) => {
+            var window = (Window) window_reference.get ();
+            if (window == null) {
+                return;
+            }
+            var counts = engine.fetch_server_counts.end (res);
+            if (generation != window.merge_generation || !window.session.is_logged_in) {
+                return;
+            }
+            window.merge_counts_pending = false;
+            if (counts == null) {
+                window.start_initial_sync (MergeStrategy.MERGE);
+                return;
+            }
+            int server_collections = 0;
+            foreach (var count in counts.collections.get_values ()) {
+                server_collections += count;
+            }
+            var snapshot = window.library.tags_snapshot ();
+            int local_favorites = snapshot.release_ids_for_tag ("favorites").length;
+            int local_collections = 0;
+            string[] collection_ids = { "watching", "watched", "planned", "postponed", "abandoned" };
+            foreach (var tag_id in collection_ids) {
+                local_collections += snapshot.release_ids_for_tag (tag_id).length;
+            }
+            if (counts.favorites == 0 && server_collections == 0 &&
+                local_favorites == 0 && local_collections == 0) {
+                window.start_initial_sync (MergeStrategy.MERGE);
+                return;
+            }
+            string body = "%s\n%s\n%s".printf (
+                _("Local: %d favorites, %d in collections").printf (local_favorites, local_collections),
+                _("Server: %d favorites, %d in collections").printf (counts.favorites, server_collections),
+                _("\"Keep server\" removes the local data"));
+            var dialog = new Adw.AlertDialog (_("Sync data"), body);
+            dialog.add_response ("cancel", _("Cancel"));
+            dialog.add_response ("merge", _("Merge"));
+            dialog.add_response ("local", _("Keep local"));
+            dialog.add_response ("server", _("Keep server"));
+            dialog.set_default_response ("merge");
+            dialog.set_close_response ("cancel");
+            dialog.set_response_appearance ("merge", Adw.ResponseAppearance.SUGGESTED);
+            window.active_merge_dialog = dialog;
+            var dialog_reference = GLib.WeakRef (dialog);
+            bool responded = false;
+            dialog.response.connect ((response) => {
+                if (responded) {
+                    return;
                 }
+                responded = true;
+                var target = (Window) window_reference.get ();
+                var current_dialog = (Adw.AlertDialog) dialog_reference.get ();
+                if (target == null || current_dialog == null) {
+                    return;
+                }
+                if (target.active_merge_dialog == current_dialog) {
+                    target.active_merge_dialog = null;
+                }
+                if (generation != target.merge_generation || !target.session.is_logged_in) {
+                    return;
+                }
+                MergeStrategy strategy;
+                switch (response) {
+                    case "merge":
+                        strategy = MergeStrategy.MERGE;
+                        break;
+                    case "local":
+                        strategy = MergeStrategy.PREFER_LOCAL;
+                        break;
+                    case "server":
+                        strategy = MergeStrategy.RESET_TO_SERVER;
+                        break;
+                    default:
+                        return;
+                }
+                target.start_initial_sync (strategy);
+            });
+            dialog.closed.connect (() => {
+                var target = (Window) window_reference.get ();
+                var current_dialog = (Adw.AlertDialog) dialog_reference.get ();
+                if (target != null && current_dialog != null && target.active_merge_dialog == current_dialog) {
+                    target.active_merge_dialog = null;
+                }
+            });
+            dialog.present (window);
+        });
+    }
+
+    private void invalidate_merge_choice () {
+        merge_generation++;
+        merge_counts_pending = false;
+        var dialog = active_merge_dialog;
+        active_merge_dialog = null;
+        if (dialog != null) {
+            dialog.close ();
+        }
+    }
+
+    private void start_initial_sync (MergeStrategy strategy) {
+        if (sync == null || session == null || !session.is_logged_in) {
+            return;
+        }
+        var engine = sync;
+        var window_reference = GLib.WeakRef (this);
+        merge_drain_pending = true;
+        engine.initial_sync.begin (strategy, null, (obj, res) => {
+            engine.initial_sync.end (res);
+            var window = (Window) window_reference.get ();
+            if (window == null || !window.merge_drain_pending) {
+                return;
+            }
+            window.merge_drain_pending = false;
+            if (engine.queue_size > 0) {
+                engine.drain_ready.begin ((drain_obj, drain_res) => {
+                    engine.drain_ready.end (drain_res);
+                });
             }
         });
     }
@@ -430,6 +549,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void on_logged_out () {
+        invalidate_merge_choice ();
+        merge_drain_pending = false;
         session_expired_banner.revealed = false;
         TagCard.synced = false;
         update_auth_sidebar ();
