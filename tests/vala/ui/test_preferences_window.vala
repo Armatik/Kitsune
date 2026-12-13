@@ -979,15 +979,15 @@ private void test_order_controller_nonempty_fallback () {
     var search = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "[]");
     assert (string.joinv (",", search.ordered_ids) == "anime,genres,franchises,tags");
-    assert (string.joinv (",", search.visible_ids) == "anime,genres,franchises,tags");
+    assert (string.joinv (",", search.visible_ids) == "anime");
 }
 
 private void test_order_nondefault_raw () {
     var search = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "[\"tags\",\"anime\"]");
     assert (string.joinv (",", search.ordered_ids) == "tags,anime,genres,franchises");
-    assert (string.joinv (",", search.visible_ids) == "tags,anime,genres,franchises");
-    assert (search.serialize () == "[\"tags\",\"anime\",\"genres\",\"franchises\"]");
+    assert (string.joinv (",", search.visible_ids) == "tags,anime");
+    assert (search.serialize () == "[\"tags\",\"anime\"]");
 }
 
 private void test_order_hidden_insertion () {
@@ -1018,12 +1018,18 @@ private void test_order_move_and_drop () {
 
     var drop_rows = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.NAVBAR, "[]");
-    assert (drop_rows.drop ("tags", "catalog", false));
-    assert (string.joinv (",", drop_rows.ordered_ids) == "tags,catalog,genres,franchises");
-    assert (drop_rows.drop ("catalog", "franchises", true));
-    assert (string.joinv (",", drop_rows.ordered_ids) == "tags,genres,franchises,catalog");
-    assert (!drop_rows.drop ("tags", "tags", true));
+    assert (!drop_rows.drop ("tags", "catalog", false));
+    assert (string.joinv (",", drop_rows.ordered_ids) == "catalog,genres,franchises,tags");
+    assert (string.joinv (",", drop_rows.visible_ids) == "catalog");
+    assert (!drop_rows.drop ("tags", "catalog", true));
     assert (!drop_rows.drop ("nope", "catalog", true));
+
+    var successful = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "");
+    assert (successful.drop ("tags", "catalog", false));
+    assert (string.joinv (",", successful.ordered_ids) == "tags,catalog,genres,franchises");
+    assert (successful.drop ("catalog", "franchises", true));
+    assert (string.joinv (",", successful.ordered_ids) == "tags,genres,franchises,catalog");
 }
 
 private void test_order_last_visible_protection () {
@@ -1047,10 +1053,29 @@ private void test_order_serialize () {
         Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "");
     assert (string.joinv (",", search.ordered_ids) == "anime,genres,franchises,tags");
     assert (string.joinv (",", search.visible_ids) == "anime,genres,franchises,tags");
-    assert (!search.set_visible ("anime", false));
-    assert (search.move ("anime", 1));
-    assert (string.joinv (",", search.ordered_ids) == "genres,anime,franchises,tags");
-    assert (search.serialize () == "[\"genres\",\"anime\",\"franchises\",\"tags\"]");
+    assert (search.set_visible ("anime", false));
+    assert (string.joinv (",", search.visible_ids) == "genres,franchises,tags");
+    assert (search.serialize () == "[\"genres\",\"franchises\",\"tags\"]");
+    assert (search.move ("genres", 1));
+    assert (string.joinv (",", search.ordered_ids) == "anime,franchises,genres,tags");
+    assert (string.joinv (",", search.visible_ids) == "franchises,genres,tags");
+    assert (search.serialize () == "[\"franchises\",\"genres\",\"tags\"]");
+    assert (!search.drop ("anime", "genres", true));
+}
+
+private void test_order_search_last_visible_fallback () {
+    var rows = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "[\"tags\"]");
+    assert (rows.set_visible ("tags", false));
+    assert (string.joinv (",", rows.visible_ids) == "anime");
+    assert (rows.serialize () == "[\"anime\"]");
+    assert (!rows.set_visible ("anime", false));
+
+    var navbar = new Kitsune.PreferenceOrderRows (
+        Kitsune.PreferenceOrderKind.NAVBAR, "[\"tags\"]");
+    assert (navbar.set_visible ("tags", false));
+    assert (string.joinv (",", navbar.visible_ids) == "catalog");
+    assert (navbar.serialize () == "[\"catalog\"]");
 }
 
 // --- P2-B native preferences dialog ----------------------------------------
@@ -1487,6 +1512,186 @@ private void test_native_tags_failure_preserves_changed_counts () {
     fixture.cleanup ();
 }
 
+private Gtk.ListBox pref_order_list (Kitsune.PreferencesWindow dialog, string id) {
+    return dialog.get_template_child (typeof (Kitsune.PreferencesWindow), id) as Gtk.ListBox;
+}
+
+private string[] pref_order_titles (Gtk.ListBox list) {
+    string[] titles = {};
+    for (int index = 0; ; index++) {
+        var row = list.get_row_at_index (index) as Adw.ActionRow;
+        if (row == null) {
+            break;
+        }
+        titles += row.title;
+    }
+    return titles;
+}
+
+private Gtk.Switch pref_order_switch (Gtk.ListBox list, int index) {
+    var row = list.get_row_at_index (index);
+    var toggle = pref_find_type_in (row, typeof (Gtk.Switch)) as Gtk.Switch;
+    assert (toggle != null);
+    return toggle;
+}
+
+private Gtk.Button pref_order_button (Gtk.ListBox list, int index, string tooltip) {
+    var row = list.get_row_at_index (index);
+    var button = pref_find_type_in (row, typeof (Gtk.Button)) as Gtk.Button;
+    while (button != null && button.tooltip_text != tooltip) {
+        button = button.get_next_sibling () as Gtk.Button;
+    }
+    if (button == null) {
+        Gtk.Widget[] stack = { row };
+        for (int pos = 0; pos < stack.length && button == null; pos++) {
+            for (var child = stack[pos].get_first_child (); child != null;
+                 child = child.get_next_sibling ()) {
+                var candidate = child as Gtk.Button;
+                if (candidate != null && candidate.tooltip_text == tooltip) {
+                    button = candidate;
+                    break;
+                }
+                stack += child;
+            }
+        }
+    }
+    assert (button != null);
+    return button;
+}
+
+private Gtk.DropTarget pref_drop_target (Gtk.ListBox list, int index) {
+    var controllers = list.get_row_at_index (index).observe_controllers ();
+    for (uint pos = 0; pos < controllers.get_n_items (); pos++) {
+        var target = controllers.get_item (pos) as Gtk.DropTarget;
+        if (target != null) {
+            return target;
+        }
+    }
+    assert_not_reached ();
+}
+
+private void emit_pref_drop (Gtk.ListBox list, int index, string source, bool after) {
+    var target = pref_drop_target (list, index);
+    bool accepted = false;
+    GLib.Value value = GLib.Value (typeof (string));
+    value.set_string (source);
+    double y = after ? double.max (1.0, list.get_row_at_index (index).get_height ()) : 0.0;
+    GLib.Signal.emit_by_name (target, "drop", value, 0.0, y, out accepted);
+    assert (accepted);
+}
+
+private void test_native_order_rows_visibility_and_external_changes () {
+    var fixture = new PreferencesFixture ();
+    var desktop = pref_order_list (fixture.dialog, "navbar_desktop_list");
+    var mobile = pref_order_list (fixture.dialog, "navbar_mobile_list");
+    var search = pref_order_list (fixture.dialog, "search_categories_list");
+    assert (string.joinv (",", pref_order_titles (desktop)) ==
+        "Catalog,Genres,Franchises,Favorites and Tags");
+    assert (pref_order_titles (mobile).length == 4);
+    assert (string.joinv (",", pref_order_titles (search)) ==
+        "Anime,Genres,Franchises,Tags");
+    for (int index = 0; index < 4; index++) {
+        assert (pref_order_switch (desktop, index).active);
+        assert (pref_order_switch (mobile, index).active);
+        assert (pref_order_switch (search, index).active);
+    }
+
+    pref_order_switch (desktop, 1).active = false;
+    assert (fixture.settings.get_string ("navbar-desktop") ==
+        "[\"catalog\",\"franchises\",\"tags\"]");
+    pref_order_switch (search, 0).active = false;
+    assert (fixture.settings.get_string ("search-category-order") ==
+        "[\"genres\",\"franchises\",\"tags\"]");
+
+    fixture.settings.set_string ("navbar-desktop", "[\"tags\"]");
+    assert (string.joinv (",", pref_order_titles (desktop)) ==
+        "Favorites and Tags,Catalog,Genres,Franchises");
+    assert (pref_order_switch (desktop, 0).active);
+    assert (!pref_order_switch (desktop, 1).active);
+    fixture.settings.set_string ("search-category-order", "[\"tags\",\"anime\"]");
+    assert (pref_order_switch (search, 0).active);
+    assert (pref_order_switch (search, 1).active);
+    assert (!pref_order_switch (search, 2).active);
+    assert (!pref_order_switch (search, 3).active);
+    fixture.cleanup ();
+}
+
+private void test_native_order_move_drop_and_invalid_hidden () {
+    var fixture = new PreferencesFixture ();
+    var desktop = pref_order_list (fixture.dialog, "navbar_desktop_list");
+    var mobile = pref_order_list (fixture.dialog, "navbar_mobile_list");
+    pref_order_button (desktop, 0, "Move Down").clicked ();
+    emit_pref_drop (mobile, 1, "catalog", true);
+    assert (fixture.settings.get_string ("navbar-desktop") ==
+        "[\"genres\",\"catalog\",\"franchises\",\"tags\"]");
+    assert (fixture.settings.get_string ("navbar-desktop") ==
+        fixture.settings.get_string ("navbar-mobile"));
+    pref_order_button (desktop, 1, "Move Up").clicked ();
+    assert (fixture.settings.get_string ("navbar-desktop") ==
+        "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
+
+    fixture.settings.set_string ("navbar-mobile", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
+    var keyboard_button = pref_order_button (desktop, 1, "Move Up");
+    assert (keyboard_button.can_focus && keyboard_button.focusable);
+    assert (keyboard_button.get_accessible_role () == Gtk.AccessibleRole.BUTTON);
+    keyboard_button.grab_focus ();
+    assert (keyboard_button.is_focus ());
+    keyboard_button.clicked ();
+    emit_pref_drop (mobile, 0, "genres", false);
+    assert (fixture.settings.get_string ("navbar-desktop") ==
+        "[\"genres\",\"catalog\",\"franchises\",\"tags\"]");
+    assert (fixture.settings.get_string ("navbar-desktop") ==
+        fixture.settings.get_string ("navbar-mobile"));
+
+    var stale = pref_drop_target (desktop, 0);
+    fixture.settings.set_string ("navbar-desktop",
+        "[\"tags\",\"catalog\",\"genres\",\"franchises\"]");
+    string before_stale = fixture.settings.get_string ("navbar-desktop");
+    bool stale_accepted = true;
+    GLib.Value stale_value = GLib.Value (typeof (string));
+    stale_value.set_string ("franchises");
+    GLib.Signal.emit_by_name (stale, "drop", stale_value, 0.0, 1.0, out stale_accepted);
+    assert (!stale_accepted);
+    assert (fixture.settings.get_string ("navbar-desktop") == before_stale);
+
+    fixture.settings.set_string ("navbar-desktop", "[\"catalog\"]");
+    bool accepted = true;
+    GLib.Value hidden_value = GLib.Value (typeof (string));
+    hidden_value.set_string ("genres");
+    GLib.Signal.emit_by_name (pref_drop_target (desktop, 0), "drop",
+        hidden_value, 0.0, 0.0, out accepted);
+    assert (!accepted);
+    GLib.Value same_value = GLib.Value (typeof (string));
+    same_value.set_string ("catalog");
+    GLib.Signal.emit_by_name (pref_drop_target (desktop, 0), "drop",
+        same_value, 0.0, 0.0, out accepted);
+    assert (!accepted);
+    assert (fixture.settings.get_string ("navbar-desktop") == "[\"catalog\"]");
+    pref_order_switch (desktop, 0).active = false;
+    assert (pref_order_switch (desktop, 0).active);
+    fixture.cleanup ();
+}
+
+private void test_native_search_last_visible_and_mobile_sensitivity () {
+    var fixture = new PreferencesFixture ();
+    fixture.settings.set_string ("search-category-order", "[\"tags\"]");
+    var search = pref_order_list (fixture.dialog, "search_categories_list");
+    pref_order_switch (search, 0).active = false;
+    assert (fixture.settings.get_string ("search-category-order") == "[\"anime\"]");
+    assert (pref_order_switch (search, 0).active);
+    pref_order_switch (search, 0).active = false;
+    assert (fixture.settings.get_string ("search-category-order") == "[\"anime\"]");
+
+    var sync = pref_widget<Adw.SwitchRow> (fixture.dialog, "Sync mobile with desktop");
+    var group = fixture.dialog.get_template_child (typeof (Kitsune.PreferencesWindow),
+        "navbar_mobile_group") as Adw.PreferencesGroup;
+    fixture.settings.set_boolean ("navbar-sync", false);
+    assert (!sync.active && group.sensitive);
+    fixture.settings.set_boolean ("navbar-sync", true);
+    assert (sync.active && !group.sensitive);
+    fixture.cleanup ();
+}
+
 private void pref_drain () {
     var timer = new GLib.Timer ();
     timer.start ();
@@ -1580,6 +1785,8 @@ public int main (string[] args) {
     Test.add_func ("/preferences/order-move-drop", test_order_move_and_drop);
     Test.add_func ("/preferences/order-last-visible-protection", test_order_last_visible_protection);
     Test.add_func ("/preferences/order-serialize", test_order_serialize);
+    Test.add_func ("/preferences/order-search-last-visible-fallback",
+        test_order_search_last_visible_fallback);
     Test.add_func ("/preferences/native-settings-roundtrips", test_native_settings_roundtrips);
     Test.add_func ("/preferences/native-only-template-defaults", test_native_only_template_defaults);
     Test.add_func ("/preferences/native-storage-counts-cache-clears",
@@ -1593,6 +1800,12 @@ public int main (string[] args) {
         test_native_release_and_search_failures_preserve_counts);
     Test.add_func ("/preferences/native-tags-failure-counts",
         test_native_tags_failure_preserves_changed_counts);
+    Test.add_func ("/preferences/native-order-visibility-external",
+        test_native_order_rows_visibility_and_external_changes);
+    Test.add_func ("/preferences/native-order-move-drop-invalid",
+        test_native_order_move_drop_and_invalid_hidden);
+    Test.add_func ("/preferences/native-search-fallback-mobile-sensitivity",
+        test_native_search_last_visible_and_mobile_sensitivity);
     Test.add_func ("/preferences/native-lifetime-disconnect",
         test_native_preferences_lifetime_and_disconnect);
 

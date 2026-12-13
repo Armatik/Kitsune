@@ -1809,6 +1809,73 @@ private void test_discovery_views_follow_narrow_state () {
     window.destroy ();
 }
 
+private Adw.ActionRow? action_row_by_title (Gtk.Widget root, string title) {
+    var row = root as Adw.ActionRow;
+    if (row != null && row.title == title) {
+        return row;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = action_row_by_title (child, title);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Kitsune.PreferencesWindow? find_preferences_dialog (Kitsune.Window window) {
+    var direct = find_descendant (window, typeof (Kitsune.PreferencesWindow)) as Kitsune.PreferencesWindow;
+    if (direct != null) {
+        return direct;
+    }
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        var found = find_descendant (toplevel, typeof (Kitsune.PreferencesWindow)) as Kitsune.PreferencesWindow;
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_preferences_presenter_retains_single_dialog_and_action () {
+    critical_count = 0;
+    var endpoints = new WindowEndpoints ();
+    var plain = show_window (endpoints);
+    plain.show_preferences ();
+    assert (find_preferences_dialog (plain) == null);
+    plain.destroy ();
+
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-preferences-XXXXXX");
+    var library = make_window_library (directory);
+    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    Kitsune.Window? window = show_window_with_library (endpoints, library, settings);
+    window.show_preferences ();
+    var first = find_preferences_dialog (window);
+    assert (first != null);
+    window.show_preferences ();
+    assert (find_preferences_dialog (window) == first);
+    window.activate_action ("preferences", null);
+    assert (find_preferences_dialog (window) == first);
+    var posters = action_row_by_title (first, "Posters");
+    assert (posters != null);
+    var clear_posters = find_descendant (posters, typeof (Gtk.Button)) as Gtk.Button;
+    assert (clear_posters != null);
+    clear_posters.clicked ();
+    assert (spin_until (() => find_label (window, "Posters cleared") != null));
+    first.close ();
+    assert (spin_until (() => find_preferences_dialog (window) == null));
+    window.show_preferences ();
+    var second = find_preferences_dialog (window);
+    assert (second != null && second != first);
+    var second_reference = GLib.WeakRef (second);
+    window.destroy ();
+    window.dispose ();
+    window = null;
+    second = null;
+    assert (spin_until (() => second_reference.get () == null));
+    assert (critical_count == 0);
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -1863,5 +1930,6 @@ public int main (string[] args) {
     Test.add_func ("/window/genres-nested-refresh", test_genres_drilldown_refresh_targets_nested_releases);
     Test.add_func ("/window/discovery-reset-refresh", test_discovery_tab_reset_and_refresh_owner);
     Test.add_func ("/window/discovery-narrow", test_discovery_views_follow_narrow_state);
+    Test.add_func ("/window/preferences-presenter", test_preferences_presenter_retains_single_dialog_and_action);
     return Test.run ();
 }

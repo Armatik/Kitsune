@@ -26,10 +26,13 @@ namespace Kitsune {
                 visible_field = visible;
                 sync_hidden ();
             } else {
-                ordered_field = SearchResults.ensure_complete_categories (
-                    SearchResults.parse_category_order (raw));
-                visible_field = ordered_field;
-                hidden_ids = {};
+                var visible = SearchResults.parse_category_order (raw);
+                if (visible.length == 0) {
+                    visible = { "anime" };
+                }
+                ordered_field = SearchResults.ensure_complete_categories (visible);
+                visible_field = visible;
+                sync_hidden ();
             }
         }
 
@@ -65,7 +68,8 @@ namespace Kitsune {
         }
 
         public bool drop (string source, string target, bool after) {
-            if (source == target) {
+            if (source == target ||
+                !contains (visible_field, source) || !contains (visible_field, target)) {
                 return false;
             }
             if (index_of (ordered_field, source) < 0 ||
@@ -103,9 +107,6 @@ namespace Kitsune {
             if (index_of (ordered_field, id) < 0) {
                 return false;
             }
-            if (kind == PreferenceOrderKind.SEARCH_CATEGORIES) {
-                return false;
-            }
             if (visible) {
                 if (contains (visible_field, id)) {
                     return false;
@@ -125,7 +126,13 @@ namespace Kitsune {
                 return false;
             }
             if (visible_field.length == 1) {
-                return false;
+                string fallback = kind == PreferenceOrderKind.NAVBAR ? "catalog" : "anime";
+                if (id == fallback) {
+                    return false;
+                }
+                visible_field = { fallback };
+                sync_hidden ();
+                return true;
             }
             var next = new string[0];
             foreach (var candidate in visible_field) {

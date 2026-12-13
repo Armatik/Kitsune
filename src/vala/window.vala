@@ -52,6 +52,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private GLib.Cancellable? filter_metadata_cancellable = null;
     private uint filter_metadata_generation = 0;
     private SearchDialog? active_search_dialog = null;
+    private PreferencesWindow? active_preferences_dialog = null;
     private ulong[] search_dialog_handlers = {};
     private uint _quick_play_generation = 0;
     private GLib.Cancellable? quick_play_cancellable = null;
@@ -146,7 +147,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         );
 
         var preferences = new GLib.SimpleAction ("preferences", null);
-        preferences.activate.connect (() => {});
+        preferences.activate.connect (() => { show_preferences (); });
         add_action (preferences);
         var search = new GLib.SimpleAction ("search", null);
         search.activate.connect (() => { on_search_clicked (); });
@@ -827,6 +828,36 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             && tags_view.current_tag != null && !tags_view.current_tag.builtin;
     }
 
+    private static void connect_preferences_dialog (Window owner, PreferencesWindow dialog) {
+        var owner_reference = GLib.WeakRef (owner);
+        var dialog_reference = GLib.WeakRef (dialog);
+        dialog.toast_requested.connect ((toast) => {
+            var target = (Window?) owner_reference.get ();
+            if (target != null) {
+                target.add_toast (toast);
+            }
+        });
+        dialog.closed.connect (() => {
+            var target = (Window?) owner_reference.get ();
+            var closed = (PreferencesWindow?) dialog_reference.get ();
+            if (target != null && target.active_preferences_dialog == closed) {
+                target.active_preferences_dialog = null;
+            }
+        });
+    }
+
+    public void show_preferences () {
+        if (settings == null || library == null) {
+            return;
+        }
+        if (active_preferences_dialog == null) {
+            var dialog = new PreferencesWindow (settings, library, image_loader, image_loader, sync);
+            active_preferences_dialog = dialog;
+            connect_preferences_dialog (this, dialog);
+        }
+        active_preferences_dialog.present (this);
+    }
+
     public void play_episode (Kitsune.Release release, Kitsune.Episode episode) {
         if (adult_policy != null) {
             adult_policy.with_release_access (release, () => do_play_episode (release, episode));
@@ -1332,6 +1363,13 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             var dialog = active_auth_dialog;
             active_auth_dialog = null;
             dialog.close ();
+        }
+        if (active_preferences_dialog != null) {
+            var dialog = active_preferences_dialog;
+            active_preferences_dialog = null;
+            dialog.close ();
+            dialog.unparent ();
+            dialog.dispose ();
         }
         invalidate_quick_play ();
         if (active_search_dialog != null) {
