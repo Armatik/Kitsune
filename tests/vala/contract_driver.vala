@@ -292,9 +292,46 @@ private void mutate_library (GLib.File directory) throws GLib.Error {
 
 private class DriverTokenStore : Object, Kitsune.TokenStore {
     public string? value = null;
-    public async string? load () throws Kitsune.TokenStoreError { return value; }
-    public async void save (string token) throws Kitsune.TokenStoreError { value = token; }
-    public async void clear () throws Kitsune.TokenStoreError { value = null; }
+    private GLib.File? backing_file;
+
+    public DriverTokenStore (GLib.File? backing_file = null) {
+        this.backing_file = backing_file;
+    }
+
+    public async string? load () throws Kitsune.TokenStoreError {
+        if (backing_file != null) {
+            try {
+                string contents;
+                GLib.FileUtils.get_contents (backing_file.get_path (), out contents);
+                value = contents.strip ();
+            } catch (GLib.Error error) {
+                throw new Kitsune.TokenStoreError.BACKEND (error.message);
+            }
+        }
+        return value;
+    }
+
+    public async void save (string token) throws Kitsune.TokenStoreError {
+        value = token;
+        if (backing_file != null) {
+            try {
+                GLib.FileUtils.set_contents (backing_file.get_path (), token);
+            } catch (GLib.Error error) {
+                throw new Kitsune.TokenStoreError.BACKEND (error.message);
+            }
+        }
+    }
+
+    public async void clear () throws Kitsune.TokenStoreError {
+        value = null;
+        if (backing_file != null && backing_file.query_exists ()) {
+            try {
+                backing_file.delete ();
+            } catch (GLib.Error error) {
+                throw new Kitsune.TokenStoreError.BACKEND (error.message);
+            }
+        }
+    }
 }
 
 private Json.Node empty_payload () {
@@ -443,6 +480,86 @@ private void clear_synced (GLib.File directory) throws GLib.Error {
     }
 }
 
+private void mutate_settings () {
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    settings.set_string ("preferred-quality", "480");
+    settings.set_double ("volume", 0.35);
+    settings.set_string ("release-page-style", "accent");
+    settings.set_int ("accent-fade-duration", 3000);
+    settings.set_boolean ("accent-mobile-enabled", true);
+    settings.set_boolean ("accent-glass-effect", true);
+    settings.set_int ("accent-color-points", 6);
+    settings.set_boolean ("player-show-close-button", true);
+    settings.set_boolean ("player-show-rotate-button", true);
+    settings.set_boolean ("blur-unwatched-episodes", false);
+    settings.set_boolean ("auto-collections-watch-events", false);
+    settings.set_boolean ("auto-collections-idle-scan", false);
+    settings.set_string ("tags-view-mode", "list");
+    settings.set_string ("navbar-desktop", "[\"tags\",\"catalog\"]");
+    settings.set_string ("navbar-mobile", "[\"genres\",\"catalog\"]");
+    settings.set_boolean ("navbar-sync", false);
+    settings.set_string ("navbar-sheet-style", "list");
+    settings.set_string ("search-category-order", "[\"tags\",\"anime\"]");
+    settings.set_boolean ("adult-warning-disabled", true);
+    settings.sync ();
+}
+
+private void clear_preferences (GLib.File directory) throws GLib.Error {
+    var loop = new GLib.MainLoop ();
+    GLib.Error? failure = null;
+    var server = new ApiTestServer ();
+    var transport = new Kitsune.ApiTransport (server.base_url, "contract-driver");
+    var client = new Kitsune.ApiClient (transport);
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var paths = Kitsune.StoragePaths.for_profile (
+        directory.get_parent ().get_path (),
+        GLib.Environment.get_user_cache_dir (),
+        directory.get_basename ());
+    var library = new Kitsune.Library (paths, null, settings);
+    var queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"));
+    var sync = new Kitsune.SyncEngine (client, library, queue);
+    library.writer = sync;
+    var tokens = new DriverTokenStore (directory.get_child ("login_token"));
+    var session = new Kitsune.SessionManager (client, tokens,
+        directory.get_child ("device_id"), settings, sync);
+    sync.set_session (session);
+    sync.set_user_id (7);
+    session.initialize.begin ((obj, res) => {
+        try {
+            session.initialize.end (res);
+            session.validate_session.begin (null, (validate_obj, validate_res) => {
+                try {
+                    var profile = session.validate_session.end (validate_res);
+                    if (profile == null || profile.id != 7 || !session.is_logged_in) {
+                        throw new GLib.IOError.FAILED ("Fixture session was not authenticated as UID 7");
+                    }
+                    bool positions_ok = library.clear_all_positions ();
+                    bool tags_ok = library.clear_all_tags ();
+                    string token_contents;
+                    GLib.FileUtils.get_contents (directory.get_child ("login_token").get_path (),
+                        out token_contents);
+                    if (!positions_ok || !tags_ok || !session.is_logged_in ||
+                        token_contents != "login-token-sentinel\n") {
+                        throw new GLib.IOError.FAILED ("Preferences cleanup failed");
+                    }
+                } catch (GLib.Error error) {
+                    failure = error;
+                }
+                loop.quit ();
+            });
+        } catch (GLib.Error error) {
+            failure = error;
+            loop.quit ();
+        }
+    });
+    loop.run ();
+    session.close ();
+    sync.close ();
+    if (failure != null) {
+        throw failure;
+    }
+}
+
 private void player_session (GLib.File directory) throws GLib.Error {
     var loop = new GLib.MainLoop ();
     GLib.Error? failure = null;
@@ -520,7 +637,7 @@ private void player_session (GLib.File directory) throws GLib.Error {
 
 public int main (string[] args) {
     if (args.length != 3 && args.length != 4) {
-        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|mutate-library|roundtrip-scan|recover-tags|recover-positions|recover-index|mutate-queue|recover-queue|device-id|clear-synced|player-session PROFILE_DIR | apply-server-timecodes PROFILE_DIR FIXTURE\n", args[0]);
+        stderr.printf ("Usage: %s inspect|migrate-positions|roundtrip-queue|migrate-tags|roundtrip-tags|roundtrip-index|mutate-positions|mutate-library|mutate-settings|clear-preferences|roundtrip-scan|recover-tags|recover-positions|recover-index|mutate-queue|recover-queue|device-id|clear-synced|player-session PROFILE_DIR | apply-server-timecodes PROFILE_DIR FIXTURE\n", args[0]);
         return 2;
     }
     var directory = GLib.File.new_for_path (args[2]);
@@ -539,6 +656,10 @@ public int main (string[] args) {
             mutate_positions (directory);
         } else if (args[1] == "mutate-library") {
             mutate_library (directory);
+        } else if (args[1] == "mutate-settings") {
+            mutate_settings ();
+        } else if (args[1] == "clear-preferences") {
+            clear_preferences (directory);
         } else if (args[1] == "roundtrip-scan") {
             roundtrip_scan (directory);
         } else if (args[1] == "recover-tags") {

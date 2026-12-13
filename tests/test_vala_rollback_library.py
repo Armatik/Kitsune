@@ -44,6 +44,7 @@ def profile(tmp_path, monkeypatch):
 def sentinels(profile):
     contents = {
         'device_id': b'device-sentinel\n',
+        'login_token': b'login-token-sentinel\n',
         'settings.ini': b'[sentinel]\nvalue=unchanged\n',
         'unrelated.json': b'{"do_not_touch":[1,2,3]}\n',
         'pending_ops.json': (
@@ -63,8 +64,8 @@ def run_driver(contract_driver, command, profile, tmp_path, check=True):
         'XDG_DATA_HOME': str(tmp_path / 'xdg-data'),
         'XDG_CACHE_HOME': str(tmp_path / 'xdg-cache'),
         'XDG_CONFIG_HOME': str(tmp_path / 'xdg-config'),
-        'GSETTINGS_BACKEND': 'memory',
     })
+    env.setdefault('GSETTINGS_BACKEND', 'keyfile')
     result = subprocess.run(
         [str(contract_driver), command, str(profile)],
         check=False, capture_output=True, text=True, timeout=10, env=env,
@@ -112,15 +113,18 @@ def run_python_100(python_100_source, profile, tmp_path, code):
         'HOME': str(tmp_path / 'home-100'),
         'XDG_DATA_HOME': str(xdg_data),
         'XDG_CACHE_HOME': str(tmp_path / 'xdg-cache-100'),
-        'XDG_CONFIG_HOME': str(tmp_path / 'xdg-config-100'),
+        'XDG_CONFIG_HOME': str(tmp_path / 'xdg-config'),
         'PYTHONPATH': str(python_100_source / 'src'),
-        'GSETTINGS_BACKEND': 'memory',
     })
+    env.setdefault('GSETTINGS_BACKEND', 'keyfile')
     result = subprocess.run(
         [sys.executable, '-c',
          # tags_store calls _() at module level; install the gettext builtin
          # before any kitsune import (the app's main.py does this in production).
-         'import builtins, gettext\nbuiltins._ = gettext.gettext\n' + code],
+         'import builtins, gettext, sys\n'
+         'builtins._ = gettext.gettext\n'
+         'from kitsune.storage import tags_store\n'
+         'sys.modules["kitsune.tags_store"] = tags_store\n' + code],
         check=False, capture_output=True, text=True, timeout=30, env=env)
     if result.returncode != 0:
         raise AssertionError(f'Python 1.0.0 leg failed:\n{result.stdout}\n{result.stderr}')
@@ -240,6 +244,99 @@ print(json.dumps({"favorite": tags_store.is_favorited(42),
         if tag['id'] == 'favorites' for release in tag['releases']]
     assert final['queue']['data']['ops'][0]['op'] == 'future_operation'
     assert_sentinels(profile, sentinels)
+
+
+def test_preferences_and_local_clears_survive_python_100_rollback(
+    contract_driver, profile, sentinels, tmp_path, python_100_source
+):
+    run_python_100(python_100_source, profile, tmp_path, '''
+from gi.repository import Gio
+from kitsune.storage import tags_store, watch_positions
+settings = Gio.Settings(schema_id="net.armatik.Kitsune")
+settings.set_int("last-user-id", 7)
+settings.sync()
+tags_store.toggle_favorite(42)
+for tag_id in ("watching", "watched", "planned", "postponed", "abandoned"):
+    tags_store.add_release(tag_id, 42)
+tag = tags_store.create_tag("Legacy custom", "emoji", "\\U0001F98A")
+tags_store.add_release(tag["id"], 42)
+watch_positions.save_position(42, 1.0, 120.5, "episode-42-1")
+watch_positions.mark_completed(42, 2.0, "episode-42-2")
+assert len(tags_store.get_all_tags()) == 7
+assert watch_positions.get_count() == 2
+''')
+
+    run_driver(contract_driver, 'mutate-settings', profile, tmp_path)
+    run_driver(contract_driver, 'clear-preferences', profile, tmp_path)
+
+    run_python_100(python_100_source, profile, tmp_path, '''
+import json
+from gi.repository import Gio
+from kitsune.storage import tags_store, watch_positions
+settings = Gio.Settings(schema_id="net.armatik.Kitsune")
+expected = {
+    "preferred-quality": "480",
+    "volume": 0.35,
+    "release-page-style": "accent",
+    "accent-fade-duration": 3000,
+    "accent-mobile-enabled": True,
+    "accent-glass-effect": True,
+    "accent-color-points": 6,
+    "player-show-close-button": True,
+    "player-show-rotate-button": True,
+    "blur-unwatched-episodes": False,
+    "auto-collections-watch-events": False,
+    "auto-collections-idle-scan": False,
+    "tags-view-mode": "list",
+    "navbar-desktop": "[\\"tags\\",\\"catalog\\"]",
+    "navbar-mobile": "[\\"genres\\",\\"catalog\\"]",
+    "navbar-sync": False,
+    "navbar-sheet-style": "list",
+    "search-category-order": "[\\"tags\\",\\"anime\\"]",
+    "adult-warning-disabled": True,
+}
+for key, value in expected.items():
+    getter = settings.get_double if key == "volume" else (
+        settings.get_boolean if isinstance(value, bool) else (
+            settings.get_int if isinstance(value, int) else settings.get_string))
+    actual = getter(key)
+    assert actual == value, (key, actual, value)
+assert settings.get_int("last-user-id") == 7
+builtin_ids = {"favorites", "watching", "watched", "planned", "postponed", "abandoned"}
+tags = tags_store.get_all_tags()
+assert {tag["id"] for tag in tags} == builtin_ids
+assert all(tag["builtin"] and tag["releases"] == [] for tag in tags)
+assert watch_positions.snapshot() == {}
+with open(tags_store._TAGS_FILE.parent / "pending_ops.json") as stream:
+    ops = json.load(stream)["ops"]
+future_ops = [op for op in ops if op["op"] == "future_operation"]
+assert len(future_ops) == 1
+assert future_ops[0]["op"] == "future_operation"
+assert future_ops[0]["user_id"] == 7
+assert future_ops[0]["payload"] == {"future_field": "preserve me"}
+timecodes = [op for op in ops if op["op"] == "save_timecode"]
+assert len(timecodes) == 2
+assert {op["payload"]["episode_id"] for op in timecodes} == {
+    "episode-42-1", "episode-42-2"}
+for op in timecodes:
+    assert op["release_id"] == 42 and op["user_id"] == 7
+    assert op["payload"]["time"] == 0
+    assert op["payload"]["is_watched"] is False
+favorites = [op for op in ops if op["op"] == "remove_favorite"]
+assert len(favorites) == 1
+assert favorites[0]["release_id"] == 42 and favorites[0]["user_id"] == 7
+assert favorites[0]["payload"] == {}
+collections = [op for op in ops if op["op"] == "remove_collection"]
+assert len(collections) == 5
+assert {op["payload"]["collection_type"] for op in collections} == {
+    "WATCHING", "WATCHED", "PLANNED", "POSTPONED", "ABANDONED"}
+for op in collections:
+    assert op["release_id"] == 42 and op["user_id"] == 7
+''')
+    assert_sentinels(profile, {
+        name: expected for name, expected in sentinels.items()
+        if name != 'pending_ops.json'
+    })
 
 
 @pytest.mark.parametrize(

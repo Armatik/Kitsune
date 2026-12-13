@@ -40,9 +40,15 @@ test('vala_rollback', py_installation,
   timeout: 60,
 )
 
+vala_rollback_library_env = environment()
+vala_rollback_library_env.set('KITSUNE_VALA_CONTRACT_DRIVER', vala_contract_driver.full_path())
+vala_rollback_library_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
+vala_rollback_library_env.set('GSETTINGS_BACKEND', 'keyfile')
+
 test('vala_rollback_library', py_installation,
   args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_library.py', '-v'],
-  env: vala_rollback_env,
+  env: vala_rollback_library_env,
+  depends: vala_test_schemas,
   is_parallel: false,
   timeout: 120,
 )
