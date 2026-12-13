@@ -44,7 +44,8 @@ namespace Kitsune {
         // Calls are not serialized; concurrent operations on one store are
         // last-writer-wins, which is harmless for a single session token.
         private async int run_bridge (BridgeOperation operation,
-                                      string failure_verb) throws TokenStoreError {
+                                      string failure_verb,
+                                      owned char?[]? raw_out) throws TokenStoreError {
             var cancellable = new Cancellable ();
             var timeout = new TimeoutSource (OPERATION_TIMEOUT_MS);
             var done = false;
@@ -87,6 +88,20 @@ namespace Kitsune {
             timeout.destroy ();
 
             if (!done) {
+                // The worker may still write through the captured raw
+                // pointer; hand ownership to a late Idle that frees it once
+                // the SecItem call finally returns, so nothing leaks.
+                if (raw_out != null) {
+                    var late = new IdleSource ();
+                    late.set_callback (() => {
+                        if (raw_out[0] != null) {
+                            KeychainBridge.free (raw_out[0]);
+                            raw_out[0] = null;
+                        }
+                        return Source.REMOVE;
+                    });
+                    late.attach (caller_context);
+                }
                 throw new TokenStoreError.TIMEOUT ("Keychain %s timed out".printf (failure_verb));
             }
             thread.join ();
@@ -105,7 +120,10 @@ namespace Kitsune {
                                                              out raw, out length);
                 return load_status;
             };
-            var status = yield run_bridge (load_op, "load");
+            char?[] raw_box = new char?[1];
+            raw_box[0] = raw;
+            var status = yield run_bridge (load_op, "load", raw_box);
+            raw = raw_box[0];
             if (status == -2) {
                 return null;
             }
@@ -125,7 +143,7 @@ namespace Kitsune {
                 int save_status = KeychainBridge.save_token (service, username, token);
                 return save_status;
             };
-            var status = yield run_bridge (save_op, "save");
+            var status = yield run_bridge (save_op, "save", null);
             if (status != 0) {
                 throw new TokenStoreError.BACKEND ("Keychain save failed");
             }
@@ -136,7 +154,7 @@ namespace Kitsune {
                 int delete_status = KeychainBridge.delete_token (service, username);
                 return delete_status;
             };
-            var status = yield run_bridge (clear_op, "clear");
+            var status = yield run_bridge (clear_op, "clear", null);
             if (status != 0) {
                 throw new TokenStoreError.BACKEND ("Keychain clear failed");
             }

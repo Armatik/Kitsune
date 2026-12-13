@@ -9,5 +9,6 @@ if host_machine.system() == 'linux'
 elif host_machine.system() == 'darwin'
   kitsune_platform_sources += files('macos-media-keys.vala',
                                     'keychain-token-store.vala')
-  kitsune_platform_c_sources += files('macos-media-bridge.m')
+  kitsune_platform_c_sources += files('macos-media-bridge.m',
+                                      'keychain-bridge.c')
 endif

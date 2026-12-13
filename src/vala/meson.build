@@ -26,8 +26,8 @@ endif
 
 kitsune_darwin_link_args = []
 if host_machine.system() == 'darwin'
-  kitsune_darwin_link_args = ['-framework MediaPlayer', '-framework AppKit',
-    '-framework Security']
+  kitsune_darwin_link_args = ['-framework', 'MediaPlayer',
+    '-framework', 'AppKit', '-framework', 'Security']
 endif
 
 subdir('core')
@@ -54,6 +54,16 @@ kitsune_vala_resources = gnome.compile_resources(
   extra_args: ['--manual-register'],
 )
 
+# The macOS media bridge is Objective-C (.m) and is compiled by the objc
+# language registered in the root meson.build; -x only pins the language
+# for the few non-objc C sources that share this c_args list.
+if host_machine.system() == 'darwin'
+  kitsune_vala_c_args = ['-DGETTEXT_PACKAGE="kitsune"',
+                         '-x', 'c']
+else
+  kitsune_vala_c_args = ['-DGETTEXT_PACKAGE="kitsune"']
+endif
+
 kitsune_vala_lib = static_library('kitsune-vala-lib',
   'application.vala',
   'window.vala',
@@ -68,7 +78,7 @@ kitsune_vala_lib = static_library('kitsune-vala-lib',
   kitsune_ui_widget_sources,
   kitsune_player_sources,
   kitsune_platform_c_sources,
-  c_args: ['-DGETTEXT_PACKAGE="kitsune"'],
+  c_args: kitsune_vala_c_args,
   link_args: kitsune_darwin_link_args,
   dependencies: kitsune_vala_lib_dependencies,
 )
