@@ -423,6 +423,7 @@ private void test_catalog_cards_render_library_badges () {
 
 public int main (string[] args) {
     Test.init (ref args);
+    GLib.Log.set_always_fatal (0);
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();

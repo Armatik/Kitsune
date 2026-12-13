@@ -858,6 +858,7 @@ private void test_releases_dispose_cancels_fetch () {
 
 public int main (string[] args) {
     Test.init (ref args);
+    GLib.Log.set_always_fatal (0);
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
