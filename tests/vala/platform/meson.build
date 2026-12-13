@@ -36,6 +36,8 @@ if host_machine.system() == 'linux'
   vala_secret_live_env = environment()
   vala_secret_live_env.set('KITSUNE_SECRET_TEST_HELPER',
     meson.current_source_dir() / 'secret_service_helper.py')
+  vala_secret_live_env.set('LC_ALL', 'C')
+  vala_secret_live_env.set('LANGUAGE', 'C')
 
   test('vala_secret_service_live', py_installation,
     args: [

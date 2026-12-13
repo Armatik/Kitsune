@@ -288,14 +288,18 @@ public class Kitsune.ProfileView : Gtk.Box {
         sync_time_label.label = time_str.length > 0 ? "Synced at %s".printf (time_str) : "";
     }
 
+    public static string pending_count_text (int count) {
+        return count == 1
+            ? "1 operation waiting to sync"
+            : "%d operations waiting to sync".printf (count);
+    }
+
     private void refresh_indicator () {
         int size = sync.queue_size;
         bool has_errors = sync.queue_has_errors;
         pending_row.visible = size > 0;
         if (size > 0) {
-            pending_label.label = size == 1
-                ? "1 operation waiting to sync"
-                : "%d operations waiting to sync".printf (size);
+            pending_label.label = pending_count_text (size);
         }
         error_row.visible = has_errors;
         if (has_errors) {

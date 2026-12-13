@@ -15,6 +15,8 @@ vala_test_schemas = custom_target('vala-test-schemas',
 
 vala_test_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
 vala_test_env.set('GSETTINGS_BACKEND', 'memory')
+vala_test_env.set('LC_ALL', 'C')
+vala_test_env.set('LANGUAGE', 'C')
 
 subdir('storage')
 subdir('auth')
@@ -32,6 +34,8 @@ vala_contract_driver = executable('vala-contract-driver',
 
 vala_rollback_env = environment()
 vala_rollback_env.set('KITSUNE_VALA_CONTRACT_DRIVER', vala_contract_driver.full_path())
+vala_rollback_env.set('LC_ALL', 'C')
+vala_rollback_env.set('LANGUAGE', 'C')
 
 test('vala_rollback', py_installation,
   args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback.py', '-v'],
@@ -44,6 +48,8 @@ vala_rollback_library_env = environment()
 vala_rollback_library_env.set('KITSUNE_VALA_CONTRACT_DRIVER', vala_contract_driver.full_path())
 vala_rollback_library_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
 vala_rollback_library_env.set('GSETTINGS_BACKEND', 'keyfile')
+vala_rollback_library_env.set('LC_ALL', 'C')
+vala_rollback_library_env.set('LANGUAGE', 'C')
 
 test('vala_rollback_library', py_installation,
   args: ['-m', 'pytest', meson.project_source_root() / 'tests' / 'test_vala_rollback_library.py', '-v'],
@@ -214,4 +220,30 @@ test('vala_player_smoke', py_installation,
   depends: vala_test_schemas,
   is_parallel: false,
   timeout: 240,
+)
+
+vala_localization_store_utils = configure_file(
+  input: 'storage/store-test-utils.vala',
+  output: 'localization-store-test-utils.vala',
+  copy: true,
+)
+vala_localization_tests = executable('vala-localization-tests',
+  'test_localization.vala',
+  vala_localization_store_utils,
+  kitsune_vala_resources,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND', '-DGETTEXT_PACKAGE="kitsune"'],
+  dependencies: kitsune_vala_dep,
+)
+vala_localization_depends = kitsune_gmo_targets + [vala_test_schemas]
+test('vala_localization', py_installation,
+  args: [
+    meson.current_source_dir() / 'test_localization.py',
+    vala_localization_tests,
+    meson.project_build_root() / 'po',
+  ],
+  env: vala_test_env,
+  depends: vala_localization_depends,
+  timeout: 120,
+  is_parallel: false,
 )

@@ -119,6 +119,8 @@ vala_library_env.set('KITSUNE_CONTRACT_FIXTURES',
   meson.project_source_root() / 'tests' / 'fixtures' / 'contract')
 vala_library_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path()))
 vala_library_env.set('GSETTINGS_BACKEND', 'memory')
+vala_library_env.set('LC_ALL', 'C')
+vala_library_env.set('LANGUAGE', 'C')
 
 test('vala_library', vala_library_tests,
   env: vala_library_env,

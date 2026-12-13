@@ -16,10 +16,12 @@ vala_image_loader_tests = executable('vala-image-loader-tests',
 if xvfb_run.found()
   test('vala_image_loader', xvfb_run,
     args: ['-a', vala_image_loader_tests.full_path()],
+    env: vala_test_env,
     timeout: 120,
   )
 else
   test('vala_image_loader', vala_image_loader_tests,
+    env: vala_test_env,
     timeout: 120,
   )
 endif
@@ -39,11 +41,15 @@ vala_release_view_tests = executable('vala-release-view-tests',
 if xvfb_run.found()
   test('vala_release_view', xvfb_run,
     args: ['-a', vala_release_view_tests.full_path()],
+    env: vala_test_env,
+    depends: vala_test_schemas,
     timeout: 120,
     is_parallel: false,
   )
 else
   test('vala_release_view', vala_release_view_tests,
+    env: vala_test_env,
+    depends: vala_test_schemas,
     timeout: 120,
     is_parallel: false,
   )
@@ -64,11 +70,15 @@ vala_catalog_view_tests = executable('vala-catalog-view-tests',
 if xvfb_run.found()
   test('vala_catalog_view', xvfb_run,
     args: ['-a', vala_catalog_view_tests.full_path()],
+    env: vala_test_env,
+    depends: vala_test_schemas,
     timeout: 120,
     is_parallel: false,
   )
 else
   test('vala_catalog_view', vala_catalog_view_tests,
+    env: vala_test_env,
+    depends: vala_test_schemas,
     timeout: 120,
     is_parallel: false,
   )
@@ -84,11 +94,15 @@ vala_window_tests = executable('vala-window-tests',
 if xvfb_run.found()
   test('vala_window', xvfb_run,
     args: ['-a', vala_window_tests.full_path()],
+    env: vala_test_env,
+    depends: vala_test_schemas,
     timeout: 120,
     is_parallel: false,
   )
 else
   test('vala_window', vala_window_tests,
+    env: vala_test_env,
+    depends: vala_test_schemas,
     timeout: 120,
     is_parallel: false,
   )
