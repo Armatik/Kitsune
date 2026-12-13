@@ -38,7 +38,6 @@ namespace Kitsune {
         protected NestedReleasesView? releases_view = null;
 
         private Gtk.Stack stack;
-        private Gtk.Box header;
         private bool narrow = false;
         private bool loaded = false;
         private Object[] pending_items = {};
@@ -46,14 +45,6 @@ namespace Kitsune {
 
         protected ItemsGridView () {
             Object (orientation: Gtk.Orientation.VERTICAL);
-            header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) {
-                visible = false,
-            };
-            var back = new Gtk.Button.from_icon_name ("go-previous-symbolic") {
-                tooltip_text = _("Back"),
-            };
-            back.clicked.connect (() => { go_back (); });
-            header.append (back);
             stack = new Gtk.Stack () {
                 transition_type = Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
             };
@@ -62,7 +53,6 @@ namespace Kitsune {
             grid.retry.connect (() => { retry (); });
             stack.add_named (grid, "grid");
             stack.add_named (new Gtk.Box (Gtk.Orientation.VERTICAL, 0), "releases");
-            append (header);
             append (stack);
             map.connect (on_map);
         }
@@ -124,7 +114,6 @@ namespace Kitsune {
             stack.add_named (view, "releases");
             stack.set_visible_child_name ("releases");
             in_releases = true;
-            header.set_visible (true);
             navigation_changed ();
         }
 
@@ -132,7 +121,6 @@ namespace Kitsune {
             stack.set_visible_child_name ("grid");
             in_releases = false;
             current_item_name = "";
-            header.set_visible (false);
             navigation_changed ();
         }
 

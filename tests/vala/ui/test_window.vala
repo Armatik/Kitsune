@@ -356,7 +356,9 @@ private void test_home_returns_to_main_navigation () {
     GLib.Signal.emit_by_name (catalog_flowbox (catalog), "child-activated", catalog_flowbox (catalog).get_first_child ());
     assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
     var home = home_button (window);
-    assert (home != null && home.visible);
+    assert (home != null && !home.visible);
+    window.set_default_size (480, 700);
+    assert (spin_until (() => home.visible));
     home.clicked ();
     assert (spin_until (() => nav.visible_page.tag == "main"));
     assert (!back_button (window).visible);
@@ -847,13 +849,58 @@ private void test_tag_pill_pushes_tag_releases_page () {
     assert (pill != null);
     pill.clicked ();
     assert (spin_until (() => find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null));
-    var releases = nav.visible_page.child as Kitsune.TagReleasesView;
+    assert (nav.visible_page.child is Adw.ToolbarView);
+    var releases = find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) as Kitsune.TagReleasesView;
     var releases_grid = find_descendant (releases, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
     assert (releases_grid.get_max_children_per_line () == 1);
     window.set_default_size (1000, 700);
     assert (spin_until (() => multi.layout_name == "wide" && releases_grid.get_max_children_per_line () == 6));
     window.set_default_size (480, 700);
     assert (spin_until (() => multi.layout_name == "narrow" && releases_grid.get_max_children_per_line () == 1));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_profile_collection_uses_inline_adaptive_detail () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    assert (f.library.set_membership ("favorites", 1, true));
+    f.login_direct ();
+    var window = f.show_window ();
+    var stack = content_stack (window);
+    var nav = navigation_view (window);
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (resize_window_and_wait (window, 1000, 700, multi));
+    auth_sidebar (window).select_row (auth_row (window));
+    assert (spin_until (() => stack.visible_child_name == "profile"));
+    var profile = find_descendant (window, typeof (Kitsune.ProfileView)) as Kitsune.ProfileView;
+    var collections = find_descendant (profile, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    var cell = collections.get_first_child () as Gtk.FlowBoxChild;
+    assert (cell != null);
+    var favorites = cell.child as Gtk.Button;
+    assert (favorites != null && find_label (favorites, "Favorites") != null);
+    favorites.clicked ();
+
+    assert (spin_until (() => stack.visible_child_name == "profile-tag"));
+    assert (nav.visible_page.tag == "main");
+    var releases = stack.visible_child as Kitsune.TagReleasesView;
+    assert (releases != null && releases.tag.id == "favorites");
+    assert (stack.get_child_by_name ("profile") == profile);
+    var releases_grid = find_descendant (releases, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (releases_grid.get_max_children_per_line () == 6);
+    assert (button_by_tooltip (window, "Back").visible);
+
+    window.set_default_size (480, 700);
+    assert (spin_until (() => multi.layout_name == "narrow" && releases_grid.get_max_children_per_line () == 1));
+    assert (stack.visible_child_name == "profile-tag" && nav.visible_page.tag == "main");
+    window.set_default_size (1000, 700);
+    assert (spin_until (() => multi.layout_name == "wide" && releases_grid.get_max_children_per_line () == 6));
+    assert (stack.visible_child_name == "profile-tag");
+
+    button_by_tooltip (window, "Back").clicked ();
+    assert (spin_until (() => stack.visible_child_name == "profile"));
+    assert (stack.get_child_by_name ("profile-tag") == null);
+    assert (nav.visible_page.tag == "main");
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -2455,16 +2502,11 @@ private void test_genres_tab_lazy_view_and_release_route () {
     var back = button_by_tooltip (window, "Back");
     assert (back != null && back.visible);
     var all_backs = buttons_by_tooltip (window, "Back");
-    assert (visible_count (all_backs) >= 2);
-    var inner_back = button_by_tooltip (genres, "Back");
-    assert (inner_back != null);
+    assert (visible_count (all_backs) == 1);
+    assert (button_by_tooltip (genres, "Back") == null);
     back.clicked ();
     assert (spin_until (() => !genres.in_releases));
-    // The view's inner Back button stays visible=true inside the header
-    // that go_back() hides, so the window header buttons must be the ones
-    // that disappear: exactly the inner button remains visible.
-    assert (spin_until (() => visible_count (all_backs) == 1));
-    assert (inner_back.visible);
+    assert (spin_until (() => visible_count (all_backs) == 0));
 
     // Release activation routes into the existing ReleaseView page.
     var nav = navigation_view (window);
@@ -2509,6 +2551,7 @@ private void test_franchises_tab_lazy_view_and_release_route () {
 
     GLib.Signal.emit_by_name (grid, "child-activated", grid.get_first_child ());
     assert (spin_until (() => franchises.in_releases));
+    assert (button_by_tooltip (franchises, "Back") == null);
     var nested = franchises.franchise_releases_view ();
     assert (nested != null);
     var nested_grid = find_descendant (nested, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
@@ -2963,6 +3006,7 @@ public int main (string[] args) {
     Test.add_func ("/window/narrow-bottom-bar", test_narrow_bottom_bar_switches_tabs);
     Test.add_func ("/window/narrow-mobile-settings", test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab);
     Test.add_func ("/window/tag-pill-page", test_tag_pill_pushes_tag_releases_page);
+    Test.add_func ("/window/profile-inline-tag", test_profile_collection_uses_inline_adaptive_detail);
     Test.add_func ("/window/play-episode-push-and-stop", test_play_episode_push_and_stop);
     Test.add_func ("/window/unrelated-pop-keeps-player-active", test_unrelated_pop_keeps_player_active);
     Test.add_func ("/window/adult-gate", test_adult_gate);

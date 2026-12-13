@@ -311,14 +311,21 @@ private string navigation_page_types (Kitsune.Window window) {
             types += "ReleaseView";
         } else if (page is Kitsune.PlayerView) {
             types += "PlayerView";
-        } else if (page.child is Kitsune.GenreReleasesView) {
-            types += "GenreReleasesView";
-        } else if (page.child is Kitsune.FranchiseReleasesView) {
-            types += "FranchiseReleasesView";
-        } else if (page.child is Kitsune.TagReleasesView) {
-            types += "TagReleasesView";
         } else {
-            types += page.get_type ().name ();
+            var content = page.child;
+            var toolbar = content as Adw.ToolbarView;
+            if (toolbar != null) {
+                content = toolbar.content;
+            }
+            if (content is Kitsune.GenreReleasesView) {
+                types += "GenreReleasesView";
+            } else if (content is Kitsune.FranchiseReleasesView) {
+                types += "FranchiseReleasesView";
+            } else if (content is Kitsune.TagReleasesView) {
+                types += "TagReleasesView";
+            } else {
+                types += page.get_type ().name ();
+            }
         }
     }
     return string.joinv (",", types);

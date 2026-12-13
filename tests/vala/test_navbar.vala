@@ -586,7 +586,7 @@ private void test_pushed_tag_refresh_and_retry_stay_on_page () {
     find_chip_button (nav.visible_page, "Favorites", ref pill);
     assert (pill != null);
     pill.clicked ();
-    assert (spin_until (() => nav.visible_page.child is Kitsune.TagReleasesView));
+    assert (spin_until (() => find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null));
     int initial_requests = endpoints.queries.length;
     button_by_tooltip (window, "Refresh").clicked ();
     assert (spin_until (() => endpoints.queries.length == initial_requests + 1));
@@ -594,7 +594,7 @@ private void test_pushed_tag_refresh_and_retry_stay_on_page () {
     int after_refresh = endpoints.queries.length;
     button_by_label (window, "Retry").clicked ();
     assert (spin_until (() => endpoints.queries.length == after_refresh + 1));
-    assert (nav.visible_page.child is Kitsune.TagReleasesView);
+    assert (find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null);
     assert (critical_count == 0);
     window.destroy ();
 }
