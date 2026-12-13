@@ -24,32 +24,32 @@ namespace Kitsune {
     // timecodes in batches of at most 50, one queue snapshot save per HTTP
     // response, exponential backoff owned by PendingQueue.
     public class SyncEngine : Object, LibraryWriter, AccountDataWiper {
-        private const int TIMECODE_BATCH_CAP = 50;
         private const uint RETRY_INTERVAL_SECONDS = 10;
-        private static string[] known_kinds = {
+        internal static string[] known_kinds = {
             "add_favorite", "remove_favorite", "add_collection",
             "remove_collection", "save_timecode"
         };
 
-        private ApiClient client;
-        private Library library;
-        private PendingQueue queue;
-        private PositionClock clock;
-        private SessionManager? session;
+        internal ApiClient client;
+        internal Library library;
+        internal PendingQueue queue;
+        internal PositionClock clock;
+        internal SessionManager? session;
         private ulong[] session_handlers = {};
 
         private int user_id = 0;
         private bool closed = false;
         private bool logging_out = false;
         private bool paused = false;
-        private bool draining = false;
+        internal bool draining = false;
         private bool pull_running = false;
         private bool drain_scheduled = false;
-        private bool auth_failed = false;
+        internal bool auth_failed = false;
         private uint retry_timer_id = 0;
         // Bumped on logout/close/account cleanup so a late HTTP completion
         // can never rewrite state that was cleared while it was in flight.
-        private uint64 epoch = 0;
+        internal uint64 epoch = 0;
+        private SyncDrainDispatcher drain_dispatcher;
 
         public bool can_dispatch {
             get {
@@ -62,7 +62,7 @@ namespace Kitsune {
         public bool queue_has_errors { get { return queue.has_errors; } }
         public string? last_queue_error { owned get { return queue.last_error; } }
         public bool is_syncing { get { return draining || pull_running; } }
-        public double last_sync { get; private set; }
+        public double last_sync { get; internal set; }
 
         public bool needs_reindex {
             get {
@@ -90,6 +90,7 @@ namespace Kitsune {
             this.library = library;
             this.queue = queue;
             this.clock = clock ?? new PositionClock ();
+            drain_dispatcher = new SyncDrainDispatcher (this);
         }
 
         public void set_session (SessionManager session) {
@@ -303,60 +304,7 @@ namespace Kitsune {
         // --- Drain ---
 
         public async bool drain_ready () {
-            if (draining || !can_dispatch) {
-                return false;
-            }
-            draining = true;
-            sync_started ();
-            bool success = true;
-            bool dispatched_any = false;
-            while (can_dispatch) {
-                var ready = queue.peek_ready (clock.now ());
-                PendingOperation? single = null;
-                foreach (var operation in ready) {
-                    if (operation.operation != "save_timecode" && operation.operation in known_kinds) {
-                        single = operation;
-                        break;
-                    }
-                }
-                bool dispatched;
-                if (single != null) {
-                    dispatched_any = true;
-                    dispatched = yield dispatch_single (single);
-                } else {
-                    PendingOperation[] batch = {};
-                    foreach (var operation in ready) {
-                        if (operation.operation == "save_timecode") {
-                            batch += operation;
-                            if (batch.length == TIMECODE_BATCH_CAP) {
-                                break;
-                            }
-                        }
-                    }
-                    if (batch.length == 0) {
-                        // Nothing dispatchable left (empty or unknown-only).
-                        break;
-                    }
-                    dispatched_any = true;
-                    dispatched = yield dispatch_batch (batch);
-                }
-                if (!dispatched) {
-                    success = false;
-                    // token_rejected may arrive only after the error unwinds,
-                    // so stop on the authorization failure itself rather than
-                    // waiting for the expired flag; the session pause then
-                    // prevents any automatic redispatch.
-                    if (auth_failed || (session != null && session.is_expired)) {
-                        break;
-                    }
-                }
-            }
-            draining = false;
-            stop_timer_if_idle ();
-            sync_complete (success);
-            // True only when at least one operation was dispatched and every
-            // dispatch succeeded; an idle or blocked drain reports false.
-            return success && dispatched_any;
+            return yield drain_dispatcher.drain_ready ();
         }
 
         public void flush_timecodes (int? release_id = null) {
@@ -414,43 +362,7 @@ namespace Kitsune {
             schedule_drain ();
         }
 
-        private static string payload_string (PendingOperation operation, string member) {
-            var node = operation.payload;
-            var object = node.get_object ();
-            if (object == null || !object.has_member (member) ||
-                object.get_member (member).get_value_type () != typeof (string)) {
-                return "";
-            }
-            return object.get_string_member (member);
-        }
-
-        private static double payload_double (PendingOperation operation, string member) {
-            var node = operation.payload;
-            var object = node.get_object ();
-            if (object == null || !object.has_member (member)) {
-                return 0.0;
-            }
-            var value = object.get_member (member);
-            if (value.get_value_type () == typeof (double)) {
-                return value.get_double ();
-            }
-            if (value.get_value_type () == typeof (int64)) {
-                return (double) value.get_int ();
-            }
-            return 0.0;
-        }
-
-        private static bool payload_bool (PendingOperation operation, string member) {
-            var node = operation.payload;
-            var object = node.get_object ();
-            if (object == null || !object.has_member (member) ||
-                object.get_member (member).get_value_type () != typeof (bool)) {
-                return false;
-            }
-            return object.get_boolean_member (member);
-        }
-
-        private bool late_completion (uint64 captured_epoch, int captured_uid) {
+        internal bool late_completion (uint64 captured_epoch, int captured_uid) {
             return captured_epoch != epoch || captured_uid != current_uid ();
         }
 
@@ -460,155 +372,6 @@ namespace Kitsune {
         // new-account storage.
         private bool stale_pull (uint64 captured_epoch, int captured_uid) {
             return closed || logging_out || late_completion (captured_epoch, captured_uid);
-        }
-
-        private async bool dispatch_single (PendingOperation operation) {
-            auth_failed = false;
-            queue.mark_in_flight (operation.id);
-            uint64 captured_epoch = epoch;
-            int captured_uid = operation.user_id;
-            try {
-                switch (operation.operation) {
-                    case "add_favorite":
-                        yield client.add_favorites ({operation.release_id});
-                        break;
-                    case "remove_favorite":
-                        yield client.remove_favorites ({operation.release_id});
-                        break;
-                    case "add_collection":
-                        yield client.add_to_collection (operation.release_id,
-                            payload_string (operation, "collection_type"));
-                        break;
-                    case "remove_collection":
-                        yield client.remove_from_collection ({operation.release_id});
-                        break;
-                }
-            } catch (GLib.Error error) {
-                if (late_completion (captured_epoch, captured_uid)) {
-                    return false;
-                }
-                bool permanent = error is ApiError.HTTP_CLIENT;
-                bool authorization = error is ApiError.AUTHORIZATION;
-                auth_failed = authorization;
-                try {
-                    if (permanent) {
-                        queue.quarantine (operation.id, error.message);
-                    } else {
-                        queue.mark_failure (operation.id, error.message);
-                    }
-                } catch (GLib.Error persist_error) {
-                    message ("Could not persist failure: %s", persist_error.message);
-                }
-                queue_changed (queue.size);
-                sync_error (operation.operation, operation.release_id, error.message);
-                if (!permanent && !authorization) {
-                    start_retry_timer ();
-                }
-                return false;
-            }
-            if (late_completion (captured_epoch, captured_uid)) {
-                return true;
-            }
-            try {
-                queue.mark_success (operation.id);
-            } catch (GLib.Error error) {
-                message ("Could not persist success: %s", error.message);
-                return false;
-            }
-            last_sync = clock.now ();
-            queue_changed (queue.size);
-            return true;
-        }
-
-        private async bool dispatch_batch (PendingOperation[] batch) {
-            auth_failed = false;
-            string[] ids = {};
-            double[] captured_timestamps = {};
-            var snapshot = library.positions.snapshot ();
-            foreach (var operation in batch) {
-                queue.mark_in_flight (operation.id);
-                ids += operation.id;
-                // Capture the local updated_at BEFORE awaiting HTTP: a later
-                // local edit must not advance the watermark for a value that
-                // was never sent.
-                string episode_id = payload_string (operation, "episode_id");
-                double timestamp = 0.0;
-                if (snapshot != null) {
-                    foreach (var key in snapshot.keys) {
-                        var entry = snapshot.get_entry (key);
-                        if (entry.episode_id == episode_id) {
-                            timestamp = entry.updated_at;
-                            break;
-                        }
-                    }
-                }
-                captured_timestamps += timestamp;
-            }
-            uint64 captured_epoch = epoch;
-            int captured_uid = batch[0].user_id;
-            Timecode[] wire = {};
-            foreach (var operation in batch) {
-                var timecode = new Timecode ();
-                timecode.episode_id = payload_string (operation, "episode_id");
-                bool watched = payload_bool (operation, "is_watched");
-                // Watched and unmark both travel as time 0; partials keep the
-                // exact writer-callback value (no local rounding).
-                timecode.time = watched ? 0.0 : payload_double (operation, "time");
-                timecode.is_watched = watched;
-                wire += timecode;
-            }
-            try {
-                yield client.save_timecodes (wire);
-            } catch (GLib.Error error) {
-                if (late_completion (captured_epoch, captured_uid)) {
-                    return false;
-                }
-                bool permanent = error is ApiError.HTTP_CLIENT;
-                bool authorization = error is ApiError.AUTHORIZATION;
-                auth_failed = authorization;
-                try {
-                    // One shared backoff (or permanent quarantine) per response.
-                    queue.mark_failure_many (ids, error.message, permanent);
-                } catch (GLib.Error persist_error) {
-                    message ("Could not persist batch failure: %s", persist_error.message);
-                }
-                queue_changed (queue.size);
-                foreach (var operation in batch) {
-                    sync_error (operation.operation, operation.release_id, error.message);
-                }
-                if (!permanent && !authorization) {
-                    start_retry_timer ();
-                }
-                return false;
-            }
-            if (late_completion (captured_epoch, captured_uid)) {
-                return true;
-            }
-            try {
-                queue.mark_success_many (ids);
-            } catch (GLib.Error error) {
-                message ("Could not persist batch success: %s", error.message);
-                return false;
-            }
-            advance_watermark (captured_timestamps);
-            last_sync = clock.now ();
-            queue_changed (queue.size);
-            return true;
-        }
-
-        private void advance_watermark (double[] captured_timestamps) {
-            double pushed = 0.0;
-            foreach (var timestamp in captured_timestamps) {
-                pushed = double.max (pushed, timestamp);
-            }
-            if (pushed <= 0.0) {
-                return;
-            }
-            try {
-                library.positions.advance_push_watermark (pushed);
-            } catch (GLib.Error error) {
-                message ("Could not advance push watermark: %s", error.message);
-            }
         }
 
         // --- Pull / merge / reindex ---
@@ -1061,7 +824,7 @@ namespace Kitsune {
             });
         }
 
-        private void start_retry_timer () {
+        internal void start_retry_timer () {
             if (retry_timer_id != 0 || !can_dispatch || !queue.has_dispatchable (known_kinds)) {
                 return;
             }
@@ -1079,16 +842,10 @@ namespace Kitsune {
             return GLib.Source.CONTINUE;
         }
 
-        private void stop_retry_timer () {
+        internal void stop_retry_timer () {
             if (retry_timer_id != 0) {
                 GLib.Source.remove (retry_timer_id);
                 retry_timer_id = 0;
-            }
-        }
-
-        private void stop_timer_if_idle () {
-            if (!queue.has_dispatchable (known_kinds)) {
-                stop_retry_timer ();
             }
         }
     }

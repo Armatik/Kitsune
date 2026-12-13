@@ -802,8 +802,8 @@ private class EnqueueFailureCase : EngineCase {
     }
 }
 
-// A logout while a batch is in flight clears the queue; the late completion
-// must not rewrite the cleared state.
+// Logout, account switch, or close while a batch is in flight must prevent
+// the late completion from rewriting state owned by the old generation.
 private class LateCompletionCase : EngineCase {
     public override async void run () throws GLib.Error {
         var f = new SyncFixture ();
@@ -826,6 +826,46 @@ private class LateCompletionCase : EngineCase {
         assert (Kitsune.PendingQueueStore.load (
             f.paths.data_dir.get_child ("pending_ops.json")).snapshot.size == 0);
         f.cleanup ();
+
+        var switched = new SyncFixture ();
+        yield switched.login ();
+        switched.queue.enqueue_many ({tc_input ("old-user", 100.0, false)}, 7);
+        switched.server.hold_timecodes = true;
+        drain_done = false;
+        switched.engine.drain_ready.begin ((source, result) => {
+            switched.engine.drain_ready.end (result);
+            drain_done = true;
+        });
+        yield wait_until (() => switched.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        assert (switched.engine.clear_account (7));
+        switched.engine.set_user_id (8);
+        int queue_writes_at_switch = switched.ops.writes_for ("pending_ops.json");
+        switched.server.release_delayed ();
+        yield wait_until (() => drain_done);
+        assert (switched.ops.writes_for ("pending_ops.json") == queue_writes_at_switch);
+        assert (switched.queue.size == 0);
+        switched.cleanup ();
+
+        var closed = new SyncFixture ();
+        yield closed.login ();
+        closed.queue.enqueue_many ({tc_input ("closed", 100.0, false)}, 7);
+        closed.server.hold_timecodes = true;
+        drain_done = false;
+        closed.engine.drain_ready.begin ((source, result) => {
+            closed.engine.drain_ready.end (result);
+            drain_done = true;
+        });
+        yield wait_until (() => closed.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        int before_complete = closed.complete_count;
+        closed.engine.close ();
+        assert (!closed.engine.can_dispatch);
+        assert (!yield closed.engine.drain_ready ());
+        assert (closed.complete_count == before_complete);
+        int queue_writes_at_close = closed.ops.writes_for ("pending_ops.json");
+        closed.server.release_delayed ();
+        yield wait_until (() => drain_done);
+        assert (closed.ops.writes_for ("pending_ops.json") == queue_writes_at_close);
+        closed.cleanup ();
     }
 }
 
