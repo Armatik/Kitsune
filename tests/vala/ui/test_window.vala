@@ -920,6 +920,29 @@ private void test_storage_warning_banner_and_explicit_recovery () {
     window.destroy ();
 }
 
+private class RecoveryFaultOperations : Object, Kitsune.AtomicFileOperations {
+    private Kitsune.PosixAtomicFileOperations real = new Kitsune.PosixAtomicFileOperations ();
+    public int writes_before_failure = -1;
+
+    public int create_temp (string directory, string basename, out string temp_path) throws GLib.Error {
+        if (writes_before_failure == 0) {
+            temp_path = "";
+            throw new GLib.IOError.FAILED ("injected index rebuild failure");
+        }
+        if (writes_before_failure > 0) {
+            writes_before_failure--;
+        }
+        return real.create_temp (directory, basename, out temp_path);
+    }
+
+    public ssize_t write (int fd, uint8[] data) throws GLib.Error { return real.write (fd, data); }
+    public void fsync_file (int fd) throws GLib.Error { real.fsync_file (fd); }
+    public void close (int fd) throws GLib.Error { real.close (fd); }
+    public void rename (string source, string destination) throws GLib.Error { real.rename (source, destination); }
+    public void fsync_directory (string directory) throws GLib.Error { real.fsync_directory (directory); }
+    public void unlink (string path) { real.unlink (path); }
+}
+
 private void assert_storage_backup (Kitsune.Library library, string prefix, string original) {
     try {
         var enumerator = library.paths.data_dir.enumerate_children (
@@ -1010,6 +1033,42 @@ private void test_storage_recovers_queue_and_index_and_resumes_drain () {
     int mutations_before = f.endpoints.non_get_count ();
     assert (f.engine.favorite_added (42));
     assert (spin_until (() => f.engine.queue_size == 0 && f.endpoints.non_get_count () > mutations_before));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private void test_storage_recovery_rebuild_failure_stays_visible () {
+    critical_count = 0;
+    var operations = new RecoveryFaultOperations ();
+    var f = new WindowSessionFixture (null, operations);
+    var index_file = f.library.paths.data_dir.get_child ("episode_index.json");
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data ("{\"id\":42,\"episodes\":[{\"id\":\"episode-42\",\"ordinal\":1}] }");
+        f.library.release_cache.save (42, parser.get_root ());
+        index_file.replace_contents ("broken index\n".data, null, false, GLib.FileCreateFlags.NONE, null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    f.library.refresh_status ();
+    f.login_direct ();
+    var window = f.show_window ();
+    Adw.Banner? banner = null;
+    find_storage_banner (window, ref banner);
+    assert (banner != null && banner.revealed);
+
+    operations.writes_before_failure = 1;
+    GLib.Signal.emit_by_name (banner, "button-clicked");
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
+    assert (banner.revealed);
+    assert (spin_until (() => find_label (window, "Recovery failed; the storage warning stays visible") != null));
+    assert (operations.writes_before_failure == 0);
+    int release_id;
+    double ordinal;
+    assert (!f.library.episode_index.lookup ("episode-42", out release_id, out ordinal));
+    assert_storage_backup (f.library, "episode_index.json.corrupt-", "broken index\n");
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -1140,7 +1199,8 @@ private class WindowSessionFixture : Object {
     public FakeTokenStore store;
     public GLib.Settings settings;
 
-    public WindowSessionFixture (string? corrupt_store = null) {
+    public WindowSessionFixture (string? corrupt_store = null,
+                                 Kitsune.AtomicFileOperations? storage_operations = null) {
         try {
             directory = GLib.DirUtils.make_tmp ("kitsune-window-session-XXXXXX");
             endpoints = new WindowEndpoints ();
@@ -1164,7 +1224,8 @@ private class WindowSessionFixture : Object {
                 paths.data_dir.get_child (name).replace_contents (
                     contents.data, null, false, GLib.FileCreateFlags.NONE, null);
             }
-            library = new Kitsune.Library (paths, null, settings);
+            library = new Kitsune.Library (paths, null, settings, null,
+                storage_operations != null ? new Kitsune.AtomicFileWriter (storage_operations) : null);
             queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"));
             engine = new Kitsune.SyncEngine (client, library, queue);
             library.writer = engine;
@@ -2489,6 +2550,7 @@ public int main (string[] args) {
     Test.add_func ("/window/adult-gate", test_adult_gate);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
     Test.add_func ("/window/storage-recovery-queue-index-drain", test_storage_recovers_queue_and_index_and_resumes_drain);
+    Test.add_func ("/window/storage-recovery-rebuild-failure", test_storage_recovery_rebuild_failure_stays_visible);
     Test.add_func ("/window/storage-recovery-unknown-version", test_storage_recovery_preserves_unknown_queue_version);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
     Test.add_func ("/window/auth-rows-sync", test_auth_rows_keep_presentations_in_sync);

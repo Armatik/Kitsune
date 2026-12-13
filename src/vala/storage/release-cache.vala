@@ -66,7 +66,7 @@ namespace Kitsune {
             }
         }
 
-        public void rebuild_episode_index () {
+        public void rebuild_episode_index () throws GLib.Error {
             int[] release_ids = {};
             foreach_json_file ((file, info) => {
                 string name = info.get_name ();
@@ -85,6 +85,7 @@ namespace Kitsune {
                     index.add_from_release_data (release_id, raw);
                 } catch (GLib.Error error) {
                     storage_warning (_("Could not update episode index: %s").printf (error.message));
+                    throw error;
                 }
             }
         }
