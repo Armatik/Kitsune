@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 08:32+0300\n"
+"POT-Creation-Date: 2026-12-13 10:03+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -53,8 +53,8 @@ msgid "Uses"
 msgstr ""
 
 #: src/kitsune/storage/tags_store.py:25 src/kitsune/window.py:303
-#: src/vala/ui/tag-style.vala:42 src/vala/window.vala:565
-#: src/vala/window.vala:600 src/vala/window.vala:617
+#: src/vala/ui/tag-style.vala:42 src/vala/window.vala:549
+#: src/vala/window.vala:584 src/vala/window.vala:601
 msgid "Favorites"
 msgstr ""
 
@@ -89,8 +89,8 @@ msgstr ""
 
 #: src/kitsune/window.py:261 src/kitsune/window.py:300
 #: src/kitsune/window.py:846 src/kitsune/ui/preferences_window.py:268
-#: src/kitsune/ui/window.blp:124 src/vala/window.vala:180
-#: src/vala/window.vala:181 src/vala/window.vala:806
+#: src/kitsune/ui/window.blp:124 src/vala/window.vala:179
+#: src/vala/window.vala:180 src/vala/window.vala:790
 #: src/vala/ui/navbar-registry.vala:8 src/vala/ui/navbar-registry.vala:93
 msgid "Catalog"
 msgstr ""
@@ -102,55 +102,54 @@ msgstr ""
 #: src/kitsune/window.py:847 src/kitsune/ui/filter_dialog.py:148
 #: src/kitsune/ui/filter_dialog.py:159 src/kitsune/ui/preferences_window.py:254
 #: src/kitsune/ui/preferences_window.py:269 src/kitsune/ui/search_dialog.py:71
-#: src/vala/window.vala:190 src/vala/window.vala:810
-#: src/vala/ui/navbar-registry.vala:8 src/vala/ui/preferences-window.vala:443
-#: src/vala/ui/search-dialog.vala:394
+#: src/vala/window.vala:189 src/vala/window.vala:794
+#: src/vala/ui/filter-dialog.vala:129 src/vala/ui/navbar-registry.vala:8
+#: src/vala/ui/preferences-window.vala:443 src/vala/ui/search-dialog.vala:394
 msgid "Genres"
 msgstr ""
 
 #: src/kitsune/window.py:263 src/kitsune/window.py:302
 #: src/kitsune/window.py:848 src/kitsune/ui/preferences_window.py:255
 #: src/kitsune/ui/preferences_window.py:270 src/kitsune/ui/search_dialog.py:71
-#: src/vala/window.vala:191 src/vala/window.vala:812
+#: src/vala/window.vala:190 src/vala/window.vala:796
 #: src/vala/ui/navbar-registry.vala:8 src/vala/ui/preferences-window.vala:444
 #: src/vala/ui/search-dialog.vala:395
 msgid "Franchises"
 msgstr ""
 
 #: src/kitsune/window.py:264 src/kitsune/window.py:849
-#: src/kitsune/ui/preferences_window.py:271 src/vala/window.vala:806
+#: src/kitsune/ui/preferences_window.py:271 src/vala/window.vala:790
 #: src/vala/ui/navbar-registry.vala:8
 msgid "Favorites and Tags"
 msgstr ""
 
 #: src/kitsune/window.py:402 src/kitsune/window.py:515
-#: src/kitsune/ui/window.blp:292 src/vala/window.vala:646
+#: src/kitsune/ui/window.blp:292 src/vala/window.vala:630
 msgid "Preferences"
 msgstr ""
 
 #: src/kitsune/window.py:409 src/kitsune/window.py:516
-#: src/kitsune/ui/window.blp:293 src/vala/window.vala:658
+#: src/kitsune/ui/window.blp:293 src/vala/window.vala:642
 msgid "About Kitsune"
 msgstr ""
 
 #: src/kitsune/window.py:485 src/kitsune/window.py:1140
 #: src/kitsune/window.py:1181 src/kitsune/window.py:1194
-#: src/kitsune/ui/auth_dialog.blp:77 src/vala/window.vala:362
-#: src/vala/window.vala:365
+#: src/kitsune/ui/auth_dialog.blp:77
 msgid "Login"
 msgstr ""
 
 #: src/kitsune/window.py:623 src/kitsune/window.py:689
-#: src/vala/window.vala:1507
+#: src/vala/window.vala:1481
 msgid "Card view"
 msgstr ""
 
 #: src/kitsune/window.py:692 src/kitsune/ui/release_view.py:357
-#: src/vala/window.vala:1507 src/vala/ui/release-view.vala:1568
+#: src/vala/window.vala:1481 src/vala/ui/release-view.vala:1568
 msgid "List view"
 msgstr ""
 
-#: src/kitsune/window.py:850 src/vala/window.vala:808
+#: src/kitsune/window.py:850 src/vala/window.vala:792
 msgid "Profile"
 msgstr ""
 
@@ -167,11 +166,9 @@ msgstr ""
 #: src/kitsune/ui/create_tag_dialog.py:55 src/kitsune/ui/release_view.py:466
 #: src/kitsune/ui/tags_view.py:392 src/kitsune/ui/profile_view.py:542
 #: src/kitsune/ui/profile_view.py:567 src/kitsune/ui/search_dialog.blp:32
-#: src/vala/ui/profile-view.vala:370 src/vala/ui/profile-view.vala:393
-#: src/vala/window.vala:1085 src/vala/ui/adult-content-policy.vala:131
+#: src/vala/ui/adult-content-policy.vala:131
 #: src/vala/ui/confirmation-dialog.vala:15
-#: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/release-view.vala:1674
-#: src/vala/ui/search-dialog.vala:205 src/vala/ui/tags-view.vala:224
+#: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/search-dialog.vala:205
 msgid "Cancel"
 msgstr ""
 
@@ -187,17 +184,17 @@ msgstr ""
 msgid "Home"
 msgstr ""
 
-#: src/kitsune/window.py:1156 src/vala/window.vala:372
+#: src/kitsune/window.py:1156 src/vala/window.vala:356
 msgid "Not synced yet"
 msgstr ""
 
 #: src/kitsune/window.py:1161 src/kitsune/ui/profile_view.py:456
-#: src/vala/ui/profile-view.vala:288 src/vala/window.vala:377
+#: src/vala/ui/profile-view.vala:288 src/vala/window.vala:361
 #, c-format, python-format
 msgid "Synced at %s"
 msgstr ""
 
-#: src/kitsune/window.py:1162 src/vala/window.vala:379
+#: src/kitsune/window.py:1162 src/vala/window.vala:363
 #, c-format, python-format
 msgid "Synced %s"
 msgstr ""
@@ -240,7 +237,7 @@ msgstr ""
 msgid "Failed to sync your change with the server"
 msgstr ""
 
-#: src/kitsune/window.py:1541 src/vala/window.vala:1145
+#: src/kitsune/window.py:1541 src/vala/window.vala:1119
 msgid "Move"
 msgstr ""
 
@@ -552,15 +549,15 @@ msgid ""
 "positions. This cannot be undone."
 msgstr ""
 
-#: src/kitsune/ui/release_view.py:467 src/vala/ui/release-view.vala:1675
+#: src/kitsune/ui/release_view.py:467
 msgid "Clear Progress"
 msgstr ""
 
-#: src/kitsune/ui/release_view.py:509 src/vala/ui/release-view.vala:1703
+#: src/kitsune/ui/release_view.py:509 src/vala/ui/release-view.vala:1693
 msgid "Remove this title from “Watched”?"
 msgstr ""
 
-#: src/kitsune/ui/release_view.py:510 src/vala/ui/release-view.vala:1704
+#: src/kitsune/ui/release_view.py:510 src/vala/ui/release-view.vala:1694
 msgid "Remove"
 msgstr ""
 
@@ -740,7 +737,7 @@ msgstr ""
 msgid "Tag \"%s\" will be removed. This cannot be undone."
 msgstr ""
 
-#: src/kitsune/ui/tags_view.py:393 src/vala/ui/tags-view.vala:225
+#: src/kitsune/ui/tags_view.py:393
 msgid "Delete"
 msgstr ""
 
@@ -783,21 +780,21 @@ msgid ""
 "data will be downloaded again."
 msgstr ""
 
-#: src/kitsune/ui/profile_view.py:543 src/vala/ui/profile-view.vala:371
+#: src/kitsune/ui/profile_view.py:543
 msgid "Clear Data"
 msgstr ""
 
-#: src/kitsune/ui/profile_view.py:562 src/vala/ui/profile-view.vala:391
+#: src/kitsune/ui/profile_view.py:562 src/vala/ui/profile-view.vala:382
 msgid "Log Out?"
 msgstr ""
 
-#: src/kitsune/ui/profile_view.py:563 src/vala/ui/profile-view.vala:392
+#: src/kitsune/ui/profile_view.py:563 src/vala/ui/profile-view.vala:383
 msgid ""
 "Your watch progress, favorites and collections will be removed from this "
 "device. Anything not yet synced to the server will be lost."
 msgstr ""
 
-#: src/kitsune/ui/profile_view.py:568 src/vala/ui/profile-view.vala:394
+#: src/kitsune/ui/profile_view.py:568
 msgid "Log Out"
 msgstr ""
 
@@ -851,8 +848,7 @@ msgstr ""
 msgid "to"
 msgstr ""
 
-#: src/kitsune/ui/filter_dialog.blp:93 src/vala/window.vala:1086
-#: src/vala/ui/filter-dialog.vala:245
+#: src/kitsune/ui/filter_dialog.blp:93 src/vala/ui/filter-dialog.vala:245
 msgid "Reset"
 msgstr ""
 
@@ -1277,7 +1273,7 @@ msgstr ""
 msgid "Password for '%s' on '%s'"
 msgstr ""
 
-#: src/vala/storage/library.vala:124 src/vala/window.vala:1053
+#: src/vala/storage/library.vala:124 src/vala/window.vala:1037
 msgid "Library storage is read-only"
 msgstr ""
 
@@ -1299,30 +1295,30 @@ msgstr ""
 msgid "Tags are read-only"
 msgstr ""
 
-#: src/vala/window.vala:1045
+#: src/vala/window.vala:1029
 msgid "Recover"
 msgstr ""
 
-#: src/vala/window.vala:1082
+#: src/vala/window.vala:1066
 msgid "Reset Library Storage?"
 msgstr ""
 
-#: src/vala/window.vala:1083
+#: src/vala/window.vala:1067
 msgid ""
 "Corrupted library files were preserved as .corrupt backups. Resetting starts "
 "with empty favorites and watch progress. This cannot be undone."
 msgstr ""
 
-#: src/vala/window.vala:1115
+#: src/vala/window.vala:1091
 msgid "Recovery failed; the storage warning stays visible"
 msgstr ""
 
-#: src/vala/window.vala:1143
+#: src/vala/window.vala:1117
 #, c-format
 msgid "«%s» — move to %s?"
 msgstr ""
 
-#: src/vala/window.vala:1144
+#: src/vala/window.vala:1118
 #, c-format
 msgid "Move to %s?"
 msgstr ""
