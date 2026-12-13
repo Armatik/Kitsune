@@ -229,6 +229,7 @@ private class SessionTestServer : Object {
     internal string last_login_body = "";
     internal string last_otp_device = "";
     internal string last_otp_code = "";
+    internal int otp_get_requests = 0;
 
     private Soup.ServerMessage? delayed_login;
     private Soup.ServerMessage? delayed_profile;
@@ -342,6 +343,7 @@ private class SessionTestServer : Object {
             return;
         }
         if (path == "/accounts/otp/get") {
+            otp_get_requests++;
             var object = body_object (message);
             if (object != null) {
                 last_otp_device = object.get_string_member ("device_id");
@@ -403,7 +405,8 @@ private class SessionFixture : Object {
     public int expired_count = 0;
     public int restored_count = 0;
 
-    public SessionFixture (Kitsune.TokenStore? store_override = null) throws GLib.Error {
+    public SessionFixture (Kitsune.TokenStore? store_override = null,
+                           GLib.File? device_path_override = null) throws GLib.Error {
         directory = GLib.DirUtils.make_tmp ("kitsune-session-XXXXXX");
         journal = new SessionJournal ();
         server = new SessionTestServer (journal);
@@ -417,7 +420,8 @@ private class SessionFixture : Object {
         store.journal_entry = "store-clear";
         settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
             new_memory_settings_backend ());
-        device_path = GLib.File.new_for_path (directory).get_child ("data").get_child ("device_id");
+        device_path = device_path_override ??
+            GLib.File.new_for_path (directory).get_child ("data").get_child ("device_id");
         wiper = new FakeWiper (journal);
         session = new Kitsune.SessionManager (client, store_override ?? store, device_path, settings, wiper);
         session.logged_in.connect ((user) => { logged_in_count++; });
@@ -534,33 +538,42 @@ private class InitializeLoggedOutCase : SessionCase {
 
 private class DeviceIdCase : SessionCase {
     public override async void run () throws GLib.Error {
-        var f = new SessionFixture ();
-        var parent = f.device_path.get_parent ();
-        parent.make_directory_with_parents ();
-        f.device_path.replace_contents ("stable-device\n".data, null, false, GLib.FileCreateFlags.NONE, null);
+        // The device ID is read synchronously in the constructor, so a stored
+        // ID must be in place before the fixture creates its session.
+        var stable_dir = GLib.File.new_for_path (
+            GLib.DirUtils.make_tmp ("kitsune-session-stable-XXXXXX"));
+        var stable_path = stable_dir.get_child ("device_id");
+        stable_path.replace_contents ("stable-device\n".data, null, false,
+            GLib.FileCreateFlags.NONE, null);
+        var f = new SessionFixture (null, stable_path);
         yield f.session.initialize ();
         assert (f.session.device_id == "stable-device");
         uint8[] contents;
         string etag;
-        assert (f.device_path.load_contents (null, out contents, out etag));
+        assert (stable_path.load_contents (null, out contents, out etag));
         assert ((string) contents == "stable-device\n");
 
-        var fresh = new SessionFixture ();
+        var fresh_dir = GLib.File.new_for_path (
+            GLib.DirUtils.make_tmp ("kitsune-session-fresh-XXXXXX"));
+        var fresh_path = fresh_dir.get_child ("device_id");
+        var fresh = new SessionFixture (null, fresh_path);
         yield fresh.session.initialize ();
         assert (fresh.session.device_id.length == 36);
-        assert (fresh.device_path.query_exists ());
-        assert (fresh.device_path.load_contents (null, out contents, out etag));
+        assert (fresh_path.query_exists ());
+        assert (fresh_path.load_contents (null, out contents, out etag));
         assert ((string) contents == fresh.session.device_id);
 
-        var second = new Kitsune.SessionManager (fresh.client, fresh.store, fresh.device_path,
+        var second = new Kitsune.SessionManager (fresh.client, fresh.store, fresh_path,
             fresh.settings, fresh.wiper);
         yield second.initialize ();
         assert (second.device_id == fresh.session.device_id);
         second.close ();
 
-        var empty = new SessionFixture ();
-        empty.device_path.get_parent ().make_directory_with_parents ();
-        empty.device_path.replace_contents ("  \n".data, null, false, GLib.FileCreateFlags.NONE, null);
+        var empty_dir = GLib.File.new_for_path (
+            GLib.DirUtils.make_tmp ("kitsune-session-empty-XXXXXX"));
+        var empty_path = empty_dir.get_child ("device_id");
+        empty_path.replace_contents ("  \n".data, null, false, GLib.FileCreateFlags.NONE, null);
+        var empty = new SessionFixture (null, empty_path);
         yield empty.session.initialize ();
         assert (empty.session.device_id.length == 36);
     }
@@ -1050,6 +1063,51 @@ private class ClosePendingCase : SessionCase {
     }
 }
 
+// B12/A18: the device ID is created synchronously in the constructor, so an
+// OTP requested while the async token load is still suspended carries a
+// nonempty stable ID, and closing before the load resolves leaves no
+// post-close side effects.
+private class EarlyOtpWhileLoadingCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var gated = new GatedTokenStore ();
+        gated.value = "stored-token";
+        var f = new SessionFixture (gated);
+        bool init_done = false;
+        f.session.initialize.begin ((source, result) => {
+            f.session.initialize.end (result);
+            init_done = true;
+        });
+        assert (gated.load_started);
+        assert (!init_done);
+        // Device ID exists before any await: synchronous, like the Python oracle.
+        assert (f.session.device_id.length == 36);
+        var challenge = yield f.session.start_otp ();
+        assert (challenge.code == "058701");
+        assert (f.server.otp_get_requests == 1);
+        assert (f.server.last_otp_device == f.session.device_id);
+        assert (f.server.last_otp_device.length == 36);
+        gated.release_load = true;
+        yield wait_until (() => init_done);
+        assert (f.session.is_logged_in);
+        assert (f.session.device_id.length == 36);
+
+        var late = new SessionFixture (gated);
+        bool late_init_done = false;
+        late.session.initialize.begin ((source, result) => {
+            late.session.initialize.end (result);
+            late_init_done = true;
+        });
+        assert (gated.load_started);
+        late.session.close ();
+        gated.release_load = true;
+        yield wait_until (() => late_init_done);
+        assert (!late.session.is_logged_in);
+        assert (late.logged_in_count == 0);
+        assert (late.journal.index_of ("store-clear") == -1);
+        assert (late.journal.index_of ("http:logout") == -1);
+    }
+}
+
 private class OtpFlowCase : SessionCase {
     public override async void run () throws GLib.Error {
         var f = new SessionFixture ();
@@ -1276,6 +1334,8 @@ public int main (string[] args) {
     Test.add_func ("/session/late-rejection", () => { new LateRejectionCase ().execute (); });
     Test.add_func ("/session/close-pending", () => { new ClosePendingCase ().execute (); });
     Test.add_func ("/session/otp-flow", () => { new OtpFlowCase ().execute (); });
+    Test.add_func ("/session/early-otp-while-token-load-pending",
+        () => { new EarlyOtpWhileLoadingCase ().execute (); });
     Test.add_func ("/session/new-login-supersedes", () => { new NewLoginSupersedesCase ().execute (); });
     Test.add_func ("/session/rollback-clear-superseded", () => { new RollbackClearSupersededCase ().execute (); });
     Test.add_func ("/session/late-save-after-logout", () => { new LateSaveAfterLogoutCase ().execute (); });

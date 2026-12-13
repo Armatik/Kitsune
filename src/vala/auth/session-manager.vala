@@ -62,6 +62,10 @@ namespace Kitsune {
             this.settings = settings;
             this.wiper = wiper;
             _rejected_handler = client.transport.token_rejected.connect (on_token_rejected);
+            // Synchronous, like the Python oracle: a stable device ID must exist
+            // before the window is shown, so an OTP requested while the async
+            // token load is still suspended never carries an empty or duplicate ID.
+            _device_id = load_or_create_device_id ();
         }
 
         public async void initialize () {
@@ -85,7 +89,6 @@ namespace Kitsune {
                 _token = token;
                 client.transport.token = token;
             }
-            _device_id = load_or_create_device_id ();
         }
 
         public async User login_with_credentials (string login, string password,

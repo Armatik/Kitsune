@@ -49,6 +49,7 @@ private class AuthTestServer : Object {
     internal string last_login_body = "";
     internal string last_otp_device = "";
     internal string last_otp_code = "";
+    internal int otp_get_requests = 0;
 
     private Soup.ServerMessage? delayed_login;
     private Soup.ServerMessage? delayed_otp;
@@ -151,6 +152,7 @@ private class AuthTestServer : Object {
             return;
         }
         if (path == "/accounts/otp/get") {
+            otp_get_requests++;
             var object = body_object (message);
             if (object != null) {
                 last_otp_device = object.get_string_member ("device_id");
@@ -209,16 +211,20 @@ private class AuthFixture : Object {
     public GLib.Settings settings;
     public Kitsune.SessionManager session;
 
-    public AuthFixture () throws GLib.Error {
+    public AuthFixture (Kitsune.TokenStore? store_override = null) throws GLib.Error {
         directory = GLib.DirUtils.make_tmp ("kitsune-auth-dialog-XXXXXX");
         server = new AuthTestServer ();
         transport = new Kitsune.ApiTransport (server.base_url, "test");
         client = new Kitsune.ApiClient (transport);
-        store = new FakeTokenStore ();
+        store = store_override as FakeTokenStore;
+        if (store == null) {
+            store = new FakeTokenStore ();
+        }
         settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
             new_memory_settings_backend ());
         var device_path = GLib.File.new_for_path (directory).get_child ("device_id");
-        session = new Kitsune.SessionManager (client, store, device_path, settings);
+        session = new Kitsune.SessionManager (client, store_override ?? store,
+            device_path, settings);
         session.initialize.begin ();
         assert (spin_until (() => session.device_id != ""));
     }
@@ -341,6 +347,43 @@ private AuthFixture make_fixture () {
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
         assert_not_reached ();
+    }
+}
+
+private AuthFixture make_fixture_with_store (Kitsune.TokenStore store) {
+    try {
+        return new AuthFixture (store);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+        assert_not_reached ();
+    }
+}
+
+// A token store whose async load stays suspended until released, mirroring a
+// slow libsecret backend during first-run session initialization.
+private class GatedTokenStore : Object, Kitsune.TokenStore {
+    public string? value = null;
+    public bool load_started = false;
+    public bool release_load = false;
+
+    public async string? load () throws Kitsune.TokenStoreError {
+        load_started = true;
+        while (!release_load) {
+            GLib.Timeout.add (2, () => {
+                load.callback ();
+                return GLib.Source.REMOVE;
+            });
+            yield;
+        }
+        return value;
+    }
+
+    public async void save (string token) throws Kitsune.TokenStoreError {
+        value = token;
+    }
+
+    public async void clear () throws Kitsune.TokenStoreError {
+        value = null;
     }
 }
 
@@ -489,6 +532,32 @@ private void test_enter_triggers_login_and_focus_transfer () {
     assert (spin_until (() => f.server.requests.length >= 1));
     assert (f.server.requests[0] == "POST /accounts/users/auth/login");
     assert (spin_until (() => f.session.is_logged_in));
+    window.destroy ();
+}
+
+// B12/A18: the dialog presents while the async token load is still suspended;
+// the OTP request must carry the synchronous, stable device ID exactly once.
+private void test_otp_before_token_load_completes () {
+    var gated = new GatedTokenStore ();
+    var f = make_fixture_with_store (gated);
+    f.server.hold_otp = true;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    assert (gated.load_started);
+    var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+    var otp_button = otp_stack.get_parent () as Gtk.Button;
+    otp_button.activate ();
+    assert (spin_until (() => f.server.otp_arrived));
+    assert (f.server.otp_get_requests == 1);
+    assert (f.server.last_otp_device.length == 36);
+    assert (f.server.last_otp_device == f.session.device_id);
+    f.server.hold_otp = false;
+    f.server.release_otp ();
+    assert (spin_until (() => otp_stack.get_visible_child_name () == "code"));
+    gated.release_load = true;
+    spin_for (100);
+    assert (f.server.otp_get_requests == 1);
+    dialog.close ();
     window.destroy ();
 }
 
@@ -797,6 +866,7 @@ public int main (string[] args) {
     Test.add_func ("/auth-dialog/wrong-credentials", test_wrong_credentials_reenable_and_error);
     Test.add_func ("/auth-dialog/login-success-password-spaces", test_login_success_preserves_password_spaces);
     Test.add_func ("/auth-dialog/enter-behavior", test_enter_triggers_login_and_focus_transfer);
+    Test.add_func ("/auth-dialog/otp-before-token-load-completes", test_otp_before_token_load_completes);
     Test.add_func ("/auth-dialog/otp-display-countdown-poll-success", test_otp_display_countdown_poll_and_success);
     Test.add_func ("/auth-dialog/otp-countdown-expiry", test_otp_countdown_expiry_resets_idle);
     Test.add_func ("/auth-dialog/otp-start-error", test_otp_start_error_returns_idle);
