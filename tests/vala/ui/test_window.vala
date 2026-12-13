@@ -884,7 +884,7 @@ private void test_storage_warning_banner_and_explicit_recovery () {
     GLib.Signal.emit_by_name (banner, "button-clicked");
     var dialog = find_alert_dialog (window);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "reset");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (spin_until (() => !library.writes_blocked && !banner.revealed));
     assert (library.tags_snapshot ().size == 6);
     dialog.close ();
@@ -1120,6 +1120,31 @@ private Gtk.Image? image_by_tooltip (Gtk.Widget root, string tooltip) {
     return null;
 }
 
+private void test_auth_rows_keep_presentations_in_sync () {
+    var rows = new Kitsune.AuthRows ();
+    rows.update (null, "ignored");
+    assert (rows.wide_row.title == "Login");
+    assert (rows.narrow_row.title == "Login");
+    assert (rows.wide_row.subtitle == "");
+    assert (rows.narrow_row.subtitle == "");
+
+    var user = new Kitsune.User () { nickname = "Fox" };
+    rows.update (user, "Synced now");
+    assert (rows.wide_row.title == "Fox");
+    assert (rows.narrow_row.title == "Fox");
+    assert (rows.wide_row.subtitle == "Synced now");
+    assert (rows.narrow_row.subtitle == "Synced now");
+    assert (rows.wide_avatar.text == "Fox");
+    assert (rows.narrow_avatar.text == "Fox");
+
+    int activations = 0;
+    rows.activated.connect (() => { activations++; });
+    GLib.Signal.emit_by_name (rows.wide_row, "activated");
+    assert (activations == 1);
+    GLib.Signal.emit_by_name (rows.narrow_row, "activated");
+    assert (activations == 2);
+}
+
 private void test_auth_row_opens_fresh_dialog_per_open () {
     critical_count = 0;
     var f = new WindowSessionFixture ();
@@ -1272,7 +1297,7 @@ private void test_logout_returns_to_catalog_and_empties_synced_state () {
     logout.clicked ();
     var dialog = find_alert_dialog (window);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "logout");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (spin_until (() => !f.session.is_logged_in));
     assert (spin_until (() => stack.visible_child_name == "catalog"));
     assert (f.library.tags_snapshot ().release_ids_for_tag ("favorites").length == 0);
@@ -1945,6 +1970,7 @@ public int main (string[] args) {
     Test.add_func ("/window/adult-gate", test_adult_gate);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
+    Test.add_func ("/window/auth-rows-sync", test_auth_rows_keep_presentations_in_sync);
     Test.add_func ("/window/auth-row-fresh-dialog", test_auth_row_opens_fresh_dialog_per_open);
     Test.add_func ("/window/login-profile-merge", test_login_shows_profile_and_merges);
     Test.add_func ("/window/restored-prefer-server", test_restored_token_validates_with_quiet_prefer_server);

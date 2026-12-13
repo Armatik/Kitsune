@@ -364,22 +364,13 @@ public class Kitsune.ProfileView : Gtk.Box {
     }
 
     private void confirm_clear_data () {
-        var dialog = new Adw.AlertDialog (
+        ConfirmationDialog.confirm (get_root () as Gtk.Window,
             _("Clear Local Data?"),
-            _("Watch progress and list memberships (favorites, collections) will be removed from this device. Custom tags, image cache and your account are kept. Synced data will be downloaded again."));
-        dialog.add_response ("cancel", _("Cancel"));
-        dialog.add_response ("clear", _("Clear Data"));
-        dialog.set_response_appearance ("clear", Adw.ResponseAppearance.DESTRUCTIVE);
-        dialog.set_default_response ("cancel");
-        dialog.set_close_response ("cancel");
-        dialog.response.connect ((response) => {
-            if (response == "clear") {
+            _("Watch progress and list memberships (favorites, collections) will be removed from this device. Custom tags, image cache and your account are kept. Synced data will be downloaded again."), () => {
                 sync.reset_local_data.begin ((obj, res) => {
                     sync.reset_local_data.end (res);
                 });
-            }
-        });
-        dialog.present (get_root () as Gtk.Window);
+            });
     }
 
     private static void on_logout_clicked_cb (Gtk.Button button, ProfileView self) {
@@ -387,19 +378,10 @@ public class Kitsune.ProfileView : Gtk.Box {
     }
 
     private void confirm_logout () {
-        var dialog = new Adw.AlertDialog (
+        ConfirmationDialog.confirm (get_root () as Gtk.Window,
             _("Log Out?"),
-            _("Your watch progress, favorites and collections will be removed from this device. Anything not yet synced to the server will be lost."));
-        dialog.add_response ("cancel", _("Cancel"));
-        dialog.add_response ("logout", _("Log Out"));
-        dialog.set_response_appearance ("logout", Adw.ResponseAppearance.DESTRUCTIVE);
-        dialog.set_default_response ("cancel");
-        dialog.set_close_response ("cancel");
-        dialog.response.connect ((response) => {
-            if (response == "logout") {
+            _("Your watch progress, favorites and collections will be removed from this device. Anything not yet synced to the server will be lost."), () => {
                 session.logout.begin ();
-            }
-        });
-        dialog.present (get_root () as Gtk.Window);
+            });
     }
 }

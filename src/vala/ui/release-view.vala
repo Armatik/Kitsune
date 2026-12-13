@@ -1664,26 +1664,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (library == null) {
             return;
         }
-        var dialog = new Adw.AlertDialog (null, null) {
-            heading = _("Clear Watch Progress?"),
-            body = GLib.ngettext (
+        ConfirmationDialog.confirm (get_root () as Gtk.Window,
+            _("Clear Watch Progress?"),
+            GLib.ngettext (
                 "Progress for %d episode will be removed, including partially watched positions. This cannot be undone.",
                 "Progress for all %d episodes will be removed, including partially watched positions. This cannot be undone.",
-                release.episodes.length).printf (release.episodes.length)
-        };
-        dialog.add_response ("cancel", _("Cancel"));
-        dialog.add_response ("clear", _("Clear Progress"));
-        dialog.set_response_appearance ("clear", Adw.ResponseAppearance.DESTRUCTIVE);
-        dialog.set_default_response ("cancel");
-        dialog.set_close_response ("cancel");
-        dialog.response.connect ((response) => {
-            if (response == "clear") {
+                release.episodes.length).printf (release.episodes.length), () => {
                 if (library.unmark_all (release)) {
                     maybe_suggest_remove_from_watched ();
                 }
-            }
-        });
-        dialog.present (get_root () as Gtk.Window);
+            });
     }
 
     private void maybe_suggest_remove_from_watched () {

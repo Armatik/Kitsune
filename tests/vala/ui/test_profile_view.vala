@@ -543,7 +543,7 @@ private void test_reset_confirmation_wipes_and_pulls_server () {
     clear_button.clicked ();
     dialog = find_alert_dialog (view);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "clear");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (spin_until (() => {
         var ids = f.library.tags_snapshot ().release_ids_for_tag ("favorites");
         return ids.length == 1 && ids[0] == 2;
@@ -578,7 +578,7 @@ private void test_logout_confirmation_clears_session_and_data () {
     logout_button.clicked ();
     dialog = find_alert_dialog (view);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "logout");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (spin_until (() => !f.session.is_logged_in));
     assert (spin_until (() => logged_out_emitted));
     assert (find_label (view, "Fox") == null);

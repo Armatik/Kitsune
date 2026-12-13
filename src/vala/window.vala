@@ -63,15 +63,13 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private GenresView? genres_view = null;
     private FranchisesView? franchises_view = null;
     private ProfileView? profile_view = null;
+    private AuthRows? auth_rows = null;
     private Adw.ActionRow? auth_row = null;
-    private Adw.Avatar? auth_avatar = null;
     private Adw.ActionRow? narrow_auth_row = null;
     private Gtk.ListBox? narrow_auth_list = null;
-    private Adw.Avatar? narrow_auth_avatar = null;
     private ulong[] session_handlers = {};
     private ulong[] sync_handlers = {};
     private ulong close_handler = 0;
-    private ulong narrow_auth_handler = 0;
     [CCode (cheader_filename = "gio/gsettings.h")]
     private delegate void NavbarChangedFunc ();
     [CCode (cheader_filename = "gobject/gsignal.h", cname = "g_signal_connect_data")]
@@ -303,28 +301,21 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         // will fire for it.
         TagCard.synced = session.is_logged_in;
         auth_sidebar_list.visible = true;
-        auth_avatar = new Adw.Avatar (28, "", true);
-        auth_row = new Adw.ActionRow () { activatable = true };
-        auth_row.add_css_class ("auth-row-bold");
-        auth_row.add_prefix (auth_avatar);
+        auth_rows = new AuthRows ();
+        auth_row = auth_rows.wide_row;
+        narrow_auth_row = auth_rows.narrow_row;
+        auth_rows.activated.connect (on_narrow_auth_activated);
         auth_sidebar_list.append (auth_row);
 
         // Narrow: the wide sidebar is hidden, so the sheet carries the same
         // login/profile row. ActionRow only activates on real clicks inside a
         // Gtk.ListBox, so host it in a selection-free list (a row parented
         // into the plain sheet Gtk.Box is click-dead).
-        narrow_auth_avatar = new Adw.Avatar (28, "", true);
-        narrow_auth_row = new Adw.ActionRow () { activatable = true };
-        narrow_auth_row.add_css_class ("auth-row-bold");
-        narrow_auth_row.add_prefix (narrow_auth_avatar);
         var sheet_list = new Gtk.ListBox () { selection_mode = Gtk.SelectionMode.NONE };
         sheet_list.add_css_class ("navigation-sidebar");
         sheet_list.append (narrow_auth_row);
         narrow_auth_list = sheet_list;
 
-        narrow_auth_handler = sheet_list.row_activated.connect ((row) => {
-            on_narrow_auth_activated ();
-        });
         // Pointer path: a row-level click gesture claims the button sequence
         // before the sheet/listbox gestures can swallow it (the BottomSheet
         // drag/click-outside interplay otherwise leaves the row click-dead).
@@ -347,24 +338,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void update_auth_sidebar () {
-        if (auth_row == null) {
+        if (auth_rows == null) {
             return;
         }
-        if (session != null && session.is_logged_in) {
-            var user = session.user;
-            string nick = user != null ? user.nickname : "...";
-            auth_row.title = nick;
-            auth_row.subtitle = format_last_sync ();
-            auth_avatar.set_text (nick);
-            narrow_auth_row.title = nick;
-            narrow_auth_avatar.set_text (nick);
-        } else {
-            auth_row.title = _("Login");
-            auth_row.subtitle = "";
-            auth_avatar.set_text ("");
-            narrow_auth_row.title = _("Login");
-            narrow_auth_avatar.set_text ("");
-        }
+        auth_rows.update (session != null && session.is_logged_in ? session.user : null,
+            format_last_sync ());
     }
 
     private string format_last_sync () {
@@ -1078,17 +1056,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void on_storage_recover_clicked () {
-        var dialog = new Adw.AlertDialog (null, null) {
-            heading = _("Reset Library Storage?"),
-            body = _("Corrupted library files were preserved as .corrupt backups. Resetting starts with empty favorites and watch progress. This cannot be undone.")
-        };
-        dialog.add_response ("cancel", _("Cancel"));
-        dialog.add_response ("reset", _("Reset"));
-        dialog.set_response_appearance ("reset", Adw.ResponseAppearance.DESTRUCTIVE);
-        dialog.set_default_response ("cancel");
-        dialog.set_close_response ("cancel");
-        dialog.response.connect ((response) => {
-            if (response == "reset") {
+        ConfirmationDialog.confirm (this,
+            _("Reset Library Storage?"),
+            _("Corrupted library files were preserved as .corrupt backups. Resetting starts with empty favorites and watch progress. This cannot be undone."), () => {
                 bool failed = false;
                 try {
                     if (!library.tags_store.load_store ().can_write) {
@@ -1117,9 +1087,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 if (tags_view != null) {
                     tags_view.refresh ();
                 }
-            }
-        });
-        dialog.present (this);
+            });
     }
 
     private void show_collection_suggestion (CollectionAction action) {
@@ -1352,10 +1320,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (close_handler != 0) {
             GLib.SignalHandler.disconnect (this, close_handler);
             close_handler = 0;
-        }
-        if (narrow_auth_handler != 0 && narrow_auth_list != null) {
-            GLib.SignalHandler.disconnect (narrow_auth_list, narrow_auth_handler);
-            narrow_auth_handler = 0;
         }
         if (settings != null) {
             foreach (var handler in navbar_handlers) {

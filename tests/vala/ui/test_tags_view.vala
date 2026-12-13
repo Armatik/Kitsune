@@ -402,7 +402,7 @@ private void test_delete_current_tag_confirms_and_returns () {
     view.delete_current_tag ();
     var dialog = find_alert_dialog (window);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "delete");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (spin_until (() => !view.in_releases));
     assert (library.tags_snapshot ().find (tag.id) == null);
     dialog.close ();
@@ -432,7 +432,7 @@ private void test_delete_failure_keeps_current_tag_visible () {
     view.delete_current_tag ();
     var dialog = find_alert_dialog (window);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "delete");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (view.in_releases);
     assert (view.current_tag_name == "Smoke tag");
     assert (library.tags_snapshot ().find (tag.id) != null);

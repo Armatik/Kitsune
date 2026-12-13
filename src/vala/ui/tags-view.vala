@@ -217,24 +217,16 @@ namespace Kitsune {
         }
 
         private void confirm_delete_tag (Tag tag) {
-            var dialog = new Adw.AlertDialog (null, null) {
-                heading = _("Delete Tag?"),
-                body = _("Tag \"%s\" will be removed. This cannot be undone.").printf (tag.name)
-            };
-            dialog.add_response ("cancel", _("Cancel"));
-            dialog.add_response ("delete", _("Delete"));
-            dialog.set_response_appearance ("delete", Adw.ResponseAppearance.DESTRUCTIVE);
-            dialog.set_default_response ("cancel");
-            dialog.set_close_response ("cancel");
-            dialog.response.connect ((response) => {
-                if (response == "delete" && library.delete_tag (tag.id)) {
-                    if (in_releases && _current_tag != null && _current_tag.id == tag.id) {
-                        go_back ();
+            ConfirmationDialog.confirm (get_root () as Gtk.Window,
+                _("Delete Tag?"),
+                _("Tag \"%s\" will be removed. This cannot be undone.").printf (tag.name), () => {
+                    if (library.delete_tag (tag.id)) {
+                        if (in_releases && _current_tag != null && _current_tag.id == tag.id) {
+                            go_back ();
+                        }
+                        refresh ();
                     }
-                    refresh ();
-                }
-            });
-            dialog.present (get_root () as Gtk.Window);
+                });
         }
     }
 }

@@ -4,6 +4,7 @@ kitsune_ui_sources = files(
   'accent-color-extractor.vala',
   'adult-content-policy.vala',
   'auth-dialog.vala',
+  'auth-rows.vala',
   'catalog-view.vala',
   'create-tag-dialog.vala',
   'episode-flows.vala',

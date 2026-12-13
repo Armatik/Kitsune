@@ -773,7 +773,7 @@ private void test_mark_all_auto_moves_and_unmark_all () {
     unmark.clicked ();
     var dialog = find_alert_dialog (window);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "clear");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (spin_until (() => library.positions.get_position (42, 1.0) == 0.0
         && library.positions.get_position (42, 2.0) == 0.0));
     assert (spin_until (() => offered != null));
@@ -806,7 +806,7 @@ private void test_failed_unmark_all_keeps_watched_without_suggestion () {
     unmark.clicked ();
     var dialog = find_alert_dialog (window);
     assert (dialog != null);
-    GLib.Signal.emit_by_name (dialog, "response", "clear");
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
     spin_for (50);
 
     assert (warning != null);
