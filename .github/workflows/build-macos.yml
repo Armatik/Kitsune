@@ -24,8 +24,8 @@ jobs:
             /opt/homebrew/Cellar/gtk4
             /opt/homebrew/Cellar/libadwaita
             /opt/homebrew/Cellar/glib
-            /opt/homebrew/Cellar/pygobject3
-            /opt/homebrew/Cellar/py3cairo
+            /opt/homebrew/Cellar/vala
+            /opt/homebrew/Cellar/json-glib
             /opt/homebrew/Cellar/gobject-introspection
             /opt/homebrew/Cellar/pango
             /opt/homebrew/Cellar/cairo
@@ -48,8 +48,9 @@ jobs:
       - name: Install dependencies
         run: |
           brew install \
+            vala json-glib \
             gtk4 libadwaita \
-            pygobject3 gobject-introspection \
+            gobject-introspection \
             gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav \
             gst-plugins-rs \
             libsoup \
@@ -63,19 +64,6 @@ jobs:
           # postinstall registers the loader with gdk-pixbuf; it fails
           # non-fatally on CI runners, so retry and suppress the exit
           brew postinstall webp-pixbuf-loader || true
-
-      - name: Install Python packages
-        run: |
-          "$(brew --prefix)/bin/python3" -m pip install \
-            keyring \
-            pyobjc-core \
-            pyobjc-framework-Cocoa \
-            pyobjc-framework-MediaPlayer \
-            pyobjc-framework-AVFoundation \
-            pyobjc-framework-CoreMedia \
-            pyobjc-framework-CoreAudio \
-            pyobjc-framework-Quartz \
-            --break-system-packages --quiet
 
       - name: Build macOS bundle
         run: bash scripts/bundle-macos.sh

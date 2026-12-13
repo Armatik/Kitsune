@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# test-isolated.sh - Verify Kitsune.app runs without Homebrew or system Python
+# test-isolated.sh - Verify the native Kitsune.app runs without Homebrew.
+# Launches the bundled kitsune-vala executable in a minimal environment and
+# smoke-tests the DMG mount.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,6 +13,8 @@ APP_ID="net.armatik.Kitsune"
 SMOKE_SECONDS="${SMOKE_SECONDS:-8}"
 TERM_VALUE="${TERM:-xterm-256color}"
 TMPDIR_VALUE="${TMPDIR:-/tmp}"
+
+. scripts/macos-bundle-env.sh "$APP"
 
 if [ ! -d "$APP" ]; then
     echo "ERROR: $APP not found. Run scripts/bundle-macos.sh first." >&2
@@ -61,8 +65,7 @@ cleanup_pid() {
 
 find_app_pids() {
     local app_path="$1"
-    pgrep -f "$app_path/Contents/Resources/launch.py" 2>/dev/null || true
-    pgrep -f "$app_path/Contents/MacOS/kitsune" 2>/dev/null || true
+    pgrep -f "$app_path/Contents/MacOS/kitsune-vala" 2>/dev/null || true
 }
 
 wait_for_pid_from_app_path() {
@@ -110,22 +113,18 @@ run_for_smoke_window() {
     done
 }
 
-run_webp_decode_probe() {
+run_native_probe() {
     local app_path="$1"
     local label="$2"
-    local launcher="$app_path/Contents/MacOS/kitsune"
-    local dir bundle resources frameworks py_ver py_fw py_bin py_sitepackages pixbuf_cache log exit_code
+    local binary="$app_path/Contents/MacOS/kitsune-vala"
+    local dir bundle resources frameworks pixbuf_cache log exit_code
 
-    dir="$(cd "$(dirname "$launcher")" && pwd)"
+    dir="$(cd "$(dirname "$binary")" && pwd)"
     bundle="$(dirname "$dir")"
     resources="$bundle/Resources"
     frameworks="$bundle/Frameworks"
-    py_ver="$(ls "$frameworks/Python.framework/Versions/" | grep -E '^3\.[0-9]+$' | head -1)"
-    py_fw="$frameworks/Python.framework/Versions/$py_ver"
-    py_bin="$py_fw/bin/python$py_ver"
-    py_sitepackages="$py_fw/lib/python$py_ver/site-packages"
     pixbuf_cache="$(make_pixbuf_cache "$resources")"
-    log="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-webp-probe)"
+    log="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-native-probe)"
 
     set +e
     env -i \
@@ -135,63 +134,23 @@ run_webp_decode_probe() {
         PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
         DYLD_FRAMEWORK_PATH="$frameworks" \
         DYLD_LIBRARY_PATH="$frameworks" \
-        PYTHONHOME="$py_fw" \
-        PYTHONPATH="$resources/app:$py_sitepackages" \
-        GI_TYPELIB_PATH="$resources/girepository-1.0" \
         GSETTINGS_SCHEMA_DIR="$resources/glib-2.0/schemas" \
+        XDG_DATA_DIRS="$resources" \
         GDK_PIXBUF_MODULE_FILE="$pixbuf_cache" \
         GST_PLUGIN_PATH="$resources/gstreamer-1.0" \
         GST_PLUGIN_SYSTEM_PATH="" \
         GST_PLUGIN_SCANNER="$resources/libexec/gstreamer-1.0/gst-plugin-scanner" \
         SSL_CERT_FILE="$resources/ssl/cert.pem" \
-        "$py_bin" -c "
-import base64, os, tempfile
-import gi
-gi.require_version('GdkPixbuf', '2.0')
-from gi.repository import GdkPixbuf
-payload = base64.b64decode('UklGRj4AAABXRUJQVlA4IDIAAAAQAgCdASoBAAEAAgA0JaACdLoB+AH6AAPIAP784yX/0AZLaqL/0Aj/9AGS2qi/8+oAAA==')
-fd, path = tempfile.mkstemp(suffix='.webp')
-try:
-    os.write(fd, payload)
-    os.close(fd)
-    pixbuf = GdkPixbuf.Pixbuf.new_from_file(path)
-    assert pixbuf.get_width() == 1 and pixbuf.get_height() == 1
-    print('WebP decode: OK')
-finally:
-    if not os.path.exists(path):
-        pass
-    else:
-        os.unlink(path)
-" >"$log" 2>&1
+        DCONF_PROFILE=/dev/null \
+        "$binary" --version >"$log" 2>&1
     exit_code=$?
     set -e
 
     if [ "$exit_code" -ne 0 ]; then
-        fail_with_log "$label WebP decode failed (exit code $exit_code)" "$log"
+        fail_with_log "$label native --version probe failed (exit code $exit_code)" "$log"
     fi
 
     sed -n '1,40p' "$log" | indent
-}
-
-cleanup_keyring_entry() {
-    env -i \
-        HOME="$HOME" \
-        TMPDIR="$TMPDIR_VALUE" \
-        TERM="$TERM_VALUE" \
-        PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-        DYLD_FRAMEWORK_PATH="$FRAMEWORKS" \
-        DYLD_LIBRARY_PATH="$FRAMEWORKS" \
-        PYTHONHOME="$PY_FW" \
-        PYTHONPATH="$RESOURCES/app:$PY_SITEPACKAGES" \
-        GI_TYPELIB_PATH="$RESOURCES/girepository-1.0" \
-        GSETTINGS_SCHEMA_DIR="$RESOURCES/glib-2.0/schemas" \
-        GDK_PIXBUF_MODULE_FILE="$PIXBUF_CACHE" \
-        GST_PLUGIN_PATH="$RESOURCES/gstreamer-1.0" \
-        GST_PLUGIN_SYSTEM_PATH="" \
-        GST_PLUGIN_SCANNER="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner" \
-        SSL_CERT_FILE="$RESOURCES/ssl/cert.pem" \
-        "$PY_BIN" -c "import keyring; keyring.delete_password('kitsune-isolation-test', 'test')" \
-        >/dev/null 2>&1 || true
 }
 
 # ── 1. Check for Homebrew leaks in dylibs ──────────────────────────────────────
@@ -210,12 +169,10 @@ echo "PASS: No Homebrew path leaks"
 echo ""
 echo "-- Checking bundle structure..."
 for required in \
-    "$APP/Contents/MacOS/kitsune" \
-    "$APP/Contents/Resources/launch.py" \
+    "$APP/Contents/MacOS/kitsune-vala" \
     "$APP/Contents/Info.plist" \
-    "$APP/Contents/Resources/girepository-1.0" \
-    "$APP/Contents/Resources/gstreamer-1.0" \
     "$APP/Contents/Resources/glib-2.0/schemas" \
+    "$APP/Contents/Resources/gstreamer-1.0" \
     "$APP/Contents/Resources/icons" \
     "$APP/Contents/Resources/app"; do
     if [ ! -e "$required" ]; then
@@ -225,24 +182,11 @@ for required in \
 done
 echo "PASS: Bundle structure OK"
 
-# ── 3. Test Python imports and keyring in isolation ───────────────────────────
+# ── 3. Native executable runs in isolation ────────────────────────────────────
 echo ""
-echo "-- Testing Python imports + keyring (isolated env)..."
+echo "-- Testing native executable (isolated env)..."
 
-LAUNCHER="$APP/Contents/MacOS/kitsune"
-DIR="$(cd "$(dirname "$LAUNCHER")" && pwd)"
-BUNDLE="$(dirname "$DIR")"
-RESOURCES="$BUNDLE/Resources"
-FRAMEWORKS="$BUNDLE/Frameworks"
-PY_VER=$(ls "$FRAMEWORKS/Python.framework/Versions/" | grep -E '^3\.[0-9]+$' | head -1)
-PY_FW="$FRAMEWORKS/Python.framework/Versions/$PY_VER"
-PY_BIN="$PY_FW/bin/python$PY_VER"
-PY_SITEPACKAGES="$PY_FW/lib/python$PY_VER/site-packages"
-PIXBUF_CACHE="$(make_pixbuf_cache "$RESOURCES")"
-
-echo "    Python: $PY_BIN"
-
-IMPORT_LOG="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-import)"
+PROBE_LOG="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-probe)"
 set +e
 env -i \
     HOME="$HOME" \
@@ -251,83 +195,27 @@ env -i \
     PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     DYLD_FRAMEWORK_PATH="$FRAMEWORKS" \
     DYLD_LIBRARY_PATH="$FRAMEWORKS" \
-    PYTHONHOME="$PY_FW" \
-    PYTHONPATH="$RESOURCES/app:$PY_SITEPACKAGES" \
-    GI_TYPELIB_PATH="$RESOURCES/girepository-1.0" \
     GSETTINGS_SCHEMA_DIR="$RESOURCES/glib-2.0/schemas" \
-    GDK_PIXBUF_MODULE_FILE="$PIXBUF_CACHE" \
+    XDG_DATA_DIRS="$RESOURCES" \
+    GDK_PIXBUF_MODULE_FILE="$(make_pixbuf_cache "$RESOURCES")" \
     GST_PLUGIN_PATH="$RESOURCES/gstreamer-1.0" \
     GST_PLUGIN_SYSTEM_PATH="" \
     GST_PLUGIN_SCANNER="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner" \
     SSL_CERT_FILE="$RESOURCES/ssl/cert.pem" \
-    "$PY_BIN" -c "
-import sys, gettext
-sys.path.insert(0, '$RESOURCES/app')
-gettext.bindtextdomain('kitsune', '$RESOURCES/locale')
-gettext.textdomain('kitsune')
-gettext.install('kitsune', '$RESOURCES/locale')
-import gi
-from gi.repository import Gio
-gresource = Gio.Resource.load('$RESOURCES/app/net.armatik.Kitsune.gresource')
-gresource._register()
-gi.require_version('Gtk', '4.0')
-gi.require_version('Adw', '1')
-gi.require_version('Soup', '3.0')
-gi.require_version('Gst', '1.0')
-print('Python:', sys.version)
-print('GTK4+Adwaita+Soup+Gst: OK')
-import keyring
-backend = keyring.get_keyring().__class__
-backend_name = backend.__module__ + '.' + backend.__name__
-print('keyring:', backend_name)
-if 'keyring.backends.macOS' not in backend.__module__:
-    raise RuntimeError('Expected macOS keyring backend, got ' + backend_name)
-keyring.set_password('kitsune-isolation-test', 'test', 'hello')
-assert keyring.get_password('kitsune-isolation-test', 'test') == 'hello'
-keyring.delete_password('kitsune-isolation-test', 'test')
-print('keyring Keychain: read/write/delete OK')
-import kitsune.application
-print('kitsune.application: OK')
-import base64, os, tempfile
-gi.require_version('GdkPixbuf', '2.0')
-from gi.repository import GdkPixbuf
-
-def _probe(fmt, payload, fatal):
-    fd, path = tempfile.mkstemp(suffix='.' + fmt)
-    try:
-        os.write(fd, payload)
-        os.close(fd)
-        pixbuf = GdkPixbuf.Pixbuf.new_from_file(path)
-        assert pixbuf.get_width() == 1 and pixbuf.get_height() == 1
-        print(fmt.upper() + ' decode: OK')
-    except Exception as e:
-        if fatal:
-            raise
-        print(fmt.upper() + ' decode: unavailable (' + str(e) + ')')
-    finally:
-        if os.path.exists(path):
-            os.unlink(path)
-
-_probe('jpg', base64.b64decode('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD3+iiigD//2Q=='), fatal=True)
-# webp occurs in the wild (avatars, some artwork) — hard requirement.
-# The loader comes from the webp-pixbuf-loader Homebrew formula.
-_probe('webp', base64.b64decode('UklGRj4AAABXRUJQVlA4IDIAAAAQAgCdASoBAAEAAgA0JaACdLoB+AH6AAPIAP784yX/0AZLaqL/0Aj/9AGS2qi/8+oAAA=='), fatal=True)
-print('ALL_CHECKS_PASSED')
-" >"$IMPORT_LOG" 2>&1
-IMPORT_EXIT=$?
+    DCONF_PROFILE=/dev/null \
+    "$APP_BINARY" --version >"$PROBE_LOG" 2>&1
+PROBE_EXIT=$?
 set -e
 
-sed -n '1,220p' "$IMPORT_LOG" | indent
-cleanup_keyring_entry
+sed -n '1,40p' "$PROBE_LOG" | indent
 
-if [ "$IMPORT_EXIT" -ne 0 ]; then
-    fail_with_log "Import/keyring test failed (exit code $IMPORT_EXIT)" "$IMPORT_LOG"
+if [ "$PROBE_EXIT" -ne 0 ]; then
+    fail_with_log "Native executable probe failed (exit code $PROBE_EXIT)" "$PROBE_LOG"
 fi
-
-if ! grep -q "ALL_CHECKS_PASSED" "$IMPORT_LOG"; then
-    fail_with_log "Import/keyring test did not complete" "$IMPORT_LOG"
+if ! grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' "$PROBE_LOG"; then
+    fail_with_log "Native executable did not print a version" "$PROBE_LOG"
 fi
-echo "PASS: Python imports and keyring OK"
+echo "PASS: Native executable runs and reports its version"
 
 # ── 4. Launch the bundled app executable in a minimal environment ─────────────
 echo ""
@@ -340,7 +228,17 @@ env -i \
     TMPDIR="$TMPDIR_VALUE" \
     TERM="$TERM_VALUE" \
     PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    "$LAUNCHER" --debug >"$LAUNCH_LOG" 2>&1 &
+    DYLD_FRAMEWORK_PATH="$FRAMEWORKS" \
+    DYLD_LIBRARY_PATH="$FRAMEWORKS" \
+    GSETTINGS_SCHEMA_DIR="$RESOURCES/glib-2.0/schemas" \
+    XDG_DATA_DIRS="$RESOURCES" \
+    GDK_PIXBUF_MODULE_FILE="$(make_pixbuf_cache "$RESOURCES")" \
+    GST_PLUGIN_PATH="$RESOURCES/gstreamer-1.0" \
+    GST_PLUGIN_SYSTEM_PATH="" \
+    GST_PLUGIN_SCANNER="$RESOURCES/libexec/gstreamer-1.0/gst-plugin-scanner" \
+    SSL_CERT_FILE="$RESOURCES/ssl/cert.pem" \
+    DCONF_PROFILE=/dev/null \
+    "$APP_BINARY" >"$LAUNCH_LOG" 2>&1 &
 LAUNCH_PID=$!
 set -e
 
@@ -391,8 +289,8 @@ if [ ! -d "$MOUNTED_APP" ]; then
     fail_with_log "Mounted DMG does not contain $APP_NAME.app" "$ATTACH_LOG"
 fi
 
-echo "    Mounted WebP decode probe:"
-run_webp_decode_probe "$MOUNTED_APP" "Mounted DMG app"
+echo "    Mounted native probe:"
+run_native_probe "$MOUNTED_APP" "Mounted DMG app"
 
 OPEN_LOG="$(TMPDIR="$TMPDIR_VALUE" mktemp -t kitsune-open)"
 set +e
