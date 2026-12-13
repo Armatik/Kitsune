@@ -126,7 +126,7 @@ namespace Kitsune {
                 update_reset_sensitivity ();
                 return;
             }
-            content_box.append (section_label ("Genres"));
+            content_box.append (section_label (_("Genres")));
             genre_label = content_box.get_last_child ();
             var wrap = chip_row ();
             foreach (var genre in genres) {

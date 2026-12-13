@@ -269,9 +269,8 @@ msgid "Authorization timed out"
 msgstr "Время авторизации истекло"
 
 #: src/kitsune/ui/auth_dialog.py:469
-#, fuzzy
 msgid "Remaining:"
-msgstr "Осталось: {} мин"
+msgstr "Осталось:"
 
 #: src/kitsune/ui/catalog_view.py:331
 msgid "Nothing matches the current filters"
@@ -1008,25 +1007,23 @@ msgstr "Всегда показывать кнопку поворота экра
 
 #: src/kitsune/ui/preferences_window.blp:108
 msgid "Native Playback"
-msgstr ""
+msgstr "Воспроизведение"
 
 #: src/kitsune/ui/preferences_window.blp:112
 msgid "Preferred Quality"
-msgstr ""
+msgstr "Предпочтительное качество"
 
 #: src/kitsune/ui/preferences_window.blp:113
 msgid "Default stream quality"
-msgstr ""
+msgstr "Качество потока по умолчанию"
 
 #: src/kitsune/ui/preferences_window.blp:122
-#, fuzzy
 msgid "Default Volume"
-msgstr "Громкость"
+msgstr "Громкость по умолчанию"
 
 #: src/kitsune/ui/preferences_window.blp:123
-#, fuzzy
 msgid "Player volume"
-msgstr "Плеер"
+msgstr "Громкость плеера"
 
 #: src/kitsune/ui/preferences_window.blp:139
 msgid "Navigation"
@@ -1140,23 +1137,20 @@ msgid "Blur posters and ask before opening a title marked 18+"
 msgstr "Размывать постеры и спрашивать перед открытием тайтла 18+"
 
 #: src/kitsune/ui/preferences_window.blp:224
-#, fuzzy
 msgid "Native Tags"
-msgstr "Новый тег"
+msgstr "Теги"
 
 #: src/kitsune/ui/preferences_window.blp:228
-#, fuzzy
 msgid "Tags View"
-msgstr "Теги"
+msgstr "Режим отображения тегов"
 
 #: src/kitsune/ui/preferences_window.blp:229
 msgid "Default tags layout"
-msgstr ""
+msgstr "Режим отображения тегов по умолчанию"
 
 #: src/kitsune/ui/preferences_window.blp:233
-#, fuzzy
 msgid "Cards"
-msgstr "Хардсаб"
+msgstr "Карточки"
 
 #: src/kitsune/ui/preferences_window.blp:240
 msgid "Storage"
@@ -1192,9 +1186,8 @@ msgid "Releases"
 msgstr "Релизы"
 
 #: src/kitsune/ui/preferences_window.blp:291
-#, fuzzy
 msgid "Search Index"
-msgstr "Поиск аниме..."
+msgstr "Поисковый индекс"
 
 #: src/kitsune/ui/preferences_window.blp:305
 msgid "User Data"

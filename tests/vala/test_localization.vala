@@ -41,6 +41,25 @@ private class LocalizationWiper : Object, Kitsune.AccountDataWiper {
     public void set_user_id (int user_id) {}
 }
 
+private class LocalizationPlayerBackend : Object, Kitsune.PlayerBackend {
+    public Gdk.Paintable? paintable { get { return null; } }
+    public bool is_playing { get { return false; } }
+    public void play_uri (string uri) {}
+    public void play () {}
+    public void pause () {}
+    public void stop () {}
+    public void toggle_play_pause () {}
+    public void seek (double position) {}
+    public double get_position () { return 0.0; }
+    public double get_duration () { return 0.0; }
+    public double get_buffered_end () { return -1.0; }
+    public double get_volume () { return 1.0; }
+    public void set_volume (double volume) {}
+    public void set_rate (double rate) {}
+    public void reset_pipeline () {}
+    public void cleanup () {}
+}
+
 private class AuthLocalizationServer : Object {
     internal Soup.Server server;
     internal string base_url;
@@ -135,6 +154,70 @@ private Gtk.Widget? find_auth_descendant (Gtk.Widget root, GLib.Type type) {
         }
     }
     return null;
+}
+
+private Gtk.Label? find_localization_label (Gtk.Widget root, string text) {
+    var root_label = root as Gtk.Label;
+    if (root_label != null && root_label.get_label () == text) {
+        return root_label;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_localization_label (child, text);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button? find_localization_button (Gtk.Widget root, string text) {
+    var root_button = root as Gtk.Button;
+    if (root_button != null && root_button.get_label () == text) {
+        return root_button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_localization_button (child, text);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private GLib.Settings localization_memory_settings () {
+    return new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        new_memory_settings_backend ());
+}
+
+private Kitsune.Library make_localization_library (string directory) {
+    try {
+        var paths = Kitsune.StoragePaths.for_profile (
+            GLib.Path.build_filename (directory, "data"),
+            GLib.Path.build_filename (directory, "cache"), "localization");
+        paths.data_dir.make_directory_with_parents ();
+        paths.cache_dir.make_directory_with_parents ();
+        return new Kitsune.Library (paths);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+        assert_not_reached ();
+    }
+}
+
+private Kitsune.Release localization_release () {
+    var episode = new Kitsune.Episode () {
+        id = "localization-episode",
+        name = "First",
+        ordinal = 1.0,
+        duration = 1200,
+        sort_order = 1
+    };
+    var release = new Kitsune.Release ();
+    release.id = 42;
+    release.alias = "localization-release";
+    release.name.main = "Localization release";
+    release.episodes_total = 1;
+    release.episodes = { episode };
+    return release;
 }
 
 private Gtk.Button? find_auth_login_button (Gtk.Widget root) {
@@ -244,6 +327,127 @@ private void test_storage_warning_is_localized () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_auth_dialog_static_login_is_localized () {
+    var fixture = make_auth_localization_fixture (false);
+    var dialog = new Kitsune.AuthDialog (fixture.session);
+    var window = present_auth_localization_dialog (dialog);
+    var login_entry = find_auth_descendant (dialog, typeof (Gtk.Entry)) as Gtk.Entry;
+    assert (login_entry != null);
+    assert (login_entry.placeholder_text == (russian ? "Войти" : "Login"));
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_filter_dialog_static_labels_are_localized () {
+    var genre = new Kitsune.Genre () { id = 7, name = "Fixture genre" };
+    Kitsune.Genre[] genres = { genre };
+    var dialog = new Kitsune.FilterDialog (genres, null);
+    assert (find_localization_label (dialog, russian ? "Сортировка" : "Sorting") != null);
+    assert (find_localization_label (dialog, russian ? "Жанры" : "Genres") != null);
+}
+
+private void test_search_dialog_static_controls_are_localized () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-i18n-search-XXXXXX");
+    try {
+        var server = new AuthLocalizationServer ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url, "test"));
+        var images = new Kitsune.ImageLoader (GLib.File.new_for_path (directory).get_child ("images"));
+        var dialog = new Kitsune.SearchDialog (client, images, null, localization_memory_settings ());
+        var host = new Gtk.Window ();
+        host.present ();
+        dialog.prepare_for_present ();
+        dialog.present (host);
+        assert (localization_spin_until (() => dialog.get_mapped ()));
+        var entry = find_auth_descendant (dialog, typeof (Gtk.SearchEntry)) as Gtk.SearchEntry;
+        assert (entry != null);
+        assert (entry.placeholder_text == (russian ? "Поиск аниме..." : "Search anime..."));
+        assert (find_localization_button (dialog, russian ? "Отмена" : "Cancel") != null);
+        dialog.close_for_navigation ();
+        host.destroy ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_preferences_static_labels_and_native_quality_are_localized () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-i18n-preferences-XXXXXX");
+    var library = make_localization_library (directory);
+    var posters = new Kitsune.ImageLoader (library.paths.cache_dir.get_child ("posters"));
+    var previews = new Kitsune.ImageLoader (library.paths.cache_dir.get_child ("previews"));
+    var dialog = new Kitsune.PreferencesWindow (
+        localization_memory_settings (), library, posters, previews);
+    var host = new Gtk.Window ();
+    host.present ();
+    dialog.present (host);
+    assert (localization_spin_until (() => dialog.get_mapped ()));
+    var appearance = find_auth_descendant (dialog, typeof (Adw.PreferencesPage)) as Adw.PreferencesPage;
+    assert (appearance != null);
+    assert (appearance.title == (russian ? "Внешний вид" : "Appearance"));
+    var release_style = find_auth_descendant (dialog, typeof (Adw.PreferencesGroup)) as Adw.PreferencesGroup;
+    assert (release_style != null);
+    assert (release_style.title == (russian ? "Стиль страницы релиза" : "Release Page Style"));
+    var quality = dialog.get_template_child (typeof (Kitsune.PreferencesWindow),
+        "quality_row") as Adw.ComboRow;
+    assert (quality != null);
+    assert (quality.visible);
+    assert (quality.title == (russian ? "Предпочтительное качество" : "Preferred Quality"));
+    dialog.close ();
+    host.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_release_view_static_episode_controls_are_localized () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-i18n-release-XXXXXX");
+    try {
+        var server = new AuthLocalizationServer ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url, "test"));
+        var images = new Kitsune.ImageLoader (GLib.File.new_for_path (directory).get_child ("images"));
+        var view = new Kitsune.ReleaseView (localization_release (), client, images,
+            null, localization_memory_settings ());
+        var tabs = find_auth_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+        assert (tabs != null && tabs.toggles.get_n_items () > 0);
+        var episodes = tabs.toggles.get_item (0) as Adw.Toggle;
+        assert (episodes != null && episodes.name == "episodes");
+        assert (episodes.label == (russian ? "Серии" : "Episodes"));
+        var search = find_auth_descendant (view, typeof (Gtk.SearchEntry)) as Gtk.SearchEntry;
+        assert (search != null);
+        assert (search.placeholder_text == (russian
+            ? "Введите название или номер…" : "Enter name or number…"));
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_window_static_navigation_is_localized () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-i18n-window-XXXXXX");
+    try {
+        var server = new AuthLocalizationServer ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url, "test"));
+        var library = make_localization_library (directory);
+        var images = new Kitsune.ImageLoader (library.paths.cache_dir.get_child ("images"));
+        var window = new Kitsune.Window (client, images, library, localization_memory_settings ());
+        window.present ();
+        assert (localization_spin_until (() => window.get_mapped ()));
+        var sidebar = find_auth_descendant (window, typeof (Gtk.ListBox)) as Gtk.ListBox;
+        assert (sidebar != null);
+        assert (find_localization_label (sidebar, russian ? "Каталог" : "Catalog") != null);
+        assert (find_localization_label (sidebar, russian ? "Жанры" : "Genres") != null);
+        window.destroy ();
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_player_view_static_template_label_is_localized () {
+    var release = localization_release ();
+    var view = new Kitsune.PlayerView (release, release.episodes[0], null, null,
+        localization_memory_settings (), new LocalizationPlayerBackend ());
+    assert (find_localization_label (view, russian ? "Пропустить опенинг" : "Skip Intro") != null);
+}
+
 private void test_auth_dialog_api_error_toast_is_localized () {
     var fixture = make_auth_localization_fixture (false);
     fixture.server.login_status = 401;
@@ -295,5 +499,19 @@ public int main (string[] args) {
         test_auth_dialog_api_error_toast_is_localized);
     Test.add_func ("/localization/auth-dialog-session-error-toast",
         test_auth_dialog_session_error_toast_is_localized);
+    Test.add_func ("/localization/auth-dialog-static-login",
+        test_auth_dialog_static_login_is_localized);
+    Test.add_func ("/localization/filter-dialog-static-labels",
+        test_filter_dialog_static_labels_are_localized);
+    Test.add_func ("/localization/search-dialog-static-controls",
+        test_search_dialog_static_controls_are_localized);
+    Test.add_func ("/localization/preferences-static-labels-native-quality",
+        test_preferences_static_labels_and_native_quality_are_localized);
+    Test.add_func ("/localization/release-view-static-episode-controls",
+        test_release_view_static_episode_controls_are_localized);
+    Test.add_func ("/localization/window-static-navigation",
+        test_window_static_navigation_is_localized);
+    Test.add_func ("/localization/player-view-static-template-label",
+        test_player_view_static_template_label_is_localized);
     return Test.run ();
 }
