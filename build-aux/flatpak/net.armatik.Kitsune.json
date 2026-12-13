@@ -4,6 +4,7 @@
     "runtime-version": "49",
     "sdk": "org.gnome.Sdk",
     "command": "kitsune",
+    "separate-locales": false,
     "finish-args": [
         "--share=ipc",
         "--socket=fallback-x11",

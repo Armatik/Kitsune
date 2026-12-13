@@ -27,7 +27,7 @@ cleanup() {
 
 # Preflight: abort before touching anything if the stable app is already
 # installed, so cleanup can never uninstall a pre-existing installation.
-if flatpak info --show-installed net.armatik.Kitsune >/dev/null 2>&1; then
+if flatpak info net.armatik.Kitsune >/dev/null 2>&1; then
   echo "net.armatik.Kitsune is already installed; aborting to avoid a destructive collision with the stable install" >&2
   exit 1
 fi
@@ -61,5 +61,11 @@ INSTALLED_BY_US=1
 # profile or the network.
 out="$(flatpak run net.armatik.Kitsune --version)"
 [ "$out" = "1.0.0" ] || { echo "unexpected version output: $out" >&2; exit 1; }
+
+# With "separate-locales": false the Russian catalog ships inside the app
+# itself instead of a separate .Locale branch that build-bundle would drop.
+flatpak run --command=sh net.armatik.Kitsune -c \
+  'test -f /app/share/locale/ru/LC_MESSAGES/kitsune.mo' \
+  || { echo "installed package lacks Russian share/locale/ru/LC_MESSAGES/kitsune.mo" >&2; exit 1; }
 
 echo "flatpak smoke OK"
