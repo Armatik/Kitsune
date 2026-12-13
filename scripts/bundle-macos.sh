@@ -137,6 +137,7 @@ echo "==> Copying GTK4/Adwaita/JsonGLib/Soup/GStreamer dylibs..."
 copy_dylib() {
     local pkg="$1"
     local stem="$2"
+    local required="${3:-no}"
     local found=""
     local dirs=("$BREW/lib")
     [ -d "$BREW/opt/$pkg/lib" ] && dirs=("$BREW/opt/$pkg/lib" "${dirs[@]}")
@@ -144,6 +145,9 @@ copy_dylib() {
         | sort -V | tail -1)" || true
     if [ -n "$found" ]; then
         cp -n "$found" "$FRAMEWORKS/" 2>/dev/null || true
+    elif [ "$required" = "yes" ]; then
+        echo "ERROR: not found: $pkg/$stem" >&2
+        exit 1
     else
         echo "  WARNING: not found: $pkg/$stem"
     fi
@@ -190,10 +194,7 @@ copy_dylib "pixman"      "libpixman-1"
 copy_dylib "brotli"      "libbrotlidec"
 copy_dylib "brotli"      "libbrotlicommon"
 copy_dylib "libsoup"     "libsoup-3.0"
-copy_dylib "gnutls"      "libgnutls" || {
-    echo "ERROR: gnutls dylib not found; TLS chain would be broken" >&2
-    exit 1
-}
+copy_dylib "gnutls"      "libgnutls" yes
 
 # GStreamer libraries — copy all libgst*.dylib from Homebrew
 find -L "$BREW/lib" -maxdepth 1 -type f -name "libgst*.dylib" \

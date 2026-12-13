@@ -141,11 +141,13 @@ run_native_probe() {
 echo ""
 echo "-- Checking dylib install names..."
 LEAKS=$(find "$APP" -type f \( -name "*.dylib" -o -name "*.so" \) \
-    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "^\t/" \
-        && ! printf "%s" "$1" | grep -q "^/usr/lib\|^/System" \
-        && echo "$1"' _ {} \; 2>/dev/null)
+    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep "^\t/" \
+        | grep -v "^\t/usr/lib\|^\t/System\|^\t@executable_path\|^\t@loader_path" \
+        | grep -q . && echo "$1"' _ {} \; 2>/dev/null)
 SCANNER_LEAKS=$(find "$APP/Contents/Resources/libexec" -type f \
-    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep -q "^\t/" && echo "$1"' _ {} \; 2>/dev/null)
+    -exec sh -c 'otool -L "$1" 2>/dev/null | tail -n +3 | grep "^\t/" \
+        | grep -v "^\t/usr/lib\|^\t/System\|^\t@executable_path\|^\t@loader_path" \
+        | grep -q . && echo "$1"' _ {} \; 2>/dev/null)
 if [ -n "$LEAKS" ] || [ -n "$SCANNER_LEAKS" ]; then
     echo "FAIL: Found absolute-path leaks:"
     { [ -n "$LEAKS" ] && echo "$LEAKS"; [ -n "$SCANNER_LEAKS" ] && echo "$SCANNER_LEAKS"; } \
