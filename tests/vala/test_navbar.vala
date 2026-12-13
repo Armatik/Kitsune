@@ -157,7 +157,17 @@ private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
 }
 
 private Gtk.ListBox first_listbox (Gtk.Widget root) {
-    return find_descendant (root, typeof (Gtk.ListBox)) as Gtk.ListBox;
+    var list = root as Gtk.ListBox;
+    if (list != null && list.selection_mode != Gtk.SelectionMode.NONE) {
+        return list;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = first_listbox (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
 }
 
 private string sidebar_row_title (Gtk.ListBoxRow? row) {
