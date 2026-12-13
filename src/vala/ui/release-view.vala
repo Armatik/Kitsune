@@ -61,6 +61,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     public Gtk.Window? torrent_window { get; construct; }
     public MagnetLauncher? magnet_launcher { get; construct; }
     public TorrentActions? torrent_actions { get; construct; }
+    public AdultContentPolicy? adult_policy { get; construct; }
+    private class RelatedPoster : Object {
+        public Gtk.Picture picture { get; construct; }
+        public Release release { get; construct; }
+        public RelatedPoster (Gtk.Picture picture, Release release) {
+            Object (picture: picture, release: release);
+        }
+    }
+    private GLib.GenericArray<RelatedPoster> related_posters = new GLib.GenericArray<RelatedPoster> ();
+    private ulong adult_policy_handler = 0;
     private string episodes_view_mode = "list";
     private TagPopover? tag_popover = null;
     private Adw.WrapBox? tag_pills_wrap = null;
@@ -117,7 +127,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                         ImageLoader? preview_image_loader = null,
                         Gtk.Window? torrent_window = null,
                         MagnetLauncher? magnet_launcher = null,
-                        TorrentActions? torrent_actions = null) {
+                        TorrentActions? torrent_actions = null,
+                        AdultContentPolicy? adult_policy = null) {
         Release resolved = release;
         if (library != null) {
             var cached = library.release_cache.get (resolved.id);
@@ -132,7 +143,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 image_loader: image_loader, library: library,
                 settings: settings, preview_image_loader: preview_image_loader,
                 torrent_window: torrent_window, magnet_launcher: magnet_launcher,
-                torrent_actions: torrent_actions);
+                torrent_actions: torrent_actions, adult_policy: adult_policy);
     }
 
     construct {
@@ -171,6 +182,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
         setup_tabs ();
         populate_release ();
+        if (adult_policy != null) {
+            adult_policy_handler = adult_policy.changed.connect (apply_adult_policy);
+        }
+        apply_adult_policy ();
         setup_header_status ();
         episodes_spinner.visible = true;
         scrolled.get_vadjustment ().value_changed.connect (() => update_toolbar ());
@@ -186,6 +201,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             return;
         }
         disposed = true;
+        if (adult_policy_handler != 0 && adult_policy != null) {
+            GLib.SignalHandler.disconnect (adult_policy, adult_policy_handler);
+            adult_policy_handler = 0;
+        }
+        related_posters = new GLib.GenericArray<RelatedPoster> ();
         poster_generation++;
         cancel_requests ();
         cancel_accent ();
@@ -389,6 +409,19 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         populate_torrents ();
         sync_static_tabs ();
         tabs_stack.queue_resize ();
+        apply_adult_policy ();
+    }
+
+    private void apply_adult_policy () {
+        if (adult_policy == null) {
+            return;
+        }
+        adult_policy.apply_poster (poster, release);
+        adult_policy.apply_poster (bg_poster, release);
+        for (uint index = 0; index < related_posters.length; index++) {
+            var binding = related_posters.get (index);
+            adult_policy.apply_poster (binding.picture, binding.release);
+        }
     }
 
     private void populate_info () {
@@ -675,6 +708,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void populate_related (Franchise franchise) {
+        related_posters = new GLib.GenericArray<RelatedPoster> ();
         clear_box (related_header);
         clear_list (related_list);
         related_header.visible = true;
@@ -745,6 +779,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 height_request = 126,
                 content_fit = Gtk.ContentFit.COVER
             };
+            related_posters.add (new RelatedPoster (picture, related));
+            if (adult_policy != null) {
+                adult_policy.apply_poster (picture, related);
+            }
             var overlay = new Gtk.Overlay () {
                 width_request = 90,
                 height_request = 126,
@@ -1339,18 +1377,27 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void on_library_tags_changed (int release_id) {
-        if (release_id != release.id) {
+        if (release_id != 0 && release_id != release.id) {
             return;
         }
         update_favorite_icon ();
         update_tag_pills ();
+        if (release_id == 0) {
+            populate_episodes ();
+            apply_adult_policy ();
+        }
     }
 
     private void on_library_positions_changed (int release_id) {
-        if (release_id != release.id) {
+        if (release_id != 0 && release_id != release.id) {
             return;
         }
         populate_episodes ();
+        if (release_id == 0) {
+            update_favorite_icon ();
+            update_tag_pills ();
+            apply_adult_policy ();
+        }
     }
 
     private static ulong connect_collection_moved (TagPopover popover, ReleaseView view) {

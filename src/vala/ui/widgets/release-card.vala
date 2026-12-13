@@ -13,10 +13,15 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
 
     public Kitsune.Release release { get; construct; }
     private Kitsune.ImageLoader image_loader;
+    private Kitsune.AdultContentPolicy? adult_policy = null;
+    private ulong adult_policy_handler = 0;
+    private bool disposed = false;
 
-    public ReleaseCard (Kitsune.Release release, Kitsune.ImageLoader image_loader) {
+    public ReleaseCard (Kitsune.Release release, Kitsune.ImageLoader image_loader,
+                        Kitsune.AdultContentPolicy? adult_policy = null) {
         Object (release: release);
         this.image_loader = image_loader;
+        set_adult_policy (adult_policy);
 
         picture_clipper.set_overflow (Gtk.Overflow.HIDDEN);
         title_label.set_label (release.name.main);
@@ -45,6 +50,46 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
             spinner.set_visible (false);
             placeholder.set_visible (true);
         }
+        apply_adult_policy ();
+        realize.connect (() => {
+            if (adult_policy == null) {
+                var window = get_root () as Kitsune.Window;
+                if (window != null) {
+                    set_adult_policy (window.poster_policy);
+                }
+            }
+        });
+    }
+
+    private void set_adult_policy (Kitsune.AdultContentPolicy? policy) {
+        if (adult_policy_handler != 0 && adult_policy != null) {
+            GLib.SignalHandler.disconnect (adult_policy, adult_policy_handler);
+            adult_policy_handler = 0;
+        }
+        adult_policy = policy;
+        if (adult_policy != null) {
+            adult_policy_handler = adult_policy.changed.connect (apply_adult_policy);
+        }
+        apply_adult_policy ();
+    }
+
+    private void apply_adult_policy () {
+        if (adult_policy == null) {
+            return;
+        }
+        adult_policy.apply_poster (picture, release);
+        adult_policy.apply_poster (ambilight, release);
+    }
+
+    public override void dispose () {
+        if (!disposed) {
+            disposed = true;
+            if (adult_policy_handler != 0 && adult_policy != null) {
+                GLib.SignalHandler.disconnect (adult_policy, adult_policy_handler);
+                adult_policy_handler = 0;
+            }
+        }
+        base.dispose ();
     }
 
     private async void load_preview (string url) {

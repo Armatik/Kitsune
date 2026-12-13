@@ -12,6 +12,7 @@ private Kitsune.Release make_release (int id, bool adult) {
     var release = new Kitsune.Release ();
     release.id = id;
     release.name = new Kitsune.ReleaseName ();
+    release.name.main = "Release %d".printf (id);
     release.is_adult = adult;
     return release;
 }
@@ -398,6 +399,338 @@ private void test_disposal_clears_pending_and_dialog () {
     window.destroy ();
 }
 
+private class AdultIntegrationEndpoints : Object {
+    internal Soup.Server server;
+    internal string base_url;
+
+    internal AdultIntegrationEndpoints () throws GLib.Error {
+        server = new Soup.Server (null);
+        server.add_handler (null, handle_request);
+        server.listen_local (0, 0);
+        base_url = "http://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
+    }
+
+    ~AdultIntegrationEndpoints () {
+        server.disconnect ();
+    }
+
+    private void respond (Soup.ServerMessage message, string body) {
+        message.set_status (200, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+    }
+
+    private void handle_request (Soup.Server server, Soup.ServerMessage message,
+        string path, GLib.HashTable? query) {
+        if (path == "/anime/catalog/releases") {
+            respond (message, "{\"data\":[{\"id\":42,\"alias\":\"adult\",\"name\":{\"main\":\"Adult title\"},\"age_rating\":{\"value\":\"R18_PLUS\",\"is_adult\":true}}],\"meta\":{\"pagination\":{\"current_page\":1,\"total_pages\":1,\"total\":1}}}");
+        } else if (path == "/anime/releases/42" || path == "/anime/releases/adult") {
+            respond (message, "{\"id\":42,\"alias\":\"adult\",\"name\":{\"main\":\"Adult title\"},\"age_rating\":{\"value\":\"R18_PLUS\",\"is_adult\":true},\"episodes\":[{\"id\":\"ep1\",\"ordinal\":1,\"duration\":100}],\"members\":[],\"torrents\":[]}");
+        } else if (path == "/anime/releases/43") {
+            respond (message, "{\"id\":43,\"alias\":\"related\",\"name\":{\"main\":\"Related adult\"},\"age_rating\":{\"value\":\"R18_PLUS\",\"is_adult\":true},\"episodes\":[],\"members\":[],\"torrents\":[]}");
+        } else if (path == "/anime/franchises/release/42") {
+            respond (message, "[{\"id\":\"franchise\",\"name\":\"Adult franchise\",\"franchise_releases\":[{\"release\":{\"id\":42,\"name\":{\"main\":\"Adult title\"},\"age_rating\":{\"value\":\"R18_PLUS\",\"is_adult\":true}}},{\"release\":{\"id\":43,\"name\":{\"main\":\"Related adult\"},\"age_rating\":{\"value\":\"R18_PLUS\",\"is_adult\":true}}}]}]");
+        } else if (path == "/app/search/releases") {
+            respond (message, "[{\"id\":42,\"alias\":\"adult\",\"name\":{\"main\":\"Adult title\"},\"poster\":{\"preview\":\"/poster.jpg\"},\"age_rating\":{\"value\":\"R18_PLUS\",\"is_adult\":true},\"genres\":[]}]");
+        } else {
+            respond (message, "[]");
+        }
+    }
+}
+
+private Kitsune.Release integration_release () {
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data ("{\"id\":42,\"alias\":\"adult\",\"name\":{\"main\":\"Adult title\"},\"age_rating\":{\"value\":\"R18_PLUS\",\"is_adult\":true},\"episodes\":[{\"id\":\"ep1\",\"ordinal\":1,\"duration\":100}],\"members\":[],\"torrents\":[]}", -1);
+        return new Kitsune.Release.from_json (parser.get_root ());
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void integration_collect (Gtk.Widget root, GLib.Type type,
+    GLib.GenericArray<Gtk.Widget> found) {
+    if (root.get_type () == type) {
+        found.add (root);
+    }
+    for (var child = root.get_first_child (); child != null;
+        child = child.get_next_sibling ()) {
+        integration_collect (child, type, found);
+    }
+}
+
+private Gtk.Widget? integration_find (Gtk.Widget root, GLib.Type type) {
+    var found = new GLib.GenericArray<Gtk.Widget> ();
+    integration_collect (root, type, found);
+    return found.length > 0 ? found.get (0) : null;
+}
+
+private bool integration_spin (owned GLib.SourceFunc condition, int timeout_ms = 3000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (!condition ()) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return false;
+        }
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    return true;
+}
+
+private void integration_drain (int timeout_ms = 100) {
+    var context = GLib.MainContext.default ();
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (timer.elapsed () * 1000 <= timeout_ms) {
+        for (int pending = 0; pending < 1000 && context.iteration (false); pending++) {}
+        GLib.Thread.usleep (2000);
+    }
+}
+
+private Kitsune.ImageLoader integration_images () {
+    return new Kitsune.ImageLoader (GLib.File.new_for_path (
+        GLib.DirUtils.make_tmp ("kitsune-adult-integration-XXXXXX")));
+}
+
+private Adw.NavigationView integration_navigation (Kitsune.Window window) {
+    var nav = integration_find (window, typeof (Adw.NavigationView)) as Adw.NavigationView;
+    assert (nav != null);
+    return nav;
+}
+
+private bool integration_visible_release (Adw.NavigationView nav, int release_id) {
+    var view = nav.visible_page as Kitsune.ReleaseView;
+    return view != null && view.release.id == release_id;
+}
+
+private int integration_release_route_count (Adw.NavigationView nav, int release_id) {
+    int count = 0;
+    var pages = nav.navigation_stack;
+    for (uint index = 0; index < pages.get_n_items (); index++) {
+        var view = pages.get_item (index) as Kitsune.ReleaseView;
+        if (view != null && view.release.id == release_id) {
+            count++;
+        }
+    }
+    return count;
+}
+
+private void integration_activate_catalog_card (Kitsune.ReleaseCard card) {
+    var flowbox = card.get_parent () as Gtk.FlowBox;
+    assert (flowbox != null);
+    GLib.Signal.emit_by_name (flowbox, "child-activated", card);
+}
+
+private void test_window_adult_cancel_retry_routes_once () {
+    var endpoints = new AdultIntegrationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = memory_settings ();
+    var window = new Kitsune.Window (client, integration_images (), null, settings);
+    window.present ();
+    var nav = integration_navigation (window);
+    assert (integration_spin (() => integration_find (window, typeof (Kitsune.ReleaseCard)) != null));
+    var card = integration_find (window, typeof (Kitsune.ReleaseCard)) as Kitsune.ReleaseCard;
+    assert (card != null && card.release.id == 42);
+
+    integration_activate_catalog_card (card);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "cancel");
+
+    assert (nav.visible_page.tag == "main");
+    assert (integration_release_route_count (nav, 42) == 0);
+    assert (find_dialogs (window).length == 0);
+
+    window.show_release (integration_release ());
+    assert (spin_until_dialog (window) == 0);
+    dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "continue");
+
+    assert (integration_spin (() => integration_visible_release (nav, 42)));
+    assert (integration_release_route_count (nav, 42) == 1);
+    assert (find_dialogs (window).length == 0);
+    window.destroy ();
+    integration_drain ();
+}
+
+private void test_window_related_activation_bypasses_second_dialog () {
+    var endpoints = new AdultIntegrationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = memory_settings ();
+    var window = new Kitsune.Window (client, integration_images (), null, settings);
+    window.present ();
+    var nav = integration_navigation (window);
+    window.show_release (integration_release ());
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "continue");
+    assert (integration_spin (() => integration_visible_release (nav, 42)));
+    var accepted_view = nav.visible_page as Kitsune.ReleaseView;
+    assert (accepted_view != null);
+
+    GLib.Signal.emit_by_name (accepted_view, "related_activated", make_release (43, false));
+
+    assert (integration_spin (() => integration_visible_release (nav, 43)));
+    assert (integration_release_route_count (nav, 42) == 1);
+    assert (integration_release_route_count (nav, 43) == 1);
+    assert (find_dialogs (window).length == 0);
+    window.destroy ();
+    integration_drain ();
+}
+
+private void test_window_accepted_release_reentry_bypasses_dialog () {
+    var endpoints = new AdultIntegrationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = memory_settings ();
+    var window = new Kitsune.Window (client, integration_images (), null, settings);
+    window.present ();
+    var nav = integration_navigation (window);
+    var release = integration_release ();
+    window.show_release (release);
+    assert (spin_until_dialog (window) == 0);
+    var dialog = find_dialog (window);
+    assert_nonnull (dialog);
+    answer_dialog (dialog, "continue");
+    assert (integration_spin (() => integration_visible_release (nav, 42)));
+
+    window.show_release (release);
+
+    assert (integration_visible_release (nav, 42));
+    assert (integration_release_route_count (nav, 42) == 2);
+    assert (find_dialogs (window).length == 0);
+    window.destroy ();
+    integration_drain ();
+}
+
+private void test_window_non_adult_bypasses_dialog () {
+    var endpoints = new AdultIntegrationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = memory_settings ();
+    var window = new Kitsune.Window (client, integration_images (), null, settings);
+    window.present ();
+    var nav = integration_navigation (window);
+
+    window.show_release (make_release (42, false));
+
+    assert (integration_visible_release (nav, 42));
+    assert (integration_release_route_count (nav, 42) == 1);
+    assert (find_dialogs (window).length == 0);
+    window.destroy ();
+    integration_drain ();
+}
+
+private void test_window_posters_and_external_setting_refresh () {
+    var endpoints = new AdultIntegrationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = memory_settings ();
+    var window = new Kitsune.Window (client, integration_images (), null, settings);
+    window.present ();
+    var nav = integration_find (window, typeof (Adw.NavigationView)) as Adw.NavigationView;
+    assert (nav != null);
+    assert (integration_spin (() => integration_find (window, typeof (Kitsune.ReleaseCard)) != null));
+    var card = integration_find (window, typeof (Kitsune.ReleaseCard));
+    var pictures = new GLib.GenericArray<Gtk.Widget> ();
+    integration_collect (card, typeof (Gtk.Picture), pictures);
+    assert (pictures.length == 2);
+    assert (has_class (pictures.get (0), "adult-blur"));
+    assert (has_class (pictures.get (1), "adult-blur"));
+
+    settings.set_boolean ("adult-warning-disabled", true);
+    assert (integration_spin (() => !has_class (pictures.get (0), "adult-blur") &&
+        !has_class (pictures.get (1), "adult-blur")));
+    settings.set_boolean ("adult-warning-disabled", false);
+    assert (integration_spin (() => has_class (pictures.get (0), "adult-blur") &&
+        has_class (pictures.get (1), "adult-blur")));
+
+    window.destroy ();
+    integration_drain ();
+}
+
+private void test_injected_posters_refresh_without_rebuild () {
+    var endpoints = new AdultIntegrationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = memory_settings ();
+    var parent = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (parent, settings);
+    var release = integration_release ();
+
+    var card = new Kitsune.ReleaseCard (release, integration_images (), policy);
+    parent.set_child (card);
+    var card_pictures = new GLib.GenericArray<Gtk.Widget> ();
+    integration_collect (card, typeof (Gtk.Picture), card_pictures);
+    assert (card_pictures.length == 2);
+    assert (has_class (card_pictures.get (0), "adult-blur"));
+    assert (has_class (card_pictures.get (1), "adult-blur"));
+
+    var view = new Kitsune.ReleaseView (release, client, integration_images (), null,
+        settings, null, parent, null, null, policy);
+    var nav = new Adw.NavigationView ();
+    parent.set_child (nav);
+    nav.push (view);
+    assert (integration_spin (() => {
+        var labels = new GLib.GenericArray<Gtk.Widget> ();
+        integration_collect (view, typeof (Gtk.Label), labels);
+        for (uint i = 0; i < labels.length; i++) {
+            if (((Gtk.Label) labels.get (i)).label == "Related adult") {
+                return true;
+            }
+        }
+        return false;
+    }));
+    var all_pictures = new GLib.GenericArray<Gtk.Widget> ();
+    integration_collect (view, typeof (Gtk.Picture), all_pictures);
+    var posters = new GLib.GenericArray<Gtk.Widget> ();
+    for (uint i = 0; i < all_pictures.length; i++) {
+        if (all_pictures.get (i).opacity > 0) {
+            posters.add (all_pictures.get (i));
+        }
+    }
+    assert (posters.length == 4);
+    for (uint i = 0; i < posters.length; i++) {
+        assert (has_class (posters.get (i), "adult-blur"));
+    }
+    settings.set_boolean ("adult-warning-disabled", true);
+    policy.changed ();
+    assert (nav.visible_page == view);
+    for (uint i = 0; i < posters.length; i++) {
+        assert (!has_class (posters.get (i), "adult-blur"));
+    }
+    for (uint i = 0; i < card_pictures.length; i++) {
+        assert (!has_class (card_pictures.get (i), "adult-blur"));
+    }
+    parent.destroy ();
+    policy.dispose ();
+}
+
+private void test_search_thumbnails_follow_injected_policy () {
+    var endpoints = new AdultIntegrationEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = memory_settings ();
+    var host = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (host, settings);
+    var dialog = new Kitsune.SearchDialog (client, integration_images (), null, settings, policy);
+    dialog.prepare_for_present ();
+    dialog.present (host);
+    dialog.set_query ("adult");
+    assert (integration_spin (() => integration_find (dialog, typeof (Gtk.Picture)) != null));
+    var picture = integration_find (dialog, typeof (Gtk.Picture));
+    assert (has_class (picture, "adult-blur"));
+    var labels = new GLib.GenericArray<Gtk.Widget> ();
+    integration_collect (dialog, typeof (Gtk.Label), labels);
+    for (uint i = 0; i < labels.length; i++) {
+        assert (!has_class (labels.get (i), "adult-blur"));
+    }
+    settings.set_boolean ("adult-warning-disabled", true);
+    policy.changed ();
+    assert (!has_class (picture, "adult-blur"));
+    dialog.close ();
+    host.destroy ();
+    policy.dispose ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
@@ -414,5 +747,12 @@ public int main (string[] args) {
     Test.add_func ("/adult-gating/callback-closure-ownership", test_callback_closure_is_owned_until_completion);
     Test.add_func ("/adult-gating/dispose-in-callback", test_dispose_in_callback_stops_remaining_callbacks_and_changed);
     Test.add_func ("/adult-gating/disposal", test_disposal_clears_pending_and_dialog);
+    Test.add_func ("/adult-gating/window-adult-cancel-retry-route", test_window_adult_cancel_retry_routes_once);
+    Test.add_func ("/adult-gating/window-related-route-no-second-dialog", test_window_related_activation_bypasses_second_dialog);
+    Test.add_func ("/adult-gating/window-accepted-reentry-bypass", test_window_accepted_release_reentry_bypasses_dialog);
+    Test.add_func ("/adult-gating/window-non-adult-route-bypass", test_window_non_adult_bypasses_dialog);
+    Test.add_func ("/adult-gating/window-posters-external-settings", test_window_posters_and_external_setting_refresh);
+    Test.add_func ("/adult-gating/injected-posters-live-refresh", test_injected_posters_refresh_without_rebuild);
+    Test.add_func ("/adult-gating/search-thumbnails-live-refresh", test_search_thumbnails_follow_injected_policy);
     return Test.run ();
 }

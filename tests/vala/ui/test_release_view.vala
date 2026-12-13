@@ -932,6 +932,57 @@ private void test_collection_move_toast () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_zero_id_positions_refreshes_progress_and_blur () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    settings.set_boolean ("adult-warning-disabled", false);
+    var parent = new Gtk.Window ();
+    var policy = new Kitsune.AdultContentPolicy (parent, settings);
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client,
+        test_image_loader (), library, settings, null, parent, null, null, policy);
+    var poster = find_poster (view);
+    assert (poster != null && poster.has_css_class ("adult-blur"));
+    library.positions.mark_completed (42, 1.0, "episode-1");
+
+    GLib.Signal.emit_by_name (library, "positions-changed", 99);
+    assert (episode_row (view, "1. Beginning").subtitle == "24 min");
+    GLib.Signal.emit_by_name (library, "positions-changed", 0);
+    assert (episode_row (view, "1. Beginning").subtitle == "Watched (24 min)");
+    settings.set_boolean ("adult-warning-disabled", true);
+    GLib.Signal.emit_by_name (library, "positions-changed", 0);
+    assert (!poster.has_css_class ("adult-blur"));
+    parent.destroy ();
+    policy.dispose ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_zero_id_tags_refreshes_favorite_and_pills () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    assert (library.set_membership ("favorites", 42, true));
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client,
+        test_image_loader (), library);
+    var split = find_descendant (view, typeof (Adw.SplitButton)) as Adw.SplitButton;
+    assert (split.has_css_class ("favorite-active"));
+    assert (find_tag_pill (view, "Favorites") != null);
+    library.tags_store.save (new Kitsune.TagsSnapshot ({}));
+
+    GLib.Signal.emit_by_name (library, "tags-changed", 99);
+    assert (split.has_css_class ("favorite-active"));
+    assert (find_tag_pill (view, "Favorites") != null);
+    GLib.Signal.emit_by_name (library, "tags-changed", 0);
+    assert (!split.has_css_class ("favorite-active"));
+    assert (find_tag_pill (view, "Favorites") == null);
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
     Test.init (ref args);
@@ -958,5 +1009,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/window-destroy-lifecycle", test_window_destroy_releases_view);
     Test.add_func ("/release-view/cache", test_cache_read_on_construct_and_save_on_refresh);
     Test.add_func ("/release-view/collection-move-toast", test_collection_move_toast);
+    Test.add_func ("/release-view/zero-id-positions-refresh", test_zero_id_positions_refreshes_progress_and_blur);
+    Test.add_func ("/release-view/zero-id-tags-refresh", test_zero_id_tags_refreshes_favorite_and_pills);
     return Test.run ();
 }

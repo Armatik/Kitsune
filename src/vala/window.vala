@@ -94,7 +94,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private Kitsune.PlayerView? active_player_view = null;
     private Kitsune.PlayerBackend? active_player = null;
     private bool close_flush_running = false;
-    private delegate void ProceedFunc ();
+    private AdultContentPolicy? adult_policy = null;
+    internal AdultContentPolicy? poster_policy { get { return adult_policy; } }
+    private ulong adult_policy_handler = 0;
+    private ulong adult_settings_handler = 0;
+    private uint adult_settings_idle = 0;
+    private bool adult_warning_disabled = false;
 
     public Window (ApiClient client, ImageLoader image_loader,
                    Library? library = null, GLib.Settings? settings = null,
@@ -104,6 +109,27 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     construct {
+        if (settings != null) {
+            adult_warning_disabled = settings.get_boolean (AdultContentPolicy.SETTINGS_KEY);
+            adult_policy = new AdultContentPolicy (this, settings);
+            adult_policy_handler = adult_policy.changed.connect (() => {
+                adult_warning_disabled = settings.get_boolean (AdultContentPolicy.SETTINGS_KEY);
+            });
+            adult_settings_handler = settings.changed[AdultContentPolicy.SETTINGS_KEY].connect (() => {
+                if (adult_settings_idle != 0) {
+                    return;
+                }
+                adult_settings_idle = GLib.Idle.add (() => {
+                    adult_settings_idle = 0;
+                    bool current = settings.get_boolean (AdultContentPolicy.SETTINGS_KEY);
+                    if (current != adult_warning_disabled) {
+                        adult_warning_disabled = current;
+                        adult_policy.changed ();
+                    }
+                    return GLib.Source.REMOVE;
+                });
+            });
+        }
         string? width_override = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
         if (width_override != null && width_override.length > 0) {
             default_width = int.parse (width_override);
@@ -802,33 +828,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     public void play_episode (Kitsune.Release release, Kitsune.Episode episode) {
-        if (release.is_adult && settings != null &&
-            !settings.get_boolean ("adult-warning-disabled")) {
-            show_adult_warning_then (() => do_play_episode (release, episode));
+        if (adult_policy != null) {
+            adult_policy.with_release_access (release, () => do_play_episode (release, episode));
             return;
         }
         do_play_episode (release, episode);
-    }
-
-    private void show_adult_warning_then (owned ProceedFunc on_accept) {
-        var dialog = new Adw.AlertDialog ("Adult content",
-            "This title is marked 18+ and may contain explicit material. Continue?");
-        dialog.add_response ("cancel", "Cancel");
-        dialog.add_response ("continue", "Continue");
-        dialog.set_response_appearance ("continue", Adw.ResponseAppearance.SUGGESTED);
-        dialog.set_default_response ("cancel");
-        dialog.set_close_response ("cancel");
-        var check = new Gtk.CheckButton.with_label ("Don't warn again and show 18+ posters");
-        check.margin_top = 8;
-        dialog.set_extra_child (check);
-        dialog.response.connect ((response) => {
-            if (response != "continue") { return; }
-            if (check.active && settings != null) {
-                settings.set_boolean ("adult-warning-disabled", true);
-            }
-            on_accept ();
-        });
-        dialog.present (this);
     }
 
     private void do_play_episode (Kitsune.Release release, Kitsune.Episode episode) {
@@ -850,9 +854,17 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         player.cleanup ();
     }
 
-    private void show_release (Release release) {
+    public void show_release (Release release) {
+        if (adult_policy != null) {
+            adult_policy.with_release_access (release, () => do_show_release (release));
+            return;
+        }
+        do_show_release (release);
+    }
+
+    private void do_show_release (Release release) {
         var view = new ReleaseView (release, client, image_loader, library,
-            settings, null, this);
+            settings, null, this, null, null, adult_policy);
         view.episode_activated.connect (play_episode);
         view.related_activated.connect (show_release);
         view.genre_activated.connect (show_search_genre);
@@ -866,8 +878,15 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     public void show_release_and_play (Release release, Episode episode) {
-        show_release (release);
-        play_episode (release, episode);
+        if (adult_policy != null) {
+            adult_policy.with_release_access (release, () => {
+                do_show_release (release);
+                do_play_episode (release, episode);
+            });
+            return;
+        }
+        do_show_release (release);
+        do_play_episode (release, episode);
     }
 
     private void show_search_release (ReleaseMeta meta) {
@@ -1248,6 +1267,22 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     public override void dispose () {
         stop_active_player ();
+        if (adult_settings_idle != 0) {
+            GLib.Source.remove (adult_settings_idle);
+            adult_settings_idle = 0;
+        }
+        if (adult_settings_handler != 0 && settings != null) {
+            GLib.SignalHandler.disconnect (settings, adult_settings_handler);
+            adult_settings_handler = 0;
+        }
+        if (adult_policy_handler != 0 && adult_policy != null) {
+            GLib.SignalHandler.disconnect (adult_policy, adult_policy_handler);
+            adult_policy_handler = 0;
+        }
+        if (adult_policy != null) {
+            adult_policy.dispose ();
+            adult_policy = null;
+        }
         if (library != null) {
             if (warning_handler != 0) {
                 GLib.SignalHandler.disconnect (library, warning_handler);
@@ -1389,7 +1424,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             if (settings == null) {
                 return;
             }
-            active_search_dialog = new SearchDialog (client, image_loader, library, settings);
+            active_search_dialog = new SearchDialog (client, image_loader, library, settings, adult_policy);
             connect_search_dialog (active_search_dialog);
         }
         present_search_dialog (active_search_dialog);

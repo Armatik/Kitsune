@@ -694,14 +694,16 @@ private void test_api_continue_quick_play_builds_stack_and_gates_adult_once () {
     assert (navigation_presented_dialog () == dialog);
 
     f.endpoints.release_full_release (42, 200, NAVIGATION_ADULT_RELEASE_JSON);
-    assert (navigation_spin_until (() => navigation_page_types (f.window) == "main,ReleaseView" &&
+    assert (navigation_spin_until (() => navigation_page_types (f.window) == "main" &&
         navigation_alert () != null));
-    assert (release_closed_before_push);
+    assert (!release_closed_before_push);
+    assert (!player_closed_before_push);
     assert (navigation_spin_until (() => navigation_presented_dialog () == null));
     var alert = navigation_alert ();
     GLib.Signal.emit_by_name (alert, "response", "continue");
     alert.close ();
     assert (navigation_spin_until (() => navigation_page_types (f.window) == "main,ReleaseView,PlayerView"));
+    assert (release_closed_before_push);
     assert (player_closed_before_push);
     assert (navigation_label (nav.visible_page, "Fox Anime — Episode 2") != null);
     assert (navigation_spin_until (() => navigation_alert () == null));

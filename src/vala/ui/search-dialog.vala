@@ -48,6 +48,16 @@ namespace Kitsune {
         private ImageLoader images;
         private Library? library;
         private GLib.Settings settings;
+        private AdultContentPolicy? adult_policy;
+        private class PosterBinding : Object {
+            public Gtk.Picture picture { get; construct; }
+            public Release release { get; construct; }
+            public PosterBinding (Gtk.Picture picture, Release release) {
+                Object (picture: picture, release: release);
+            }
+        }
+        private GLib.GenericArray<PosterBinding> poster_bindings = new GLib.GenericArray<PosterBinding> ();
+        private ulong adult_policy_handler = 0;
 
         private Gtk.SearchEntry search_entry;
         private Gtk.Box search_row;
@@ -78,12 +88,13 @@ namespace Kitsune {
         private bool disposed = false;
 
         public SearchDialog (ApiClient client, ImageLoader images, Library? library,
-                             GLib.Settings settings) {
+                             GLib.Settings settings, AdultContentPolicy? adult_policy = null) {
             Object (content_width: 460, content_height: 520, title: "Search");
             this.client = client;
             this.images = images;
             this.library = library;
             this.settings = settings;
+            this.adult_policy = adult_policy;
         }
 
         construct {
@@ -117,6 +128,13 @@ namespace Kitsune {
                 settings_changed_handler = settings.changed["search-category-order"].connect (() => {
                     if (!is_closed && !disposed) {
                         render_results ();
+                    }
+                });
+            }
+            if (adult_policy != null && adult_policy_handler == 0) {
+                adult_policy_handler = adult_policy.changed.connect (() => {
+                    if (!is_closed && !disposed) {
+                        apply_adult_policy ();
                     }
                 });
             }
@@ -392,6 +410,7 @@ namespace Kitsune {
 
         private void clear_rows () {
             disconnect_scroll ();
+            poster_bindings = new GLib.GenericArray<PosterBinding> ();
             Gtk.Widget? child;
             while ((child = listbox.get_first_child ()) != null) {
                 listbox.remove ((Gtk.ListBoxRow) child);
@@ -476,7 +495,7 @@ namespace Kitsune {
             return row;
         }
 
-        private Gtk.Widget thumbnail (string? url, int width, int height, bool adult = false) {
+        private Gtk.Widget thumbnail (string? url, int width, int height, Release? release = null) {
             var inner = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
                 hexpand = true, vexpand = true, overflow = Gtk.Overflow.HIDDEN
             };
@@ -487,8 +506,13 @@ namespace Kitsune {
                     content_fit = Gtk.ContentFit.COVER, can_shrink = true,
                     hexpand = true, vexpand = true
                 };
-                if (adult) {
-                    picture.add_css_class ("adult-blur");
+                if (release != null) {
+                    poster_bindings.add (new PosterBinding (picture, release));
+                    if (adult_policy != null) {
+                        adult_policy.apply_poster (picture, release);
+                    } else if (release.is_adult) {
+                        picture.add_css_class ("adult-blur");
+                    }
                 }
                 inner.append (picture);
                 images.load.begin (url, (obj, res) => {
@@ -517,7 +541,10 @@ namespace Kitsune {
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             outer.add_css_class ("search-result");
             var top = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
-            top.append (thumbnail (meta.poster_preview, 56, 80, meta.is_adult));
+            var poster_release = new Release ();
+            poster_release.id = meta.id;
+            poster_release.is_adult = meta.is_adult;
+            top.append (thumbnail (meta.poster_preview, 56, 80, poster_release));
             var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) {
                 hexpand = true, valign = Gtk.Align.CENTER
             };
@@ -981,6 +1008,20 @@ namespace Kitsune {
             if (settings_changed_handler != 0) {
                 settings.disconnect (settings_changed_handler);
                 settings_changed_handler = 0;
+            }
+            if (adult_policy_handler != 0 && adult_policy != null) {
+                adult_policy.disconnect (adult_policy_handler);
+                adult_policy_handler = 0;
+            }
+        }
+
+        private void apply_adult_policy () {
+            if (adult_policy == null) {
+                return;
+            }
+            for (uint index = 0; index < poster_bindings.length; index++) {
+                var binding = poster_bindings.get (index);
+                adult_policy.apply_poster (binding.picture, binding.release);
             }
         }
 
