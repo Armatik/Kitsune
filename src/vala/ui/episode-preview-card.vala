@@ -11,6 +11,9 @@ namespace Kitsune {
                 transition: box-shadow 200ms ease; }
             .episode-card:hover { box-shadow: 0 0 14px 2px alpha(currentColor, 0.35),
                 0 6px 18px alpha(black, 0.18); }
+            .episodes-grid > flowboxchild { background: none; padding: 0; }
+            .episodes-grid > flowboxchild:hover { background: none; }
+            .episodes-grid > flowboxchild:active { background: none; }
             .episode-overlay { background: linear-gradient(to top,
                 alpha(black, 0.7) 0%, transparent 50%); }
             .ep-overlay-text { color: white; text-shadow: 0 1px 3px alpha(black, 0.8); }
@@ -45,22 +48,23 @@ namespace Kitsune {
         private Gtk.Overlay overlay;
 
         public EpisodePreviewCard (ImageLoader? image_loader = null) {
+            Object (orientation: Gtk.Orientation.VERTICAL);
             this.image_loader = image_loader;
             overlay = new Gtk.Overlay () {
                 width_request = CARD_WIDTH,
                 height_request = CARD_HEIGHT,
+                css_classes = { "episode-card" },
             };
             overlay.set_overflow (Gtk.Overflow.HIDDEN);
+            overlay.set_cursor (new Gdk.Cursor.from_name ("pointer", null));
             var clamp = new Adw.Clamp () {
                 maximum_size = CARD_WIDTH,
                 child = overlay,
             };
             append (clamp);
-            add_css_class ("episode-card");
 
             picture = new Gtk.Picture () {
                 content_fit = Gtk.ContentFit.COVER,
-                can_shrink = false,
                 width_request = CARD_WIDTH,
                 height_request = CARD_HEIGHT,
             };
@@ -84,7 +88,6 @@ namespace Kitsune {
 
             label_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
                 valign = Gtk.Align.END,
-                hexpand = true,
                 margin_start = 10,
                 margin_end = 10,
                 margin_bottom = 8,
@@ -125,7 +128,7 @@ namespace Kitsune {
                     episode_activated (current_episode);
                 }
             });
-            add_controller (gesture);
+            overlay.add_controller (gesture);
         }
 
         public void set_episode (Episode episode, double position, bool blur_unwatched) {

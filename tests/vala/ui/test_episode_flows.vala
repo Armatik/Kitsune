@@ -232,15 +232,19 @@ private Gtk.Widget? card_label_box (Gtk.Widget card) {
     return null;
 }
 
-private bool card_has_fallback (Gtk.Widget card) {
+private Gtk.Widget? card_fallback (Gtk.Widget card) {
     for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         var image = child as Gtk.Image ?? child.get_first_child () as Gtk.Image;
         if (image != null && image.get_icon_name () == "net.armatik.Kitsune.image-missing-symbolic") {
-            return true;
+            return image;
         }
     }
-    return false;
+    return null;
+}
+
+private bool card_has_fallback (Gtk.Widget card) {
+    return card_fallback (card) != null;
 }
 
 private bool card_check_visible (Gtk.Widget card) {
@@ -283,23 +287,29 @@ private void test_card_geometry_overlays_and_blur () {
         var loader = new Kitsune.ImageLoader (root, test_session ());
         var card = make_card (loader);
 
-        // Upstream 1.0.0 sizes the overlay and its picture, not the card box:
-        // the card is wrapped in an Adw.Clamp(maximum_size = 240).
+        // Upstream 1.0.0 returns Gtk.Box(VERTICAL) -> Adw.Clamp -> Overlay.
+        // The rounded card belongs to the displayed overlay, not the outer box.
+        var root_box = card as Gtk.Box;
+        assert (root_box != null && root_box.orientation == Gtk.Orientation.VERTICAL);
+        assert (!card.has_css_class ("episode-card"));
         assert (card.width_request == -1);
         assert (card.height_request == -1);
         var clamp = (Adw.Clamp?) card.get_first_child ();
         assert (clamp != null);
+        assert (clamp.get_next_sibling () == null);
         assert (clamp.maximum_size == 240);
+        assert (card_overlay (card).has_css_class ("episode-card"));
         assert (card_overlay (card).width_request == 240);
         assert (card_overlay (card).height_request == 135);
         assert (card_picture (card).width_request == 240);
         assert (card_picture (card).height_request == 135);
-        assert (!card_picture (card).can_shrink);
+        assert (card_picture (card).can_shrink);
 
         var ep = episode ("Beginning", 1.0, 125);
         ep.preview = fixture.base_url + "/a.png";
         card.set_episode (ep, 0.0, true);
         assert (card_label_box (card) is Gtk.Box);
+        assert (!card_label_box (card).hexpand);
         assert (!card_progress_visible (card));
         // Unwatched + blur setting: blur lands on the picture only.
         assert (card_has_blur (card_picture (card)));
@@ -327,17 +337,22 @@ private void test_card_geometry_overlays_and_blur () {
         assert (card_picture (card).get_paintable () != null);
         assert (fixture.hits_for ("/a.png") == 1);
 
-        // Failure fallback: 404 installs the missing-image overlay once.
+        // Failure fallback: the actual visible fallback stays sharp; only the
+        // (now empty) picture carries the upstream unstarted blur class.
         ep.preview = fixture.base_url + "/missing";
-        card.set_episode (ep, 0.0, false);
+        card.set_episode (ep, 0.0, true);
+        assert (card_has_blur (card_picture (card)));
         pump (300);
         assert (card_has_fallback (card));
+        assert (!card_has_blur (card_fallback (card)));
 
-        // No preview URL: immediate fallback, no spinner, no request.
+        // No preview URL: immediate sharp fallback, no spinner, no request.
         int before = fixture.total_hits;
         ep.preview = null;
-        card.set_episode (ep, 0.0, false);
+        card.set_episode (ep, 0.0, true);
         assert (card_has_fallback (card));
+        assert (!card_has_blur (card_fallback (card)));
+        assert (card_has_blur (card_picture (card)));
         assert (fixture.total_hits == before);
 
         remove_tree (root);
@@ -924,6 +939,34 @@ private void test_view_preview_cards_and_ownership () {
     pump (200);
 }
 
+private void test_view_grid_cards_keep_upstream_bounds () {
+    var settings = e3_settings ();
+    settings.set_string ("episodes-view", "grid");
+    var fixture = new E3Fixture (settings);
+    e3_show_view (fixture);
+    var grid = e3_grid (fixture.view);
+    var cell = grid.get_first_child () as Gtk.FlowBoxChild;
+    assert (cell != null);
+    var card = cell.get_child () as Kitsune.EpisodePreviewCard;
+    assert (card != null);
+    assert (grid.homogeneous);
+    assert (!card.hexpand && !card.vexpand);
+
+    pump_until (() => card.get_width () > 0 && card_overlay (card).get_width () > 0, 2000);
+    // A homogeneous FlowBox lets the invisible outer box fill its cell. The
+    // visible preview surface is clamped, exactly as in upstream 1.0.0.
+    assert (card_overlay (card).get_width () <= Kitsune.EpisodePreviewCard.CARD_WIDTH);
+    assert (card_overlay (card).get_height () == Kitsune.EpisodePreviewCard.CARD_HEIGHT);
+
+    fixture.window.set_default_size (400, 800);
+    fixture.window.set_size_request (400, 800);
+    pump (300);
+    assert (grid.min_children_per_line == 1 && grid.max_children_per_line == 1);
+    assert (card_overlay (card).get_width () <= Kitsune.EpisodePreviewCard.CARD_WIDTH);
+    assert (card_overlay (card).get_height () == Kitsune.EpisodePreviewCard.CARD_HEIGHT);
+    fixture.cleanup ();
+}
+
 private void test_view_positions_and_settings_live_refresh () {
     var directory = e3_temp_dir ("kitsune-e3-lib-XXXXXX");
     var library = e3_library (directory);
@@ -1053,6 +1096,7 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/view-mode-persistence-fallback", test_view_mode_persistence_and_fallback);
     Test.add_func ("/episode-flows/view-empty-filter-label", test_view_empty_filter_label);
     Test.add_func ("/episode-flows/view-preview-cards-ownership", test_view_preview_cards_and_ownership);
+    Test.add_func ("/episode-flows/view-grid-upstream-bounds", test_view_grid_cards_keep_upstream_bounds);
     Test.add_func ("/episode-flows/view-positions-settings-refresh", test_view_positions_and_settings_live_refresh);
     Test.add_func ("/episode-flows/view-narrow-compact-controls", test_view_narrow_compact_controls);
     int result = Test.run ();
