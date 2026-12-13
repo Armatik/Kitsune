@@ -532,7 +532,21 @@ private void test_adult_gate () {
 }
 
 private Gtk.ListBox sidebar_list (Kitsune.Window window) {
-    return find_descendant (window, typeof (Gtk.ListBox)) as Gtk.ListBox;
+    return find_selectable_listbox (window);
+}
+
+private Gtk.ListBox? find_selectable_listbox (Gtk.Widget root) {
+    var list = root as Gtk.ListBox;
+    if (list != null && list.selection_mode != Gtk.SelectionMode.NONE) {
+        return list;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_selectable_listbox (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
 }
 
 private Adw.ActionRow? sidebar_row (Gtk.ListBox sidebar, string title) {
