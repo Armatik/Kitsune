@@ -21,8 +21,18 @@ private class SearchDialogServer : Object {
     internal uint status = 200;
     internal string body = "[]";
     internal int disconnected_count = 0;
+    internal int genres_count = 0;
+    internal int franchises_count = 0;
+    internal string genres_body = "[]";
+    internal string franchises_body = "[]";
+    internal int release_count = 0;
+    internal string[] release_ids = {};
+    internal GLib.HashTable<string, string> release_bodies = new GLib.HashTable<string, string> (str_hash, str_equal);
+    internal bool hold_releases = true;
+    internal uint release_status = 200;
 
     private GLib.GenericArray<HeldSearch> held = new GLib.GenericArray<HeldSearch> ();
+    private GLib.GenericArray<HeldSearch> held_releases = new GLib.GenericArray<HeldSearch> ();
 
     internal SearchDialogServer () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Search-Dialog-Test");
@@ -35,11 +45,18 @@ private class SearchDialogServer : Object {
         while (held.length > 0) {
             release_at (0, 200, "[]");
         }
+        while (held_releases.length > 0) {
+            release_held_at (0, 200, "{}");
+        }
         server.disconnect ();
     }
 
     internal int pending_count () {
         return held.length;
+    }
+
+    internal int pending_release_count () {
+        return held_releases.length;
     }
 
     internal void release_response (string query, string response = "[]", uint response_status = 200) {
@@ -52,6 +69,16 @@ private class SearchDialogServer : Object {
         GLib.Test.fail_printf ("No held search for %s", query);
     }
 
+    internal void release_release_response (string id, string response = "{}", uint response_status = 200) {
+        for (uint index = 0; index < held_releases.length; index++) {
+            if (held_releases.get (index).query == id) {
+                release_held_at (index, response_status, response);
+                return;
+            }
+        }
+        GLib.Test.fail_printf ("No held release for %s", id);
+    }
+
     private void release_at (uint index, uint response_status, string response) {
         var pending = held.get (index);
         held.remove_index (index);
@@ -60,29 +87,74 @@ private class SearchDialogServer : Object {
         pending.message.unpause ();
     }
 
+    private void release_held_at (uint index, uint response_status, string response) {
+        var pending = held_releases.get (index);
+        held_releases.remove_index (index);
+        pending.message.set_status (response_status, null);
+        pending.message.set_response ("application/json", Soup.MemoryUse.COPY, response.data);
+        pending.message.unpause ();
+    }
+
     private void handle_request (Soup.Server server, Soup.ServerMessage message,
                                  string path, GLib.HashTable? query) {
-        if (path != "/app/search/releases") {
-            message.set_status (404, null);
-            return;
-        }
-        search_count++;
-        string raw_query = message.get_uri ().get_query () ?? "";
-        string value = raw_query.has_prefix ("query=") ? raw_query.substring (6) : "";
-        string decoded = GLib.Uri.unescape_string (value) ?? value;
-        queries += decoded;
         server.request_aborted.connect ((aborted) => {
             if (aborted == message) {
                 disconnected_count++;
             }
         });
-        if (hold_searches) {
-            held.add (new HeldSearch (decoded, message));
-            message.pause ();
+        if (path == "/app/search/releases") {
+            search_count++;
+            string raw_query = message.get_uri ().get_query () ?? "";
+            string value = raw_query.has_prefix ("query=") ? raw_query.substring (6) : "";
+            string decoded = GLib.Uri.unescape_string (value) ?? value;
+            queries += decoded;
+            if (hold_searches) {
+                held.add (new HeldSearch (decoded, message));
+                message.pause ();
+                return;
+            }
+            message.set_status (status, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             return;
         }
-        message.set_status (status, null);
-        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        if (path == "/anime/genres") {
+            genres_count++;
+            if (hold_searches) {
+                held.add (new HeldSearch ("genres", message));
+                message.pause ();
+                return;
+            }
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, genres_body.data);
+            return;
+        }
+        if (path == "/anime/franchises") {
+            franchises_count++;
+            if (hold_searches) {
+                held.add (new HeldSearch ("franchises", message));
+                message.pause ();
+                return;
+            }
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, franchises_body.data);
+            return;
+        }
+        if (path.has_prefix ("/anime/releases/")) {
+            string id = path.substring ("/anime/releases/".length);
+            release_count++;
+            release_ids += id;
+            if (hold_releases) {
+                held_releases.add (new HeldSearch (id, message));
+                message.pause ();
+                return;
+            }
+            string? response = release_bodies.get (id);
+            message.set_status (release_status, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                (response ?? "{}").data);
+            return;
+        }
+        message.set_status (404, null);
     }
 }
 
@@ -96,7 +168,7 @@ private class SearchDialogFixture : Object {
     internal Kitsune.SearchDialog dialog;
     internal Gtk.Window host;
 
-    internal SearchDialogFixture (bool with_library = true) throws GLib.Error {
+    internal SearchDialogFixture (bool with_library = true, bool populate = true) throws GLib.Error {
         directory = GLib.DirUtils.make_tmp ("kitsune-search-dialog-XXXXXX");
         server = new SearchDialogServer ();
         client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url));
@@ -106,7 +178,9 @@ private class SearchDialogFixture : Object {
         if (with_library) {
             library = new Kitsune.Library (Kitsune.StoragePaths.for_profile (
                 directory, directory, "search-dialog-test"));
-            populate_library (library);
+            if (populate) {
+                populate_library (library);
+            }
         }
         dialog = new Kitsune.SearchDialog (client, images, library, settings);
         host = new Gtk.Window ();
@@ -335,9 +409,9 @@ private bool search_dialog_key (Kitsune.SearchDialog dialog, uint keyval,
     return handled;
 }
 
-private SearchDialogFixture search_dialog_fixture (bool with_library = true) {
+private SearchDialogFixture search_dialog_fixture (bool with_library = true, bool populate = true) {
     try {
-        return new SearchDialogFixture (with_library);
+        return new SearchDialogFixture (with_library, populate);
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
         assert_not_reached ();
@@ -375,6 +449,42 @@ private const string SEARCH_API_OLD = """
 private const string SEARCH_API_NEW = """
 [{"id":43,"alias":"new","name":{"main":"New Fox"},"type":{"value":"TV"},
   "year":2025,"age_rating":{"value":"PG","is_adult":false},"genres":[]}]
+""";
+
+private const string SEARCH_API_FOX_42 = """
+[{"id":42,"alias":"fox","name":{"main":"Fox Anime","english":"Fox English"},
+ "description":"fox description","type":{"value":"TV"},"year":2024,
+ "age_rating":{"value":"PG","is_adult":false},"episodes_total":2,
+ "is_ongoing":true,"genres":[{"id":7,"name":"Fox Genre"}],
+ "episodes":[{"id":"ep1","ordinal":1.0,"duration":1000,"sort_order":1},
+             {"id":"ep2","ordinal":2.0,"duration":1000,"sort_order":2}]}
+]
+""";
+
+private const string GENRES_API = """
+[{"id":7,"name":"Fox Genre","total_releases":3}]
+""";
+
+private const string FRANCHISES_API = """
+[{"id":"fox-franchise","name":"Fox Franchise","first_year":2020,
+  "last_year":2024,"total_releases":2}]
+""";
+
+private const string RELEASE_43_RAW = """
+{"id":43,"alias":"new","name":{"main":"New Fox"},"type":{"value":"TV"},
+ "year":2025,"age_rating":{"value":"PG","is_adult":false},
+ "episodes_total":1,"is_ongoing":false,
+ "genres":[{"id":9,"name":"Drama"}],
+ "episodes":[{"id":"e1","ordinal":1.0,"duration":1000,"sort_order":1}]}
+""";
+
+private const string RELEASE_42_RAW = """
+{"id":42,"alias":"fox","name":{"main":"Fox Anime","english":"Fox English"},
+ "description":"fox description","type":{"value":"TV"},"year":2024,
+ "age_rating":{"value":"PG","is_adult":false},"episodes_total":2,
+ "is_ongoing":true,"genres":[{"id":7,"name":"Fox Genre"}],
+ "episodes":[{"id":"ep1","ordinal":1.0,"duration":1000,"sort_order":1},
+             {"id":"ep2","ordinal":2.0,"duration":1000,"sort_order":2}]}
 """;
 
 private void test_oracle_structure_and_css () {
@@ -723,6 +833,124 @@ private void test_quick_play_decision_navigation_and_error () {
     assert (!search_dialog_banner (error_label).revealed);
 }
 
+private void test_opening_preload_genres_and_franchises () {
+    // Empty discovery cache: opening the dialog must preload genres and
+    // franchises once, and not repeat the fetch on re-prepare.
+    var f = search_dialog_fixture (true, false);
+    assert (f.library.search_index.get_genres () == null);
+    assert (f.library.search_index.get_franchises () == null);
+    f.server.hold_searches = false;
+    f.server.genres_body = GENRES_API;
+    f.server.franchises_body = FRANCHISES_API;
+    f.dialog.prepare_for_present ();
+    assert (search_dialog_spin_until (() => f.server.genres_count == 1));
+    assert (search_dialog_spin_until (() => f.server.franchises_count == 1));
+    assert (search_dialog_spin_until (() => f.library.search_index.get_genres () != null));
+    assert (search_dialog_spin_until (() => f.library.search_index.get_franchises () != null));
+    f.dialog.prepare_for_present ();
+    search_dialog_spin_for (150);
+    assert (f.server.genres_count == 1);
+    assert (f.server.franchises_count == 1);
+    // Preload failures stay inert: no rows, no crash, index untouched.
+    var f2 = search_dialog_fixture (true, false);
+    f2.server.hold_searches = false;
+    f2.server.status = 500;
+    f2.dialog.prepare_for_present ();
+    search_dialog_spin_for (150);
+    assert (f2.library.search_index.get_genres () == null);
+    assert (f2.server.search_count == 0);
+}
+
+private void test_lazy_cache_and_genre_enrichment () {
+    // API-only release 43 (not in the search index) must be fetched raw,
+    // saved into the release cache + search index, and its genres rendered.
+    var f = search_dialog_fixture ();
+    f.server.hold_releases = false;
+    f.server.release_bodies.set ("43", RELEASE_43_RAW);
+    // Genre 9 must be resolvable for the lazy enrichment label to render.
+    var genre9 = new Kitsune.Genre ();
+    genre9.id = 9;
+    genre9.name = "Drama";
+    genre9.total_releases = 1;
+    Kitsune.Genre[] genre_list = { genre9 };
+    f.library.search_index.update_genres (genre_list);
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 1));
+    f.server.release_response ("fox", SEARCH_API_NEW);
+    assert (search_dialog_spin_until (() => f.server.release_count == 1));
+    assert (f.server.release_ids[0] == "43");
+    assert (search_dialog_spin_until (() => f.library.release_cache.get (43) != null));
+    assert (search_dialog_spin_until (() => f.library.search_index.get_release_meta (43) != null));
+    assert (search_dialog_spin_until (() => search_dialog_row (f.dialog, "anime", "43") != null));
+    var row = search_dialog_row (f.dialog, "anime", "43");
+    assert (row != null);
+    assert (search_dialog_spin_until (() => search_dialog_label_containing (f.dialog, "Drama") != null));
+    // Already-indexed releases are not re-fetched lazily.
+    f.dialog.set_query ("fox anime");
+    assert (search_dialog_spin_until (() => f.server.search_count == 2));
+    f.server.release_response ("fox anime", "[]");
+    search_dialog_spin_for (150);
+    assert (f.server.release_count == 1);
+}
+
+private void test_ongoing_refresh_once_per_lifetime () {
+    // Ongoing release 42 with all episodes completed: one raw refresh per
+    // dialog lifetime; explicit close clears the dedup set, navigation close
+    // does not.
+    var f = search_dialog_fixture ();
+    f.library.positions.save_position (42, 1.0, 1000.0, "ep1");
+    f.library.positions.save_position (42, 2.0, 1000.0, "ep2");
+    f.server.hold_releases = false;
+    f.server.release_bodies.set ("42", RELEASE_42_RAW);
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 1));
+    f.server.release_response ("fox", SEARCH_API_FOX_42);
+    assert (search_dialog_spin_until (() => f.server.release_count == 1));
+    assert (f.server.release_ids[0] == "42");
+    assert (search_dialog_spin_until (() => f.library.release_cache.get (42) != null));
+    // Re-query: no second refresh for the same lifetime.
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 2));
+    f.server.release_response ("fox", SEARCH_API_FOX_42);
+    search_dialog_spin_for (150);
+    assert (f.server.release_count == 1);
+    // Explicit close clears refreshed ids: re-open fetches again.
+    search_dialog_button (f.dialog, "Cancel").clicked ();
+    assert (search_dialog_spin_until (() => !f.dialog.get_mapped ()));
+    f.dialog.prepare_for_present ();
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 3));
+    f.server.release_response ("fox", SEARCH_API_FOX_42);
+    assert (search_dialog_spin_until (() => f.server.release_count == 2));
+    // Navigation close does not clear: re-open must not re-fetch.
+    search_dialog_list (f.dialog).row_activated (search_dialog_row (f.dialog, "anime", "42"));
+    assert (search_dialog_spin_until (() => !f.dialog.get_mapped ()));
+    f.dialog.prepare_for_present ();
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 4));
+    f.server.release_response ("fox", SEARCH_API_FOX_42);
+    search_dialog_spin_for (150);
+    assert (f.server.release_count == 2);
+}
+
+private void test_close_cancels_lazy_and_ongoing_responses () {
+    // Held lazy/ongoing raw responses released after close are inert: no
+    // cache writes, no rows.
+    var f = search_dialog_fixture ();
+    f.library.positions.save_position (42, 1.0, 1000.0, "ep1");
+    f.library.positions.save_position (42, 2.0, 1000.0, "ep2");
+    f.dialog.set_query ("fox");
+    assert (search_dialog_spin_until (() => f.server.search_count == 1));
+    f.server.release_response ("fox", SEARCH_API_FOX_42);
+    assert (search_dialog_spin_until (() => f.server.release_count == 1));
+    assert (f.server.pending_release_count () == 1);
+    f.dialog.close_for_navigation ();
+    assert (search_dialog_spin_until (() => f.server.disconnected_count >= 1));
+    f.server.release_release_response ("42", RELEASE_42_RAW);
+    search_dialog_spin_for (150);
+    assert (f.library.release_cache.get (42) == null);
+}
+
 private void test_dispose_cancels_and_ignores_late_response () {
     var f = search_dialog_fixture ();
     f.dialog.set_query ("fox");
@@ -758,6 +986,10 @@ public int main (string[] args) {
     GLib.Test.add_func ("/search-dialog/navigation-close-held-http", test_navigation_close_cancels_held_http_and_late_response);
     GLib.Test.add_func ("/search-dialog/keyboard-focus-arrows", test_arrows_switch_visible_tabs_and_printable_focuses_entry);
     GLib.Test.add_func ("/search-dialog/quick-play-error", test_quick_play_decision_navigation_and_error);
+    GLib.Test.add_func ("/search-dialog/opening-preload", test_opening_preload_genres_and_franchises);
+    GLib.Test.add_func ("/search-dialog/lazy-cache-enrichment", test_lazy_cache_and_genre_enrichment);
+    GLib.Test.add_func ("/search-dialog/ongoing-refresh-lifetime", test_ongoing_refresh_once_per_lifetime);
+    GLib.Test.add_func ("/search-dialog/close-cancels-lazy-ongoing", test_close_cancels_lazy_and_ongoing_responses);
     GLib.Test.add_func ("/search-dialog/dispose-late-inert", test_dispose_cancels_and_ignores_late_response);
     return GLib.Test.run ();
 }

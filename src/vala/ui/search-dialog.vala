@@ -82,6 +82,10 @@ namespace Kitsune {
         private uint debounce_id = 0;
         private uint generation = 0;
         private GLib.Cancellable? api_cancellable = null;
+        private GLib.Cancellable? metadata_cancellable = null;
+        private bool index_preloaded = false;
+        private int lazy_pending = 0;
+        private GLib.GenericArray<int> refreshed_ids = new GLib.GenericArray<int> ();
         private ulong settings_changed_handler = 0;
         private ulong scroll_handler = 0;
         private bool is_closed = false;
@@ -138,7 +142,40 @@ namespace Kitsune {
                     }
                 });
             }
+            ensure_index_populated ();
             render_results ();
+        }
+
+        private void ensure_index_populated () {
+            if (disposed || index_preloaded || library == null) {
+                return;
+            }
+            index_preloaded = true;
+            SearchIndex index = library.search_index;
+            if (index.get_genres () == null) {
+                client.get_genres.begin (metadata_cancellable, (obj, res) => {
+                    try {
+                        var genres = client.get_genres.end (res);
+                        if (genres.length > 0 && !disposed && !is_closed) {
+                            index.update_genres (genres);
+                        }
+                    } catch (GLib.Error error) {
+                        GLib.warning ("Search preload genres failed: %s", error.message);
+                    }
+                });
+            }
+            if (index.get_franchises () == null) {
+                client.get_franchises.begin (metadata_cancellable, (obj, res) => {
+                    try {
+                        var franchises = client.get_franchises.end (res);
+                        if (franchises.length > 0 && !disposed && !is_closed) {
+                            index.update_franchises (franchises);
+                        }
+                    } catch (GLib.Error error) {
+                        GLib.warning ("Search preload franchises failed: %s", error.message);
+                    }
+                });
+            }
         }
 
         public void set_query (string query) {
@@ -344,6 +381,7 @@ namespace Kitsune {
                     SearchResults.merge_api (results, releases, index);
                     error_banner.revealed = false;
                     render_results ();
+                    lazy_cache_releases (releases);
                 } catch (GLib.Error error) {
                     if (disposed || is_closed || request_generation != generation ||
                         api_cancellable != cancellable || cancellable.is_cancelled ()) {
@@ -353,6 +391,146 @@ namespace Kitsune {
                     error_banner.revealed = true;
                 }
             });
+        }
+
+        private void lazy_cache_releases (Release[] releases) {
+            if (library == null || releases.length == 0) {
+                return;
+            }
+            SearchIndex index = library.search_index;
+            int[] uncached = {};
+            foreach (var release in releases) {
+                if (index.get_release_meta (release.id) == null) {
+                    uncached += release.id;
+                }
+            }
+            if (uncached.length == 0) {
+                return;
+            }
+            if (metadata_cancellable != null) {
+                metadata_cancellable.cancel ();
+            }
+            var cancellable = new GLib.Cancellable ();
+            metadata_cancellable = cancellable;
+            lazy_pending = uncached.length;
+            foreach (var release_id in uncached) {
+                client.get_release_raw.begin (release_id.to_string (), cancellable,
+                    (obj, res) => {
+                        if (disposed || is_closed || metadata_cancellable != cancellable ||
+                            cancellable.is_cancelled ()) {
+                            return;
+                        }
+                        try {
+                            var raw = client.get_release_raw.end (res);
+                            library.release_cache.save (release_id, raw);
+                        } catch (GLib.Error error) {
+                        }
+                        lazy_pending--;
+                        if (lazy_pending <= 0 && !disposed && !is_closed) {
+                            enrich_lazy_genres ();
+                            render_results ();
+                        }
+                    });
+            }
+        }
+
+        private void enrich_lazy_genres () {
+            if (library == null) {
+                return;
+            }
+            SearchIndex index = library.search_index;
+            bool changed = false;
+            for (int index_pos = 0; index_pos < results.anime.length; index_pos++) {
+                var meta = results.anime[index_pos];
+                if (meta.genre_ids.length > 0) {
+                    continue;
+                }
+                var indexed = index.get_release_meta (meta.id);
+                if (indexed != null && indexed.genre_ids.length > 0) {
+                    var updated = results.anime;
+                    updated[index_pos] = indexed;
+                    results.anime = updated;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                current_tags = library.tags_snapshot ();
+            }
+        }
+
+        private void check_ongoing_refresh () {
+            if (disposed || is_closed || library == null) {
+                return;
+            }
+            SearchIndex index = library.search_index;
+            foreach (var meta in results.anime) {
+                if (!meta.is_ongoing || contains_id (refreshed_ids, meta.id)) {
+                    continue;
+                }
+                bool has_positions = false;
+                bool all_completed = true;
+                foreach (var episode in meta.episodes) {
+                    double position = library.positions.get_position (meta.id, episode.ordinal);
+                    if (position != 0.0) {
+                        has_positions = true;
+                    }
+                    if (!WatchPositions.is_completed (position, episode.duration ?? 0)) {
+                        all_completed = false;
+                        break;
+                    }
+                }
+                if (!has_positions || !all_completed || meta.episodes.length == 0) {
+                    continue;
+                }
+                if (index.get_episodes (meta.id) == null) {
+                    continue;
+                }
+                refreshed_ids.add (meta.id);
+                fetch_ongoing_refresh (meta.id);
+            }
+        }
+
+        private void fetch_ongoing_refresh (int release_id) {
+            if (metadata_cancellable != null) {
+                metadata_cancellable.cancel ();
+            }
+            var cancellable = new GLib.Cancellable ();
+            metadata_cancellable = cancellable;
+            client.get_release_raw.begin (release_id.to_string (), cancellable, (obj, res) => {
+                if (disposed || is_closed || metadata_cancellable != cancellable ||
+                    cancellable.is_cancelled ()) {
+                    return;
+                }
+                try {
+                    var raw = client.get_release_raw.end (res);
+                    library.release_cache.save (release_id, raw);
+                } catch (GLib.Error error) {
+                }
+                if (disposed || is_closed) {
+                    return;
+                }
+                var meta = library.search_index.get_release_meta (release_id);
+                if (meta != null) {
+                    for (int index = 0; index < results.anime.length; index++) {
+                        if (results.anime[index].id == release_id) {
+                            var refreshed = results.anime;
+                            refreshed[index] = meta;
+                            results.anime = refreshed;
+                            break;
+                        }
+                    }
+                }
+                render_results ();
+            });
+        }
+
+        private static bool contains_id (GLib.GenericArray<int> ids, int value) {
+            for (uint index = 0; index < ids.length; index++) {
+                if (ids.get (index) == value) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void retry_search () {
@@ -375,6 +553,10 @@ namespace Kitsune {
             if (api_cancellable != null) {
                 api_cancellable.cancel ();
                 api_cancellable = null;
+            }
+            if (metadata_cancellable != null) {
+                metadata_cancellable.cancel ();
+                metadata_cancellable = null;
             }
         }
 
@@ -469,6 +651,7 @@ namespace Kitsune {
             if (total > 0) {
                 stack.set_visible_child_name ("results");
                 setup_scroll_tracking ();
+                check_ongoing_refresh ();
             } else {
                 stack.set_visible_child_name (current_query.length == 0 ? "empty" : "no-results");
             }
@@ -998,6 +1181,7 @@ namespace Kitsune {
             current_query = "";
             current_tags = null;
             results = new SearchResults ();
+            refreshed_ids = new GLib.GenericArray<int> ();
             error_banner.revealed = false;
             quick_play_banner.revealed = false;
             clear_rows ();
@@ -1034,6 +1218,5 @@ namespace Kitsune {
             if (!closed_by_navigation) {
                 clear_content ();
             }
-        }
-    }
+        }    }
 }
