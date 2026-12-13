@@ -212,10 +212,20 @@ private class MockDisplayConfig : GLib.Object {
     }
 }
 
+private static bool enter_test_case () {
+    if (GLib.Test.subprocess ()) {
+        return true;
+    }
+    GLib.Test.trap_subprocess (null, 0, GLib.TestSubprocessFlags.STDERR);
+    GLib.Test.trap_assert_passed ();
+    return false;
+}
+
 int main (string[] args) {
     Test.init (ref args);
 
     Test.add_func ("/display-rotate/available-and-toggle", () => {
+        if (!enter_test_case ()) { return; }
         var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
         dbus.up ();
         try {
@@ -276,6 +286,7 @@ int main (string[] args) {
     });
 
     Test.add_func ("/display-rotate/restore-during-apply", () => {
+        if (!enter_test_case ()) { return; }
         var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
         dbus.up ();
         try {
@@ -336,6 +347,7 @@ int main (string[] args) {
     });
 
     Test.add_func ("/display-rotate/unavailable", () => {
+        if (!enter_test_case ()) { return; }
         var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
         dbus.up ();
         bool? available = null;
@@ -352,6 +364,7 @@ int main (string[] args) {
     });
 
     Test.add_func ("/display-rotate/dual-monitor-transform", () => {
+        if (!enter_test_case ()) { return; }
         var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
         dbus.up ();
         try {
@@ -416,6 +429,7 @@ int main (string[] args) {
     });
 
     Test.add_func ("/display-rotate/empty-logicals-no-apply", () => {
+        if (!enter_test_case ()) { return; }
         var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
         dbus.up ();
         try {
@@ -478,6 +492,7 @@ int main (string[] args) {
     });
 
     Test.add_func ("/display-rotate/missing-current-mode", () => {
+        if (!enter_test_case ()) { return; }
         var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
         dbus.up ();
         try {
