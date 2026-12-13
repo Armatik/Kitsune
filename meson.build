@@ -23,6 +23,11 @@ conf.set('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))
 
 if get_option('vala').enabled()
   add_languages('c', 'vala', native: false)
+  # The macOS media bridge is Objective-C (.m); clang only compiles it when
+  # the objc language is enabled, so register it on darwin explicitly.
+  if host_machine.system() == 'darwin'
+    add_languages('objc', native: false)
+  endif
 endif
 
 subdir('src')

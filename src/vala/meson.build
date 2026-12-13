@@ -54,15 +54,11 @@ kitsune_vala_resources = gnome.compile_resources(
   extra_args: ['--manual-register'],
 )
 
-# The macOS media bridge is Objective-C (.m) and is compiled by the objc
-# language registered in the root meson.build; -x only pins the language
-# for the few non-objc C sources that share this c_args list.
-if host_machine.system() == 'darwin'
-  kitsune_vala_c_args = ['-DGETTEXT_PACKAGE="kitsune"',
-                         '-x', 'c']
-else
-  kitsune_vala_c_args = ['-DGETTEXT_PACKAGE="kitsune"']
-endif
+# The macOS media bridge is Objective-C (.m). The objc language is
+# registered in the root meson.build (darwin only); the .m file is added to
+# kitsune_platform_c_sources there and compiled by meson's objc compiler,
+# so this shared c_args list stays plain C for the remaining sources.
+kitsune_vala_c_args = ['-DGETTEXT_PACKAGE="kitsune"']
 
 kitsune_vala_lib = static_library('kitsune-vala-lib',
   'application.vala',

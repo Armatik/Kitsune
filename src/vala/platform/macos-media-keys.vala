@@ -71,10 +71,30 @@ namespace Kitsune {
          * the trampoline mutex against the main-thread clear(). */
         public weak MacOsMediaKeys? owner;
         public Mutex mutex = Mutex ();
-        /* Ids of queued idle sources, removed on clear(). */
+        /* Queued idle sources, destroyed on clear(); fired entries are
+         * pruned by the closures themselves so the array does not grow for
+         * the whole session. */
         public GLib.Source[] pending = {};
         public int pending_count = 0;
+        /* References held by in-flight dispatch closures; the trampoline is
+         * deleted only when this drops to zero, so a closure that already
+         * passed the weak-owner check can still touch t safely. */
+        public int inflight = 0;
+
+        /* Actual deallocation. Vala's [Compact] classes are g_slice_new0'd
+         * and never freed automatically, and `delete` is not supported for
+         * them, so destroy() releases the fields and the slice itself. */
+        [CCode (instance_pos = -1)]
+        public void destroy () {
+            for (int i = 0; i < pending_count; i++) {
+                pending[i].destroy ();
+            }
+            pending = {};
+            pending_count = 0;
+            GLib.Slice.free (sizeof (Trampoline*), this);
+        }
     }
+
 
     public class MacOsMediaKeys : Object {
         /* Debounce windows in microseconds, matching GLib.get_monotonic_time
@@ -190,21 +210,27 @@ namespace Kitsune {
             }
             t.pending = {};
             t.pending_count = 0;
+            var delete_now = t.inflight == 0;
             t.mutex.unlock ();
+            if (delete_now) {
+                t.destroy ();
+            }
         }
 
-        /* Queue an idle closure bound to the trampoline; the closure checks
-         * the weak owner under the mutex, so a concurrent clear() can only
-         * make it a no-op, never use freed memory. */
-        private static void queue_idle (Trampoline t, owned GLib.SourceFunc func) {
+        /* Queue an idle closure bound to the trampoline. The closure takes
+         * an inflight reference under the mutex; clear() only deletes the
+         * trampoline when no closure is in flight, so the weak-owner check
+         * inside the closure can never race a free. `prune` removes the
+         * fired source from the pending list so the array does not grow for
+         * the whole session. */
+        private static void queue_idle (Trampoline t, GLib.Source source,
+                                        owned GLib.SourceFunc func) {
             t.mutex.lock ();
-            var source = new GLib.IdleSource ();
+            t.inflight++;
             source.set_callback ((owned) func);
             source.attach (null);
-            if (t.pending == null) {
-                t.pending = new GLib.Source[8];
-            } else if (t.pending_count == t.pending.length) {
-                var grown = new GLib.Source[t.pending.length * 2];
+            if (t.pending_count == t.pending.length) {
+                var grown = new GLib.Source[(t.pending.length + 1) * 2];
                 for (int i = 0; i < t.pending_count; i++) {
                     grown[i] = t.pending[i];
                 }
@@ -212,6 +238,33 @@ namespace Kitsune {
             }
             t.pending[t.pending_count++] = source;
             t.mutex.unlock ();
+        }
+
+        /* Remove one fired source from the pending list. Called from the
+         * idle closure itself (main context), so the list is only ever
+         * touched here and in clear()/queue_idle() under the same mutex. */
+        private static void prune_pending (Trampoline t, GLib.Source source) {
+            t.mutex.lock ();
+            for (int i = 0; i < t.pending_count; i++) {
+                if (t.pending[i] == source) {
+                    t.pending[i] = t.pending[--t.pending_count];
+                    t.pending[t.pending_count] = null;
+                    break;
+                }
+            }
+            t.mutex.unlock ();
+        }
+
+        /* Release the inflight reference; deletes the trampoline when this
+         * was the last one and clear() already dropped its owner. */
+        private static void release_idle (Trampoline t) {
+            t.mutex.lock ();
+            t.inflight--;
+            var delete_now = t.inflight == 0 && t.owner == null;
+            t.mutex.unlock ();
+            if (delete_now) {
+                t.destroy ();
+            }
         }
 
         /* Static trampolines: invoked by the bridge on MediaPlayer's queue,
@@ -247,19 +300,23 @@ namespace Kitsune {
             if (t == null) {
                 return;
             }
-            queue_idle (t, () => {
+            var source = new GLib.IdleSource ();
+            queue_idle (t, source, () => {
                 t.mutex.lock ();
                 var owner = t.owner;
                 if (owner == null) {
                     t.mutex.unlock ();
+                    release_idle (t);
                     return false;
                 }
                 var now = GLib.get_monotonic_time ();
                 if (now - owner.last_play_pause < PLAY_PAUSE_DEBOUNCE_US) {
                     t.mutex.unlock ();
+                    release_idle (t);
                     return false;
                 }
                 owner.last_play_pause = now;
+                t.mutex.unlock ();
                 if (is_play) {
                     if (owner.on_play != null) {
                         owner.on_play ();
@@ -267,6 +324,8 @@ namespace Kitsune {
                 } else if (owner.on_pause != null) {
                     owner.on_pause ();
                 }
+                prune_pending (t, source);
+                release_idle (t);
                 return false;
             });
         }
@@ -275,22 +334,28 @@ namespace Kitsune {
             if (t == null) {
                 return;
             }
-            queue_idle (t, () => {
+            var source = new GLib.IdleSource ();
+            queue_idle (t, source, () => {
                 t.mutex.lock ();
                 var owner = t.owner;
                 if (owner == null) {
                     t.mutex.unlock ();
+                    release_idle (t);
                     return false;
                 }
                 var now = GLib.get_monotonic_time ();
                 if (now - owner.last_toggle < TOGGLE_DEBOUNCE_US) {
                     t.mutex.unlock ();
+                    release_idle (t);
                     return false;
                 }
                 owner.last_toggle = now;
+                t.mutex.unlock ();
                 if (owner.on_toggle != null) {
                     owner.on_toggle ();
                 }
+                prune_pending (t, source);
+                release_idle (t);
                 return false;
             });
         }
@@ -299,13 +364,16 @@ namespace Kitsune {
             if (t == null) {
                 return;
             }
-            queue_idle (t, () => {
+            var source = new GLib.IdleSource ();
+            queue_idle (t, source, () => {
                 t.mutex.lock ();
                 var owner = t.owner;
                 if (owner == null) {
                     t.mutex.unlock ();
+                    release_idle (t);
                     return false;
                 }
+                t.mutex.unlock ();
                 if (is_next) {
                     if (owner.on_next != null) {
                         owner.on_next ();
@@ -313,22 +381,31 @@ namespace Kitsune {
                 } else if (owner.on_prev != null) {
                     owner.on_prev ();
                 }
+                prune_pending (t, source);
+                release_idle (t);
                 return false;
             });
         }
 
         private static void dispatch_seek (Trampoline t, double position) {
-            if (t == null || t.owner == null) {
+            if (t == null) {
                 return;
             }
-            var owner = t.owner;
-            GLib.Idle.add (() => {
+            var source = new GLib.IdleSource ();
+            queue_idle (t, source, () => {
+                t.mutex.lock ();
+                var owner = t.owner;
                 if (owner == null) {
+                    t.mutex.unlock ();
+                    release_idle (t);
                     return false;
                 }
+                t.mutex.unlock ();
                 if (owner.on_seek != null) {
                     owner.on_seek (position);
                 }
+                prune_pending (t, source);
+                release_idle (t);
                 return false;
             });
         }
