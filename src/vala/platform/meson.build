@@ -7,6 +7,7 @@ kitsune_platform_c_sources = files()
 if host_machine.system() == 'linux'
   kitsune_platform_sources += files('secret-token-store.vala')
 elif host_machine.system() == 'darwin'
-  kitsune_platform_sources += files('macos-media-keys.vala')
-  kitsune_platform_c_sources = files('macos-media-bridge.c')
+  kitsune_platform_sources += files('macos-media-keys.vala',
+                                    'keychain-token-store.vala')
+  kitsune_platform_c_sources += files('macos-media-bridge.m')
 endif

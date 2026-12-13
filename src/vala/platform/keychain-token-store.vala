@@ -36,9 +36,13 @@ namespace Kitsune {
         // The SecItem bridge is synchronous and cannot be interrupted, so
         // each call runs on a worker thread while the async facade waits
         // cooperatively on the cancellable. A hung securityd call therefore
-        // surfaces as TIMEOUT after OPERATION_TIMEOUT_MS instead of blocking
-        // the caller forever; the abandoned worker thread is reclaimed when
-        // its SecItem call eventually returns.
+        // surfaces as TIMEOUT after OPERATION_TIMEOUT_MS without blocking the
+        // caller: the worker is released (not joined) and finishes on its own,
+        // freeing any buffer it allocated. The completion source is attached
+        // to the caller's context captured before the thread starts, so the
+        // wait works under Adw.Application and custom main contexts too.
+        // Calls are not serialized; concurrent operations on one store are
+        // last-writer-wins, which is harmless for a single session token.
         private async int run_bridge (BridgeOperation operation,
                                       string failure_verb) throws TokenStoreError {
             var cancellable = new Cancellable ();
@@ -46,12 +50,13 @@ namespace Kitsune {
             var done = false;
             var status = 0;
             var thread_error = (GLib.Error?) null;
+            var caller_context = MainContext.get_thread_default ();
 
             timeout.set_callback (() => {
                 cancellable.cancel ();
                 return Source.REMOVE;
             });
-            timeout.attach (MainContext.get_thread_default ());
+            timeout.attach (caller_context);
 
             var thread = new Thread<void*> ("keychain-bridge", () => {
                 try {
@@ -59,10 +64,12 @@ namespace Kitsune {
                 } catch (GLib.Error error) {
                     thread_error = error;
                 }
-                Idle.add (() => {
+                var complete = new IdleSource ();
+                complete.set_callback (() => {
                     done = true;
                     return Source.REMOVE;
                 });
+                complete.attach (caller_context);
                 return null;
             });
 
@@ -71,19 +78,18 @@ namespace Kitsune {
                 source.set_callback (() => {
                     return Source.REMOVE;
                 });
-                source.attach (MainContext.get_thread_default ());
-                var context = MainContext.get_thread_default ();
-                while (context.pending ()) {
-                    context.iteration (false);
+                source.attach (caller_context);
+                while (caller_context.pending ()) {
+                    caller_context.iteration (false);
                 }
                 source.destroy ();
             }
             timeout.destroy ();
-            thread.join ();
 
             if (!done) {
                 throw new TokenStoreError.TIMEOUT ("Keychain %s timed out".printf (failure_verb));
             }
+            thread.join ();
             if (thread_error != null) {
                 throw new TokenStoreError.BACKEND ("Keychain %s failed: %s",
                                                    failure_verb, thread_error.message);
