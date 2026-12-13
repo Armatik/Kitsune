@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 10:03+0300\n"
+"POT-Creation-Date: 2026-12-13 10:26+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -134,7 +134,7 @@ msgstr "О Кицунэ"
 
 #: src/kitsune/window.py:485 src/kitsune/window.py:1140
 #: src/kitsune/window.py:1181 src/kitsune/window.py:1194
-#: src/kitsune/ui/auth_dialog.blp:77
+#: src/kitsune/ui/auth_dialog.blp:77 src/vala/ui/auth-rows.vala:39
 msgid "Login"
 msgstr "Войти"
 
@@ -1292,6 +1292,44 @@ msgstr "Пароль для '%s' в '%s'"
 #: src/vala/storage/library.vala:124 src/vala/window.vala:1037
 msgid "Library storage is read-only"
 msgstr "Хранилище библиотеки доступно только для чтения"
+
+#: src/vala/storage/library.vala:157 src/vala/storage/library.vala:225
+#: src/vala/storage/library.vala:295 src/vala/storage/library.vala:312
+#: src/vala/storage/library.vala:337 src/vala/storage/library.vala:369
+#: src/vala/storage/library.vala:387 src/vala/storage/library.vala:439
+#: src/vala/storage/library.vala:472 src/vala/storage/library.vala:493
+#: src/vala/storage/library.vala:546 src/vala/storage/library.vala:602
+#: src/vala/storage/library.vala:625 src/vala/storage/library.vala:631
+#: src/vala/storage/library.vala:678 src/vala/storage/library.vala:711
+#, c-format
+msgid "Could not save library data: %s"
+msgstr "Не удалось сохранить данные библиотеки: %s"
+
+#: src/vala/storage/release-cache.vala:58
+#, c-format
+msgid "Could not update episode index: %s"
+msgstr "Не удалось обновить индекс серий: %s"
+
+#: src/vala/storage/release-cache.vala:64
+#, c-format
+msgid "Could not update search index: %s"
+msgstr "Не удалось обновить поисковый индекс: %s"
+
+#: src/vala/storage/atomic-file-writer.vala:27
+msgid "Target has no parent directory"
+msgstr "У целевого файла нет родительского каталога"
+
+#: src/vala/storage/atomic-file-writer.vala:36
+msgid "Could not find an existing parent directory"
+msgstr "Не удалось найти существующий родительский каталог"
+
+#: src/vala/storage/atomic-file-writer.vala:47
+msgid "Atomic writes require local file paths"
+msgstr "Атомарная запись требует локальных путей к файлам"
+
+#: src/vala/storage/atomic-file-writer.vala:67
+msgid "Write made no progress"
+msgstr "Запись не продвинулась"
 
 #: src/vala/storage/tags-store.vala:288
 #, c-format

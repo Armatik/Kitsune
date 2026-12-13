@@ -154,7 +154,7 @@ namespace Kitsune {
             try {
                 tags_store.save (next);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             tags_changed (release_id);
@@ -222,7 +222,7 @@ namespace Kitsune {
             try {
                 tags_store.save (snapshot);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             tags_changed (release_id);
@@ -292,7 +292,7 @@ namespace Kitsune {
             try {
                 tags_store.save (added ?? working);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             tags_changed (release_id);
@@ -309,7 +309,7 @@ namespace Kitsune {
             try {
                 tags_store.save (next);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return null;
             }
             // create_tag appends; the last tag is the created one.
@@ -334,7 +334,7 @@ namespace Kitsune {
             try {
                 tags_store.save (next);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             foreach (var release_id in tag.get_releases ()) {
@@ -366,7 +366,7 @@ namespace Kitsune {
                     return false;
                 }
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             after_position_write (release_id, position, meta);
@@ -384,7 +384,7 @@ namespace Kitsune {
             try {
                 positions.mark_completed (release_id, ordinal, episode_id);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             after_position_write (release_id, -1.0, meta);
@@ -436,7 +436,7 @@ namespace Kitsune {
             try {
                 positions.mark_completed_many (release.id, marks);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             positions_changed (release.id);
@@ -469,7 +469,7 @@ namespace Kitsune {
                     return false;
                 }
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             positions_changed (release.id);
@@ -490,7 +490,7 @@ namespace Kitsune {
             try {
                 scan_store.record_scan_time (now);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
             }
             return result;
         }
@@ -543,7 +543,7 @@ namespace Kitsune {
             try {
                 tags_store.save (snapshot);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             tags_changed (release_id);
@@ -599,7 +599,7 @@ namespace Kitsune {
                         tags_changed (release_id);
                     }
                 } catch (GLib.Error error) {
-                    storage_warning (error.message);
+                    storage_warning (_("Could not save library data: %s").printf (error.message));
                     ok = false;
                 }
             } else if (!state.can_write) {
@@ -622,13 +622,13 @@ namespace Kitsune {
                     }
                 }
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 ok = false;
             }
             try {
                 episode_index.clear ();
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 ok = false;
             }
             return ok;
@@ -675,7 +675,7 @@ namespace Kitsune {
             try {
                 positions.clear_all ();
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             positions_changed (0);
@@ -708,7 +708,7 @@ namespace Kitsune {
             try {
                 tags_store.save (TagsStore.builtin_defaults_snapshot ());
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not save library data: %s").printf (error.message));
                 return false;
             }
             tags_changed (0);

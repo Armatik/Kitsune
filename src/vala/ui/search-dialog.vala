@@ -740,7 +740,7 @@ namespace Kitsune {
             var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             box.add_css_class ("search-result");
             box.append (make_tag_icon (tag, 28));
-            box.append (centered_label_box (tag.name));
+            box.append (centered_label_box (TagStyle.display_name (tag)));
             int count = tag.get_releases ().length;
             if (count > 0) {
                 box.append (count_label (count));

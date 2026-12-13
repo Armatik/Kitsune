@@ -33,6 +33,8 @@ src/vala/ui/profile-view.vala
 src/vala/ui/tag-style.vala
 src/vala/platform/secret-token-store.vala
 src/vala/storage/library.vala
+src/vala/storage/release-cache.vala
+src/vala/storage/atomic-file-writer.vala
 src/vala/storage/tags-store.vala
 src/vala/application.vala
 src/vala/window.vala
@@ -44,6 +46,7 @@ src/vala/storage/pending-queue-store.vala
 src/vala/storage/episode-index-store.vala
 src/vala/ui/adult-content-policy.vala
 src/vala/ui/auth-dialog.vala
+src/vala/ui/auth-rows.vala
 src/vala/ui/confirmation-dialog.vala
 src/vala/ui/create-tag-dialog.vala
 src/vala/ui/episode-flows.vala

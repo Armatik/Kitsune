@@ -24,7 +24,7 @@ namespace Kitsune {
         public void write_bytes (GLib.File target, GLib.Bytes contents) throws GLib.Error {
             var parent = target.get_parent ();
             if (parent == null) {
-                throw new GLib.IOError.FAILED ("Target has no parent directory");
+                throw new GLib.IOError.FAILED (_("Target has no parent directory"));
             }
 
             GLib.File[] missing_parents = {};
@@ -33,7 +33,7 @@ namespace Kitsune {
                 missing_parents += ancestor;
                 var next = ancestor.get_parent ();
                 if (next == null) {
-                    throw new GLib.IOError.FAILED ("Could not find an existing parent directory");
+                    throw new GLib.IOError.FAILED (_("Could not find an existing parent directory"));
                 }
                 ancestor = next;
             }
@@ -44,7 +44,7 @@ namespace Kitsune {
             var directory = parent.get_path ();
             var destination = target.get_path ();
             if (directory == null || destination == null) {
-                throw new GLib.IOError.FAILED ("Atomic writes require local file paths");
+                throw new GLib.IOError.FAILED (_("Atomic writes require local file paths"));
             }
 
             int fd = -1;
@@ -64,7 +64,7 @@ namespace Kitsune {
                         throw error;
                     }
                     if (written <= 0) {
-                        throw new GLib.IOError.FAILED ("Write made no progress");
+                        throw new GLib.IOError.FAILED (_("Write made no progress"));
                     }
                     offset += (size_t) written;
                 }

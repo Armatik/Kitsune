@@ -352,7 +352,8 @@ private void test_search_dialog_static_controls_are_localized () {
         var server = new AuthLocalizationServer ();
         var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url, "test"));
         var images = new Kitsune.ImageLoader (GLib.File.new_for_path (directory).get_child ("images"));
-        var dialog = new Kitsune.SearchDialog (client, images, null, localization_memory_settings ());
+        var library = make_localization_library (directory);
+        var dialog = new Kitsune.SearchDialog (client, images, library, localization_memory_settings ());
         var host = new Gtk.Window ();
         host.present ();
         dialog.prepare_for_present ();
@@ -362,12 +363,46 @@ private void test_search_dialog_static_controls_are_localized () {
         assert (entry != null);
         assert (entry.placeholder_text == (russian ? "Поиск аниме..." : "Search anime..."));
         assert (find_localization_button (dialog, russian ? "Отмена" : "Cancel") != null);
+        dialog.set_query ("fav");
+        assert (find_localization_label (dialog, russian ? "Избранное" : "Favorites") != null);
         dialog.close_for_navigation ();
         host.destroy ();
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
     }
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_write_failure_warning_is_localized () {
+    var directory = GLib.DirUtils.make_tmp ("kitsune-i18n-write-warning-XXXXXX");
+    var paths = StoragePaths.for_profile (directory, directory, "kitsune-test");
+    paths.data_dir.make_directory_with_parents ();
+    var library = new Library (paths);
+    string? emitted = null;
+    library.storage_warning.connect ((warning) => { emitted = warning; });
+    try {
+        paths.data_dir.set_attribute_uint32 ("unix::mode", 0500, GLib.FileQueryInfoFlags.NONE);
+        assert (!library.toggle_favorite (42));
+        paths.data_dir.set_attribute_uint32 ("unix::mode", 0700, GLib.FileQueryInfoFlags.NONE);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    assert (emitted != null);
+    assert (emitted.has_prefix (russian
+        ? "Не удалось сохранить данные библиотеки: " : "Could not save library data: "));
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_atomic_writer_errors_are_localized () {
+    string expected = russian
+        ? "У целевого файла нет родительского каталога" : "Target has no parent directory";
+    try {
+        new AtomicFileWriter ().write_bytes (GLib.File.new_for_path (""),
+            new GLib.Bytes ("data".data));
+        assert_not_reached ();
+    } catch (GLib.Error error) {
+        assert (error.message == expected);
+    }
 }
 
 private void test_preferences_static_labels_and_native_quality_are_localized () {
@@ -495,6 +530,8 @@ public int main (string[] args) {
     Test.add_func ("/localization/builtin-display-only", test_builtin_display_does_not_mutate_identity);
     Test.add_func ("/localization/secret-label", test_secret_label_is_localized);
     Test.add_func ("/localization/storage-warning", test_storage_warning_is_localized);
+    Test.add_func ("/localization/write-failure-warning", test_write_failure_warning_is_localized);
+    Test.add_func ("/localization/atomic-writer-errors", test_atomic_writer_errors_are_localized);
     Test.add_func ("/localization/auth-dialog-api-error-toast",
         test_auth_dialog_api_error_toast_is_localized);
     Test.add_func ("/localization/auth-dialog-session-error-toast",

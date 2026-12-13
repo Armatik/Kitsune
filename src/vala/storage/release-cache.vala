@@ -55,13 +55,13 @@ namespace Kitsune {
             try {
                 index.add_from_release_data (release_id, raw);
             } catch (GLib.Error error) {
-                storage_warning (error.message);
+                storage_warning (_("Could not update episode index: %s").printf (error.message));
             }
             if (search_index != null) {
                 try {
                     search_index.index_release (release_id, raw);
                 } catch (GLib.Error error) {
-                    storage_warning (error.message);
+                    storage_warning (_("Could not update search index: %s").printf (error.message));
                 }
             }
         }
