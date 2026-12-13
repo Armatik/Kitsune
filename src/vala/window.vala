@@ -42,6 +42,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     public ApiClient client { get; construct; }
     public ImageLoader image_loader { get; construct; }
+    public ImageLoader? preview_image_loader { get; construct; }
+    public PlayerBackend? player_backend { get; construct; }
     public Library? library { get; construct; }
     public GLib.Settings? settings { get; construct; }
     public SessionManager? session { get; construct; }
@@ -104,9 +106,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     public Window (ApiClient client, ImageLoader image_loader,
                    Library? library = null, GLib.Settings? settings = null,
-                   SessionManager? session = null, SyncEngine? sync = null) {
+                   SessionManager? session = null, SyncEngine? sync = null,
+                   ImageLoader? preview_image_loader = null,
+                   PlayerBackend? player_backend = null) {
         Object (client: client, image_loader: image_loader, library: library, settings: settings,
-                session: session, sync: sync);
+                session: session, sync: sync, preview_image_loader: preview_image_loader,
+                player_backend: player_backend);
     }
 
     construct {
@@ -146,9 +151,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         );
 
-        var preferences = new GLib.SimpleAction ("preferences", null);
-        preferences.activate.connect (() => { show_preferences (); });
-        add_action (preferences);
         var search = new GLib.SimpleAction ("search", null);
         search.activate.connect (() => { on_search_clicked (); });
         add_action (search);
@@ -851,7 +853,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             return;
         }
         if (active_preferences_dialog == null) {
-            var dialog = new PreferencesWindow (settings, library, image_loader, image_loader, sync);
+            var dialog = new PreferencesWindow (settings, library, image_loader,
+                preview_image_loader ?? image_loader, sync);
             active_preferences_dialog = dialog;
             connect_preferences_dialog (this, dialog);
         }
@@ -868,7 +871,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     private void do_play_episode (Kitsune.Release release, Kitsune.Episode episode) {
         if (settings == null) { return; }
-        var view = new Kitsune.PlayerView (release, episode, library, sync, settings);
+        var view = new Kitsune.PlayerView (release, episode, library, sync, settings, player_backend);
         view.toast_requested.connect (add_toast);
         active_player_view = view;
         active_player = view.player_backend;
@@ -895,7 +898,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     private void do_show_release (Release release) {
         var view = new ReleaseView (release, client, image_loader, library,
-            settings, null, this, null, null, adult_policy);
+            settings, preview_image_loader ?? image_loader, this, null, null, adult_policy);
         view.episode_activated.connect (play_episode);
         view.related_activated.connect (show_release);
         view.genre_activated.connect (show_search_genre);

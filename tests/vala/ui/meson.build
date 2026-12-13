@@ -348,3 +348,20 @@ test('vala_adult_gating', vala_adult_gating_tests,
   timeout: 120,
   is_parallel: false,
 )
+
+vala_application_actions_tests = executable('vala-application-actions-tests',
+  'test_application_actions.vala',
+  kitsune_vala_resources,
+  vala_catalog_test_server,
+  store_test_utils_mirror,
+  vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_application_actions', vala_application_actions_tests,
+  env: vala_test_env,
+  depends: vala_test_schemas,
+  timeout: 120,
+  is_parallel: false,
+)

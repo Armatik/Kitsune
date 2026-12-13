@@ -32,6 +32,7 @@ public class Kitsune.ValaApplication : Adw.Application {
 
     private static bool resources_registered = false;
     private Kitsune.Window? main_window = null;
+    private Adw.AboutDialog? active_about_dialog = null;
 
     public ValaApplication () {
         Object (application_id: "net.armatik.Kitsune.Devel");
@@ -58,9 +59,60 @@ public class Kitsune.ValaApplication : Adw.Application {
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         );
 
+        var preferences = new GLib.SimpleAction ("preferences", null);
+        preferences.activate.connect (() => {
+            if (main_window != null) {
+                main_window.show_preferences ();
+            }
+        });
+        add_action (preferences);
+
         var about = new GLib.SimpleAction ("about", null);
-        about.activate.connect (() => {});
+        about.activate.connect (show_about);
         add_action (about);
+
+        var quit = new GLib.SimpleAction ("quit", null);
+        quit.activate.connect (() => {
+            if (main_window != null) {
+                main_window.close ();
+            }
+        });
+        add_action (quit);
+        set_accels_for_action ("app.quit", { "<primary>q" });
+    }
+
+    private void show_about () {
+        if (active_about_dialog != null) {
+            active_about_dialog.present (active_window ?? main_window);
+            return;
+        }
+        var dialog = new Adw.AboutDialog () {
+            application_name = "Kitsune",
+            application_icon = "net.armatik.Kitsune",
+            version = "1.0.0",
+            developer_name = "Armatik",
+            license_type = Gtk.License.GPL_3_0,
+            website = "https://altlinux.space/alt-gnome/Kitsune",
+            issue_url = "https://altlinux.space/alt-gnome/Kitsune/issues",
+            comments = "Libadwaita client for watching anime from AniLiberty"
+        };
+        dialog.add_link ("Telegram Channel", "https://t.me/kitsune_linux");
+        dialog.add_link ("Telegram Chat", "https://t.me/kitsune_linux_chat");
+        dialog.add_link ("AniLiberty Website", "https://anilibria.top");
+        dialog.add_link ("AniLiberty Telegram", "https://t.me/anilibria");
+        dialog.add_link ("AniLiberty VK", "https://vk.com/anilibria");
+        dialog.add_acknowledgement_section ("Uses", { "AniLiberty API https://anilibria.top/api/docs/v1" });
+        active_about_dialog = dialog;
+        var application_reference = GLib.WeakRef (this);
+        var dialog_reference = GLib.WeakRef (dialog);
+        dialog.closed.connect (() => {
+            var application = (ValaApplication?) application_reference.get ();
+            var closed = (Adw.AboutDialog?) dialog_reference.get ();
+            if (application != null && application.active_about_dialog == closed) {
+                application.active_about_dialog = null;
+            }
+        });
+        dialog.present (active_window ?? main_window);
     }
 
     protected override void activate () {
@@ -68,8 +120,8 @@ public class Kitsune.ValaApplication : Adw.Application {
             string base_url = GLib.Environment.get_variable ("KITSUNE_API_BASE_URL") ?? Kitsune.ApiClient.BASE_URL;
             var transport = new Kitsune.ApiTransport (base_url, "1.0.0");
             var client = new Kitsune.ApiClient (transport);
-            var cache_root = GLib.File.new_build_filename (
-                GLib.Environment.get_user_cache_dir (), "kitsune-devel", "posters"
+            var cache_base = GLib.File.new_build_filename (
+                GLib.Environment.get_user_cache_dir (), "kitsune-devel"
             );
             GLib.Settings? preferences = null;
             Kitsune.Library? library = null;
@@ -108,8 +160,10 @@ public class Kitsune.ValaApplication : Adw.Application {
                     }
                 });
             }
-            main_window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache_root),
-                library, preferences, session, sync) {
+            main_window = new Kitsune.Window (client,
+                new Kitsune.ImageLoader (cache_base.get_child ("posters")),
+                library, preferences, session, sync,
+                new Kitsune.ImageLoader (cache_base.get_child ("previews"))) {
                 application = this
             };
         }
