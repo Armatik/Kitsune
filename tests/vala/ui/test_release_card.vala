@@ -279,6 +279,28 @@ private void test_badges_overflow_and_live_library_updates () {
     remove_tree (cache);
 }
 
+private void test_osd_symbolic_color_ignores_light_theme () {
+    var manager = Adw.StyleManager.get_default ();
+    var previous_scheme = manager.color_scheme;
+    manager.color_scheme = Adw.ColorScheme.FORCE_LIGHT;
+    var planned = new Kitsune.Tag ("planned", "Planned", "symbolic", "starred-symbolic",
+        true, 0, new int[0]);
+    assert (Kitsune.TagStyle.resolved_color (planned) == "#1c71d8");
+    assert (Kitsune.TagStyle.resolved_color (planned, true) == "#62a0ea");
+
+    var extra = new Json.Object ();
+    extra.set_string_member ("color", "#123456");
+    var extra_node = new Json.Node (Json.NodeType.OBJECT);
+    extra_node.set_object (extra);
+    var custom = new Kitsune.Tag ("custom", "Custom", "symbolic", "starred-symbolic",
+        false, 0, new int[0], extra_node);
+    assert (Kitsune.TagStyle.resolved_color (custom, true) == "#123456");
+    var fallback = new Kitsune.Tag ("fallback", "Fallback", "symbolic", "starred-symbolic",
+        false, 0, new int[0]);
+    assert (Kitsune.TagStyle.resolved_color (fallback, true) == null);
+    manager.color_scheme = previous_scheme;
+}
+
 private void test_disposed_card_ignores_membership_callbacks () {
     var cache = temporary_cache ();
     var library = temporary_library ();
@@ -306,6 +328,7 @@ public int main (string[] args) {
     Test.add_func ("/release-card/preview-fallback", test_preview_is_used_and_poster_error_keeps_it);
     Test.add_func ("/release-card/poster-error", test_poster_error_shows_placeholder);
     Test.add_func ("/release-card/badges-overflow-live-updates", test_badges_overflow_and_live_library_updates);
+    Test.add_func ("/release-card/osd-symbolic-light-theme", test_osd_symbolic_color_ignores_light_theme);
     Test.add_func ("/release-card/disposed-membership-callback", test_disposed_card_ignores_membership_callbacks);
     return Test.run ();
 }

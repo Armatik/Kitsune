@@ -43,8 +43,8 @@ namespace Kitsune {
             return collection_name (tag.id);
         }
 
-        public static string? resolved_color (Tag tag) {
-            bool dark = Adw.StyleManager.get_default ().dark;
+        public static string? resolved_color (Tag tag, bool on_osd = false) {
+            bool dark = on_osd || Adw.StyleManager.get_default ().dark;
             switch (tag.id) {
                 case "favorites": return dark ? "#f6d32d" : "#e5a50a";
                 case "watching": return "#dc8add";
@@ -82,7 +82,7 @@ namespace Kitsune {
             return circle;
         }
 
-        public static Gtk.Widget create_icon (Tag tag, int pixel_size) {
+        public static Gtk.Widget create_icon (Tag tag, int pixel_size, bool on_osd = false) {
             if (tag.icon_type == "emoji") {
                 return new Gtk.Label (tag.icon_value);
             }
@@ -91,7 +91,7 @@ namespace Kitsune {
                     pixel_size = pixel_size,
                     valign = Gtk.Align.CENTER
                 };
-                var color = resolved_color (tag);
+                var color = resolved_color (tag, on_osd);
                 if (color != null) {
                     var css = new Gtk.CssProvider ();
                     css.load_from_string ("image { color: %s; }".printf (color));

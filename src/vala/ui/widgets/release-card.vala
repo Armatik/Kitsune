@@ -120,11 +120,11 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
         pill.add_css_class ("tag-badge-pill");
         int visible_count = int.min (3, tags.length);
         for (int index = 0; index < visible_count; index++) {
-            var icon = Kitsune.TagStyle.create_icon (tags[index], 16);
+            var icon = Kitsune.TagStyle.create_icon (tags[index], 16, true);
             if (tags[index].icon_type == "emoji") {
                 icon.add_css_class ("tag-badge-emoji");
             } else if (tags[index].icon_type == "symbolic"
-                       && Kitsune.TagStyle.resolved_color (tags[index]) == null) {
+                       && Kitsune.TagStyle.resolved_color (tags[index], true) == null) {
                 icon.add_css_class ("tag-badge-fallback-fg");
             }
             pill.append (icon);
