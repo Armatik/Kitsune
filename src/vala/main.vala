@@ -11,7 +11,11 @@ public int main (string[] args) {
     }
 
     GLib.Intl.setlocale (GLib.LocaleCategory.ALL, "");
-    GLib.Intl.bindtextdomain (GETTEXT_PACKAGE, LOCALEDIR);
+    var locale_dir = GLib.Environment.get_variable ("KITSUNE_LOCALEDIR");
+    if (locale_dir == null || locale_dir == "") {
+        locale_dir = LOCALEDIR;
+    }
+    GLib.Intl.bindtextdomain (GETTEXT_PACKAGE, locale_dir);
     GLib.Intl.bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
     GLib.Intl.textdomain (GETTEXT_PACKAGE);
 
