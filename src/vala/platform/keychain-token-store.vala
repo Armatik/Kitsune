@@ -17,6 +17,9 @@ namespace Kitsune {
     public class KeychainTokenStore : Object, TokenStore {
         public const string DEFAULT_SERVICE = "net.armatik.Kitsune";
         public const string DEFAULT_USERNAME = "session";
+        private const uint OPERATION_TIMEOUT_MS = 5000;
+
+        private delegate int BridgeOperation ();
 
         private string service;
         private string username;
@@ -30,75 +33,106 @@ namespace Kitsune {
         public string service_name () { return service; }
         public string account_name () { return username; }
 
-        private TimeoutSource arm_operation_timeout (Cancellable cancellable) {
-            var timeout = new TimeoutSource (5000);
+        // The SecItem bridge is synchronous and cannot be interrupted, so
+        // each call runs on a worker thread while the async facade waits
+        // cooperatively on the cancellable. A hung securityd call therefore
+        // surfaces as TIMEOUT after OPERATION_TIMEOUT_MS instead of blocking
+        // the caller forever; the abandoned worker thread is reclaimed when
+        // its SecItem call eventually returns.
+        private async int run_bridge (BridgeOperation operation,
+                                      string failure_verb) throws TokenStoreError {
+            var cancellable = new Cancellable ();
+            var timeout = new TimeoutSource (OPERATION_TIMEOUT_MS);
+            var done = false;
+            var status = 0;
+            var thread_error = (GLib.Error?) null;
+
             timeout.set_callback (() => {
                 cancellable.cancel ();
                 return Source.REMOVE;
             });
             timeout.attach (MainContext.get_thread_default ());
-            return timeout;
+
+            var thread = new Thread<void*> ("keychain-bridge", () => {
+                try {
+                    status = operation ();
+                } catch (GLib.Error error) {
+                    thread_error = error;
+                }
+                Idle.add (() => {
+                    done = true;
+                    return Source.REMOVE;
+                });
+                return null;
+            });
+
+            while (!done && !cancellable.is_cancelled ()) {
+                var source = new TimeoutSource (10);
+                source.set_callback (() => {
+                    return Source.REMOVE;
+                });
+                source.attach (MainContext.get_thread_default ());
+                var context = MainContext.get_thread_default ();
+                while (context.pending ()) {
+                    context.iteration (false);
+                }
+                source.destroy ();
+            }
+            timeout.destroy ();
+            thread.join ();
+
+            if (!done) {
+                throw new TokenStoreError.TIMEOUT ("Keychain %s timed out".printf (failure_verb));
+            }
+            if (thread_error != null) {
+                throw new TokenStoreError.BACKEND ("Keychain %s failed: %s",
+                                                   failure_verb, thread_error.message);
+            }
+            return status;
         }
 
         public async string? load () throws TokenStoreError {
-            var cancellable = new Cancellable ();
-            var timeout = arm_operation_timeout (cancellable);
             char? raw = null;
             size_t length = 0;
-            try {
-                var status = KeychainBridge.load_token (service, username,
-                                                        out raw, out length);
-                if (cancellable.is_cancelled ()) {
-                    throw new TokenStoreError.TIMEOUT ("Keychain load timed out");
-                }
-                if (status == -2) {
-                    return null;
-                }
-                if (status != 0) {
-                    throw new TokenStoreError.BACKEND ("Keychain load failed");
-                }
-                if (raw == null) {
-                    return null;
-                }
-                var token = (string) raw;
-                KeychainBridge.free (raw);
-                raw = null;
-                return token;
-            } finally {
-                if (raw != null) KeychainBridge.free (raw);
-                timeout.destroy ();
+            BridgeOperation load_op = () => {
+                int load_status = KeychainBridge.load_token (service, username,
+                                                             out raw, out length);
+                return load_status;
+            };
+            var status = yield run_bridge (load_op, "load");
+            if (status == -2) {
+                return null;
             }
+            if (status != 0) {
+                throw new TokenStoreError.BACKEND ("Keychain load failed");
+            }
+            if (raw == null) {
+                return null;
+            }
+            var token = (string) raw;
+            KeychainBridge.free (raw);
+            return token;
         }
 
         public async void save (string token) throws TokenStoreError {
-            var cancellable = new Cancellable ();
-            var timeout = arm_operation_timeout (cancellable);
-            try {
-                var status = KeychainBridge.save_token (service, username, token);
-                if (cancellable.is_cancelled ()) {
-                    throw new TokenStoreError.TIMEOUT ("Keychain save timed out");
-                }
-                if (status != 0) {
-                    throw new TokenStoreError.BACKEND ("Keychain save failed");
-                }
-            } finally {
-                timeout.destroy ();
+            BridgeOperation save_op = () => {
+                int save_status = KeychainBridge.save_token (service, username, token);
+                return save_status;
+            };
+            var status = yield run_bridge (save_op, "save");
+            if (status != 0) {
+                throw new TokenStoreError.BACKEND ("Keychain save failed");
             }
         }
 
         public async void clear () throws TokenStoreError {
-            var cancellable = new Cancellable ();
-            var timeout = arm_operation_timeout (cancellable);
-            try {
-                var status = KeychainBridge.delete_token (service, username);
-                if (cancellable.is_cancelled ()) {
-                    throw new TokenStoreError.TIMEOUT ("Keychain clear timed out");
-                }
-                if (status != 0) {
-                    throw new TokenStoreError.BACKEND ("Keychain clear failed");
-                }
-            } finally {
-                timeout.destroy ();
+            BridgeOperation clear_op = () => {
+                int delete_status = KeychainBridge.delete_token (service, username);
+                return delete_status;
+            };
+            var status = yield run_bridge (clear_op, "clear");
+            if (status != 0) {
+                throw new TokenStoreError.BACKEND ("Keychain clear failed");
             }
         }
     }

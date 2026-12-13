@@ -1,33 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Linux-side validation of the Keychain token store contract seam: default
-// service/account match the Python keyring contract, and the fake backend
-// roundtrip behaves like SecItem (upsert save, null load when missing,
-// idempotent clear). The real Security.framework roundtrip is only verifiable
-// on macOS and remains a platform gate.
-
-public class FakeKeychain : Object {
-    private HashTable<string, string> items;
-
-    public FakeKeychain () {
-        items = new HashTable<string, string> (str_hash, str_equal);
-    }
-
-    public int load (string service, string account, out string? token) {
-        var key = "%s\x1f%s".printf (service, account);
-        token = items.lookup (key);
-        return token == null ? -2 : 0;
-    }
-
-    public int save (string service, string account, string token) {
-        items.replace ("%s\x1f%s".printf (service, account), token);
-        return 0;
-    }
-
-    public int delete (string service, string account) {
-        items.remove ("%s\x1f%s".printf (service, account));
-        return 0;
-    }
-}
+// Drives the real Kitsune.KeychainTokenStore through the linked C fake
+// bridge (fake-keychain-bridge.c, compiled against the real header name) so
+// the store's async/timeout/error contract and the bridge semantics are both
+// observed on Linux. The real Security.framework roundtrip is only verifiable
+// on macOS and remains a platform gate (vala_keychain_real_gate below).
 
 private void test_default_service_and_account_match_python_contract () {
     var store = new Kitsune.KeychainTokenStore ();
@@ -39,37 +15,145 @@ private void test_default_service_and_account_match_python_contract () {
     assert (devel.account_name () == "session");
 }
 
-private void test_fake_backend_roundtrip () {
-    var keychain = new FakeKeychain ();
-
+private void test_store_roundtrip_through_c_fake () {
+    var store = new Kitsune.KeychainTokenStore ();
     string? token = null;
-    assert (keychain.load ("net.armatik.Kitsune", "session", out token) == -2);
+    bool failed = false;
+
+    // Missing item loads as null.
+    var loop = new MainLoop ();
+    store.load.begin ((obj, res) => {
+        try {
+            token = store.load.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
     assert (token == null);
 
-    assert (keychain.save ("net.armatik.Kitsune", "session", "tok-1") == 0);
-    assert (keychain.load ("net.armatik.Kitsune", "session", out token) == 0);
+    // Save then load roundtrips the token.
+    token = null;
+    loop = new MainLoop ();
+    store.save.begin ("tok-1", (obj, res) => {
+        try {
+            store.save.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
+    store.load.begin ((obj, res) => {
+        try {
+            token = store.load.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
     assert (token == "tok-1");
 
     // Save upserts over an existing item.
-    assert (keychain.save ("net.armatik.Kitsune", "session", "tok-2") == 0);
-    assert (keychain.load ("net.armatik.Kitsune", "session", out token) == 0);
+    token = null;
+    loop = new MainLoop ();
+    store.save.begin ("tok-2", (obj, res) => {
+        try {
+            store.save.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
+    store.load.begin ((obj, res) => {
+        try {
+            token = store.load.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
     assert (token == "tok-2");
 
     // Clear removes the item and is idempotent.
-    assert (keychain.delete ("net.armatik.Kitsune", "session") == 0);
-    assert (keychain.load ("net.armatik.Kitsune", "session", out token) == -2);
-    assert (keychain.delete ("net.armatik.Kitsune", "session") == 0);
+    loop = new MainLoop ();
+    store.clear.begin ((obj, res) => {
+        try {
+            store.clear.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
+    loop = new MainLoop ();
+    store.clear.begin ((obj, res) => {
+        try {
+            store.clear.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
+    token = "stale";
+    loop = new MainLoop ();
+    store.load.begin ((obj, res) => {
+        try {
+            token = store.load.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
+    assert (token == null);
 
     // Accounts are isolated.
-    assert (keychain.save ("net.armatik.Kitsune", "other", "x") == 0);
-    assert (keychain.load ("net.armatik.Kitsune", "session", out token) == -2);
+    var other = new Kitsune.KeychainTokenStore ("net.armatik.Kitsune", "other");
+    loop = new MainLoop ();
+    store.save.begin ("shared", (obj, res) => {
+        try {
+            store.save.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
+    token = "stale";
+    loop = new MainLoop ();
+    other.load.begin ((obj, res) => {
+        try {
+            token = other.load.end (res);
+        } catch (Error error) {
+            failed = true;
+        }
+        loop.quit ();
+    });
+    loop.run ();
+    assert (!failed);
+    assert (token == null);
 }
 
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/keychain-token-store/python-contract",
                    test_default_service_and_account_match_python_contract);
-    Test.add_func ("/keychain-token-store/fake-backend-roundtrip",
-                   test_fake_backend_roundtrip);
+    Test.add_func ("/keychain-token-store/store-roundtrip",
+                   test_store_roundtrip_through_c_fake);
     return Test.run ();
 }

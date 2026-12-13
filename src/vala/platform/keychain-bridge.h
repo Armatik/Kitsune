@@ -10,7 +10,9 @@
  *   -2  item not found (load only)
  *   -1  other backend error
  * On success load_token writes a NUL-terminated copy of the token into
- * *out_token (caller frees with keychain_free) and sets *out_len. */
+ * *out_token (caller frees with keychain_free) and sets *out_len.
+ * token inputs are NUL-terminated C strings; embedded NULs are not supported
+ * (tokens are base64/hex in practice). */
 int keychain_load_token (const char *service, const char *account,
                          char **out_token, size_t *out_len);
 int keychain_save_token (const char *service, const char *account,

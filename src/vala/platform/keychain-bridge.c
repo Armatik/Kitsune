@@ -9,9 +9,12 @@
 static CFDictionaryRef
 make_query (CFStringRef service, CFStringRef account)
 {
-	const void *keys[] = { kSecClass, kSecAttrService, kSecAttrAccount };
-	const void *values[] = { kSecClassGenericPassword, service, account };
-	return CFDictionaryCreate (kCFAllocatorDefault, keys, values, 3,
+	const void *keys[] = { kSecClass, kSecAttrService, kSecAttrAccount,
+	                       kSecUseAuthenticationUI, kSecAttrAccessible };
+	const void *values[] = { kSecClassGenericPassword, service, account,
+	                         kSecUseAuthenticationUIAllow,
+	                         kSecAttrAccessibleWhenUnlocked };
+	return CFDictionaryCreate (kCFAllocatorDefault, keys, values, 5,
 	                           &kCFTypeDictionaryKeyCallBacks,
 	                           &kCFTypeDictionaryValueCallBacks);
 }
@@ -24,12 +27,17 @@ keychain_load_token (const char *service, const char *account,
 	                                                    service, kCFStringEncodingUTF8);
 	CFStringRef cf_account = CFStringCreateWithCString (kCFAllocatorDefault,
 	                                                    account, kCFStringEncodingUTF8);
-	CFDictionaryRef query = make_query (cf_service, cf_account);
+	CFDictionaryRef query = NULL;
 	CFTypeRef result = NULL;
 	OSStatus status;
 
 	*out_token = NULL;
 	*out_len = 0;
+	if (cf_service == NULL || cf_account == NULL) {
+		status = errSecAllocate;
+		goto done;
+	}
+	query = make_query (cf_service, cf_account);
 	if (query == NULL) {
 		status = errSecAllocate;
 		goto done;
@@ -75,7 +83,7 @@ keychain_save_token (const char *service, const char *account,
 	                                                    service, kCFStringEncodingUTF8);
 	CFStringRef cf_account = CFStringCreateWithCString (kCFAllocatorDefault,
 	                                                    account, kCFStringEncodingUTF8);
-	CFDictionaryRef query = make_query (cf_service, cf_account);
+	CFDictionaryRef query = NULL;
 	const void *attr_keys[] = { kSecValueData };
 	const void *attr_values[] = {
 		CFDataCreate (kCFAllocatorDefault,
@@ -87,6 +95,11 @@ keychain_save_token (const char *service, const char *account,
 		                    &kCFTypeDictionaryValueCallBacks);
 	OSStatus status;
 
+	if (cf_service == NULL || cf_account == NULL) {
+		status = errSecAllocate;
+		goto done;
+	}
+	query = make_query (cf_service, cf_account);
 	if (query == NULL || attributes == NULL) {
 		status = errSecAllocate;
 		goto done;
@@ -96,6 +109,10 @@ keychain_save_token (const char *service, const char *account,
 		status = SecItemUpdate (query, attributes);
 	} else if (status == errSecItemNotFound) {
 		status = SecItemAdd (query, NULL);
+		if (status == errSecDuplicateItem) {
+			/* A concurrent writer beat us to the Add; fall back to Update. */
+			status = SecItemUpdate (query, attributes);
+		}
 	}
 
 done:
@@ -113,9 +130,14 @@ keychain_delete_token (const char *service, const char *account)
 	                                                    service, kCFStringEncodingUTF8);
 	CFStringRef cf_account = CFStringCreateWithCString (kCFAllocatorDefault,
 	                                                    account, kCFStringEncodingUTF8);
-	CFDictionaryRef query = make_query (cf_service, cf_account);
+	CFDictionaryRef query = NULL;
 	OSStatus status;
 
+	if (cf_service == NULL || cf_account == NULL) {
+		status = errSecAllocate;
+		goto done;
+	}
+	query = make_query (cf_service, cf_account);
 	if (query == NULL) {
 		status = errSecAllocate;
 		goto done;

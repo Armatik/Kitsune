@@ -22,7 +22,7 @@ if host_machine.system() == 'linux' or host_machine.system() == 'darwin'
   vala_keychain_tests = executable('vala-keychain-token-store-tests',
     'test_keychain_token_store.vala',
     'fake-keychain-bridge.c',
-    'keychain-bridge-stub.h',
+    'keychain-bridge-copy.h',
     meson.project_source_root() / 'src' / 'vala' / 'platform' / 'token-store.vala',
     meson.project_source_root() / 'src' / 'vala' / 'platform' / 'keychain-token-store.vala',
     dependencies: [dependency('glib-2.0'), dependency('gio-2.0')],
@@ -30,6 +30,25 @@ if host_machine.system() == 'linux' or host_machine.system() == 'darwin'
 
   test('vala_keychain_token_store', vala_keychain_tests,
     env: vala_test_env,
+  )
+endif
+
+if host_machine.system() == 'darwin'
+  # Real Security.framework roundtrip gate: proves the SecItem bridge against
+  # the login keychain (no fake). Requires a macOS host; skipped elsewhere.
+  vala_keychain_real_tests = executable('vala-keychain-real-tests',
+    'test_keychain_real.vala',
+    meson.project_source_root() / 'src' / 'vala' / 'platform' / 'token-store.vala',
+    meson.project_source_root() / 'src' / 'vala' / 'platform' / 'keychain-token-store.vala',
+    meson.project_source_root() / 'src' / 'vala' / 'platform' / 'keychain-bridge.c',
+    dependencies: [dependency('glib-2.0'), dependency('gio-2.0')],
+    link_args: ['-framework', 'Security'],
+  )
+
+  test('vala_keychain_real', vala_keychain_real_tests,
+    env: vala_test_env,
+    is_parallel: false,
+    timeout: 60,
   )
 endif
 

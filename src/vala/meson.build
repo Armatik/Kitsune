@@ -26,7 +26,8 @@ endif
 
 kitsune_darwin_link_args = []
 if host_machine.system() == 'darwin'
-  kitsune_darwin_link_args = ['-framework MediaPlayer', '-framework AppKit']
+  kitsune_darwin_link_args = ['-framework MediaPlayer', '-framework AppKit',
+    '-framework Security']
 endif
 
 subdir('core')

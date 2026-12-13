@@ -3,7 +3,7 @@
  * KeychainTokenStore logic can be exercised on Linux. Mirrors the real
  * bridge semantics (save upserts, load returns -2 when missing, delete is
  * idempotent) but stores tokens in memory only. No real Keychain claim. */
-#include "keychain-bridge-stub.h"
+#include "keychain-bridge-copy.h"
 
 #include <stdlib.h>
 #include <string.h>
