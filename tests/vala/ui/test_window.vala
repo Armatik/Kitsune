@@ -1537,6 +1537,8 @@ private void test_auth_rows_keep_presentations_in_sync () {
     assert (rows.narrow_row.subtitle == "Synced now");
     assert (rows.wide_avatar.text == "Fox");
     assert (rows.narrow_avatar.text == "Fox");
+    assert (rows.narrow_grid_avatar.text == "Fox");
+    assert (rows.narrow_grid_label.label == "Fox");
 
     int activations = 0;
     rows.activated.connect (() => { activations++; });
@@ -2237,8 +2239,7 @@ private void test_tag_sync_badge_builtin_only_and_follows_session () {
 // sheet appends after it.
 private Adw.ActionRow? narrow_sheet_auth_row (Gtk.Widget root) {
     var row = root as Adw.ActionRow;
-    if (row != null && row_click_gesture (row) != null &&
-        row.get_title () != "Preferences" && row.get_title () != "About Kitsune") {
+    if (row != null && (row.title == "Login" || row.title == "Fox" || row.title == "...")) {
         for (Gtk.Widget? parent = row.get_parent (); parent != null; parent = parent.get_parent ()) {
             if (parent is Adw.BottomSheet) {
                 return row;
@@ -2274,11 +2275,59 @@ private Adw.ActionRow? narrow_sheet_row (Gtk.Widget root) {
     return null;
 }
 
+private Gtk.Button? narrow_grid_auth_button_in (Gtk.Widget root) {
+    var button = root as Gtk.Button;
+    if (button != null && button.has_css_class ("sheet-grid-item") &&
+        find_descendant (button, typeof (Adw.Avatar)) != null) {
+        for (Gtk.Widget? parent = button.get_parent (); parent != null; parent = parent.get_parent ()) {
+            if (parent is Adw.BottomSheet) {
+                return button;
+            }
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = narrow_grid_auth_button_in (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void test_narrow_sheet_grid_auth_button_opens_dialog_and_closes_sheet () {
+    critical_count = 0;
+    GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
+    var f = new WindowSessionFixture ();
+    f.settings.set_string ("navbar-sheet-style", "grid");
+    var window = f.show_window ();
+    GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    var button = narrow_grid_auth_button_in (window);
+    assert (button != null);
+    var box = button.child as Gtk.Box;
+    var avatar = box.get_first_child () as Adw.Avatar;
+    assert (avatar != null && avatar.size == 24 && avatar.show_initials);
+    var label = avatar.get_next_sibling () as Gtk.Label;
+    assert (label != null && label.label == "Login" && label.max_width_chars == 12);
+    assert (label.ellipsize == Pango.EllipsizeMode.END && label.has_css_class ("caption"));
+    var sheet = find_descendant (window, typeof (Adw.BottomSheet)) as Adw.BottomSheet;
+    sheet.open = true;
+    button.clicked ();
+    assert (!sheet.open);
+    assert (spin_until (() => find_auth_dialog () != null));
+    assert (count_auth_dialogs () == 1);
+    find_auth_dialog ().close ();
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_narrow_sheet_auth_row_opens_dialog () {
     critical_count = 0;
     string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
     GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
     var f = new WindowSessionFixture ();
+    f.settings.set_string ("navbar-sheet-style", "list");
     var window = f.show_window ();
     if (previous_width == null) {
         GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
@@ -2295,25 +2344,9 @@ private void test_narrow_sheet_auth_row_opens_dialog () {
     assert (list != null);
     assert (list.selection_mode == Gtk.SelectionMode.NONE);
     assert (row.activatable);
-    // Pointer path: a row-level click gesture must exist (the sheet's
-    // gesture interplay otherwise swallows plain listbox activation).
-    bool has_click_gesture = false;
-    var controllers = row.observe_controllers ();
-    for (uint i = 0; i < controllers.get_n_items (); i++) {
-        if (controllers.get_item (i) is Gtk.GestureClick) {
-            has_click_gesture = true;
-        }
-    }
-    assert (has_click_gesture);
-    // row-activated is the keyboard/programmatic activation path.
-    // AuthRows' isolated activated signal is not a second Window route:
-    // only the original ListBox/GestureClick integration opens the dialog.
-    GLib.Signal.emit_by_name (row, "activated");
-    assert (find_auth_dialog () == null);
-    var gesture2 = row_click_gesture (row);
-
-    GLib.Signal.emit_by_name (gesture2, "released", 1, 0.0, 0.0);
+    // Python 1.0.0 activates this row through the containing ListBox.
     GLib.Signal.emit_by_name (list, "row-activated", row);
+    assert (spin_until (() => find_auth_dialog () != null));
     var first = find_auth_dialog ();
 
     assert (first != null && !first.cancellable.is_cancelled ());
@@ -2334,6 +2367,7 @@ private void test_narrow_sheet_auth_row_navigates_to_profile () {
     GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
     var f = new WindowSessionFixture ();
     f.login_direct ();
+    f.settings.set_string ("navbar-sheet-style", "list");
     var window = f.show_window ();
     if (previous_width == null) {
         GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
@@ -2346,9 +2380,6 @@ private void test_narrow_sheet_auth_row_navigates_to_profile () {
     assert (row != null && row.title == "Fox");
     var list = row.get_parent () as Gtk.ListBox;
     assert (list != null && list.selection_mode == Gtk.SelectionMode.NONE);
-    var gesture = row_click_gesture (row);
-    assert (gesture != null);
-    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
     GLib.Signal.emit_by_name (list, "row-activated", row);
     assert (spin_until (() => content_stack (window).visible_child_name == "profile"));
     assert (find_descendant (window, typeof (Kitsune.ProfileView)) != null);
@@ -2415,6 +2446,7 @@ private void test_narrow_sheet_single_dialog_per_click () {
     string? previous_width = GLib.Environment.get_variable ("KITSUNE_WINDOW_WIDTH");
     GLib.Environment.set_variable ("KITSUNE_WINDOW_WIDTH", "480", true);
     var f = new WindowSessionFixture ();
+    f.settings.set_string ("navbar-sheet-style", "list");
     var window = f.show_window ();
     if (previous_width == null) {
         GLib.Environment.unset_variable ("KITSUNE_WINDOW_WIDTH");
@@ -2427,10 +2459,6 @@ private void test_narrow_sheet_single_dialog_per_click () {
     assert (row != null);
     var list = row.get_parent () as Gtk.ListBox;
     assert (list != null);
-    var gesture = row_click_gesture (row);
-    assert (gesture != null);
-
-    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
     GLib.Signal.emit_by_name (list, "row-activated", row);
     assert (count_auth_dialogs () == 1);
     var first = find_auth_dialog ();
@@ -2439,7 +2467,6 @@ private void test_narrow_sheet_single_dialog_per_click () {
     assert (spin_until (() => count_auth_dialogs () == 0));
 
     // Fresh dialog per open after close, still exactly one per click.
-    GLib.Signal.emit_by_name (gesture, "released", 1, 0.0, 0.0);
     GLib.Signal.emit_by_name (list, "row-activated", row);
     assert (count_auth_dialogs () == 1);
     var second = find_auth_dialog ();
@@ -3041,6 +3068,7 @@ public int main (string[] args) {
     Test.add_func ("/window/close-flushes-new-timecode-before-sync-close", test_close_flushes_new_timecode_before_sync_close);
     Test.add_func ("/window/logged-out-zero-non-get", test_logged_out_flows_issue_zero_non_get);
     Test.add_func ("/window/tag-sync-badge", test_tag_sync_badge_builtin_only_and_follows_session);
+    Test.add_func ("/window/narrow-sheet-grid-auth", test_narrow_sheet_grid_auth_button_opens_dialog_and_closes_sheet);
     Test.add_func ("/window/narrow-sheet-auth-row", test_narrow_sheet_auth_row_opens_dialog);
     Test.add_func ("/window/narrow-sheet-profile-nav", test_narrow_sheet_auth_row_navigates_to_profile);
     Test.add_func ("/window/narrow-sheet-single-dialog", test_narrow_sheet_single_dialog_per_click);

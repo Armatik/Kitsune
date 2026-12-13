@@ -382,20 +382,13 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         narrow_auth_handler = sheet_list.row_activated.connect ((row) => {
             on_narrow_auth_activated ();
         });
-        // Pointer path: a row-level click gesture claims the button sequence
-        // before the sheet/listbox gestures can swallow it (the BottomSheet
-        // drag/click-outside interplay otherwise leaves the row click-dead).
-        // Keyboard activation still arrives through row_activated.
-        var click = new Gtk.GestureClick ();
-        click.released.connect ((n_press, x, y) => {
-            on_narrow_auth_activated ();
-        });
-        narrow_auth_row.add_controller (click);
-        append_narrow_auth_list ();
+        auth_rows.narrow_grid_button.clicked.connect (on_narrow_auth_activated);
         update_auth_sidebar ();
+        build_bottom_bar (narrow_tab_source ());
     }
 
     private void on_narrow_auth_activated () {
+        narrow_sheet.open = false;
         if (session != null && session.is_logged_in) {
             switch_tab ("profile");
         } else {
@@ -773,14 +766,58 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         return ids.length == 0 ? NavbarRegistry.clone_all () : ids;
     }
 
-    private void append_narrow_auth_list () {
-        if (narrow_auth_list != null) {
+    private void append_narrow_auth_list (bool grid_style) {
+        if (narrow_auth_list == null || auth_rows == null) {
+            return;
+        }
+        if (grid_style) {
+            narrow_sheet_box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL) {
+                margin_start = 12,
+                margin_end = 12
+            });
+            var flow = make_sheet_flow ();
+            flow.append (auth_rows.narrow_grid_button);
+            narrow_sheet_box.append (flow);
+        } else {
+            narrow_sheet_box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL) {
+                margin_top = 4,
+                margin_bottom = 4
+            });
             narrow_sheet_box.append (narrow_auth_list);
         }
     }
 
-    private void build_bottom_bar (string[] all_narrow_tab_ids) {
+    private Gtk.FlowBox make_sheet_flow () {
+        var flow = new Gtk.FlowBox () {
+            selection_mode = Gtk.SelectionMode.NONE,
+            homogeneous = true,
+            max_children_per_line = 4,
+            min_children_per_line = 3,
+            row_spacing = 8,
+            column_spacing = 8,
+            margin_top = 12,
+            margin_bottom = 12,
+            margin_start = 12,
+            margin_end = 12
+        };
+        flow.add_css_class ("sheet-grid");
+        return flow;
+    }
 
+    private Gtk.Button make_sheet_button (string title, string icon_name) {
+        var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
+            halign = Gtk.Align.CENTER,
+            valign = Gtk.Align.CENTER
+        };
+        box.append (new Gtk.Image.from_icon_name (icon_name));
+        box.append (new Gtk.Label (title) { css_classes = { "caption" } });
+        return new Gtk.Button () {
+            css_classes = { "flat", "sheet-grid-item" },
+            child = box
+        };
+    }
+
+    private void build_bottom_bar (string[] all_narrow_tab_ids) {
         clear_children (narrow_tabs_box);
         clear_children (narrow_sheet_box);
         narrow_tab_ids = {};
@@ -803,34 +840,30 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             narrow_tab_buttons += button;
         }
 
-        string[] sheet_ids = {};
-        foreach (var tab_id in all_narrow_tab_ids) {
-            if (contains_id (narrow_tab_ids, tab_id)) {
-                continue;
-            }
-            sheet_ids += tab_id;
-        }
+        narrow_drag_handle.visible = true;
+        var sheet_handle = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+            halign = Gtk.Align.CENTER,
+            margin_top = 8,
+            margin_bottom = 4
+        };
+        var pill = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+            width_request = 32,
+            height_request = 4,
+            valign = Gtk.Align.CENTER,
+            css_classes = { "drag-handle-pill" }
+        };
+        sheet_handle.append (pill);
+        var close_gesture = new Gtk.GestureClick ();
+        close_gesture.released.connect (() => { narrow_sheet.open = false; });
+        sheet_handle.add_controller (close_gesture);
+        narrow_sheet_box.append (sheet_handle);
+
         bool grid_style = settings == null || settings.get_string ("navbar-sheet-style") != "list";
         if (grid_style) {
-            var flow = new Gtk.FlowBox () {
-                selection_mode = Gtk.SelectionMode.NONE,
-                homogeneous = true,
-                max_children_per_line = 4,
-                min_children_per_line = 3
-            };
-            flow.add_css_class ("sheet-grid");
-            foreach (var tab_id in sheet_ids) {
-                var button = new Gtk.Button ();
-                button.add_css_class ("flat");
-                button.add_css_class ("sheet-grid-item");
-                var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
-                    halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER
-                };
-                box.append (new Gtk.Image.from_icon_name (NavbarRegistry.icon_for (tab_id)));
-                box.append (new Gtk.Label (tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id)) {
-                    css_classes = { "caption" }
-                });
-                button.child = box;
+            var flow = make_sheet_flow ();
+            foreach (var tab_id in all_narrow_tab_ids) {
+                var button = make_sheet_button (tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id),
+                    NavbarRegistry.icon_for (tab_id));
                 string captured = tab_id;
                 button.clicked.connect (() => {
                     narrow_sheet.open = false;
@@ -842,7 +875,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         } else {
             var list = new Gtk.ListBox () { selection_mode = Gtk.SelectionMode.NONE };
             list.add_css_class ("navigation-sidebar");
-            foreach (var tab_id in sheet_ids) {
+            foreach (var tab_id in all_narrow_tab_ids) {
                 var row = new Adw.ActionRow () {
                     title = tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id),
                     icon_name = NavbarRegistry.icon_for (tab_id),
@@ -857,9 +890,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             }
             narrow_sheet_box.append (list);
         }
-        append_narrow_auth_list ();
-        append_sheet_menu ();
-        narrow_drag_handle.visible = true;
+        append_narrow_auth_list (grid_style);
+        append_sheet_menu (grid_style);
         if (drag_handle_gesture != null) {
             narrow_drag_handle.remove_controller (drag_handle_gesture);
         }
@@ -868,8 +900,35 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         narrow_drag_handle.add_controller (drag_handle_gesture);
     }
 
-    private void append_sheet_menu () {
-        narrow_sheet_box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+    private void append_sheet_menu (bool grid_style) {
+        if (grid_style) {
+            narrow_sheet_box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL) {
+                margin_start = 12,
+                margin_end = 12
+            });
+            var menu = make_sheet_flow ();
+            var preferences = make_sheet_button (_("Preferences"), "preferences-system-symbolic");
+            preferences.clicked.connect (() => {
+                narrow_sheet.open = false;
+                show_preferences ();
+            });
+            menu.append (preferences);
+            var about = make_sheet_button (_("About Kitsune"), "help-about-symbolic");
+            about.clicked.connect (() => {
+                narrow_sheet.open = false;
+                if (application != null) {
+                    application.activate_action ("about", null);
+                }
+            });
+            menu.append (about);
+            narrow_sheet_box.append (menu);
+            return;
+        }
+
+        narrow_sheet_box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL) {
+            margin_top = 4,
+            margin_bottom = 4
+        });
         var menu = new Gtk.ListBox () { selection_mode = Gtk.SelectionMode.NONE };
         menu.add_css_class ("navigation-sidebar");
         var preferences = new Adw.ActionRow () {
@@ -879,9 +938,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         };
         preferences.activated.connect (() => {
             narrow_sheet.open = false;
-            if (application != null) {
-                application.activate_action ("preferences", null);
-            }
+            show_preferences ();
         });
         menu.append (preferences);
         var about = new Adw.ActionRow () {
@@ -1578,11 +1635,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     [GtkCallback]
     private void on_narrow_apply () {
         narrow = true;
-        var ids = narrow_tab_source ();
-        build_bottom_bar (ids);
-        if (content_stack.visible_child_name != "profile-tag" && !contains_id (ids, content_stack.visible_child_name)) {
-            switch_tab (ids[0]);
-        }
         update_nav_tabs (content_stack.visible_child_name);
         catalog_view.set_narrow (true);
         if (genres_view != null) {
@@ -1609,10 +1661,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     [GtkCallback]
     private void on_narrow_unapply () {
         narrow = false;
-        build_bottom_bar (narrow_tab_source ());
-        if (content_stack.visible_child_name != "profile-tag" && !contains_id (sidebar_tab_ids, content_stack.visible_child_name)) {
-            switch_tab (sidebar_tab_ids[0]);
-        }
         update_nav_tabs (content_stack.visible_child_name);
         catalog_view.set_narrow (false);
         if (genres_view != null) {

@@ -302,6 +302,7 @@ private void test_window_live_rebuild_and_active_retention () {
 
 private void test_window_narrow_sheet_and_styles () {
     var settings = make_settings ();
+    settings.set_boolean ("navbar-sync", false);
     settings.set_string ("navbar-mobile", "[\"genres\",\"franchises\",\"tags\",\"catalog\"]");
     var endpoints = new NavigationEndpoints ();
     var window = show_window (endpoints, null, settings);
@@ -309,14 +310,130 @@ private void test_window_narrow_sheet_and_styles () {
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
     assert (spin_until (() => multi.layout_name == "narrow"));
     assert (collect_nav_buttons (window).length == 3);
-    assert (collect_sheet_grid_items (window).length == 1);
-    assert (narrow_sheet_rows (window).length == 2);
-    assert (narrow_sheet_rows (window)[0].title == "Preferences");
-    assert (narrow_sheet_rows (window)[1].title == "About Kitsune");
+
+    var sheet = find_descendant (window, typeof (Adw.BottomSheet)) as Adw.BottomSheet;
+    var sheet_box = sheet.sheet as Gtk.Box;
+    assert (sheet_box != null && sheet_box.orientation == Gtk.Orientation.VERTICAL);
+    var sheet_handle = sheet_box.get_first_child () as Gtk.Box;
+    assert (sheet_handle != null && sheet_handle.halign == Gtk.Align.CENTER);
+    assert (sheet_handle.margin_top == 8 && sheet_handle.margin_bottom == 4);
+    var pill = sheet_handle.get_first_child () as Gtk.Box;
+    assert (pill != null && pill.has_css_class ("drag-handle-pill"));
+    assert (pill.width_request == 32 && pill.height_request == 4);
+
+    var navigation_grid = sheet_handle.get_next_sibling () as Gtk.FlowBox;
+    assert (navigation_grid != null && navigation_grid.has_css_class ("sheet-grid"));
+    assert (navigation_grid.homogeneous && navigation_grid.min_children_per_line == 3);
+    assert (navigation_grid.max_children_per_line == 4);
+    assert (navigation_grid.row_spacing == 8 && navigation_grid.column_spacing == 8);
+    assert (navigation_grid.margin_top == 12 && navigation_grid.margin_bottom == 12);
+    assert (navigation_grid.margin_start == 12 && navigation_grid.margin_end == 12);
+    var navigation_items = sheet_grid_buttons (navigation_grid);
+    assert (navigation_items.length == 4);
+    assert_sheet_item (navigation_items[0], "Genres", "net.armatik.Kitsune.genres-symbolic");
+    assert_sheet_item (navigation_items[1], "Franchises", "net.armatik.Kitsune.franchises-symbolic");
+    assert_sheet_item (navigation_items[2], "Favorites", "net.armatik.Kitsune.starred-symbolic");
+    assert_sheet_item (navigation_items[3], "Catalog", "net.armatik.Kitsune.view-grid-symbolic");
+
+    var separator = navigation_grid.get_next_sibling () as Gtk.Separator;
+    assert (separator != null && separator.margin_start == 12 && separator.margin_end == 12);
+    var menu_grid = separator.get_next_sibling () as Gtk.FlowBox;
+    assert (menu_grid != null && menu_grid.get_next_sibling () == null);
+    var menu_items = sheet_grid_buttons (menu_grid);
+    assert (menu_items.length == 2);
+    assert_sheet_item (menu_items[0], "Preferences", "preferences-system-symbolic");
+    assert_sheet_item (menu_items[1], "About Kitsune", "help-about-symbolic");
+
+    sheet.open = true;
+    GLib.Signal.emit_by_name (first_click_gesture (sheet_handle), "released", 1, 0.0, 0.0);
+    assert (!sheet.open);
+    var bottom_bar = sheet.bottom_bar as Gtk.Box;
+    var bottom_handle = bottom_bar.get_first_child ().get_next_sibling () as Gtk.Box;
+    assert (bottom_handle != null && bottom_handle.visible);
+    GLib.Signal.emit_by_name (first_click_gesture (bottom_handle), "released", 1, 0.0, 0.0);
+    assert (sheet.open);
+    navigation_items[3].clicked ();
+    assert (!sheet.open);
+    var stack = find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack;
+    assert (spin_until (() => stack.visible_child_name == "catalog"));
+    sheet.open = true;
+    menu_items[0].clicked ();
+    assert (!sheet.open);
+    sheet.open = true;
+    menu_items[1].clicked ();
+    assert (!sheet.open);
+
     settings.set_string ("navbar-sheet-style", "list");
-    assert (spin_until (() => collect_sheet_grid_items (window).length == 0 && narrow_sheet_rows (window).length == 3));
+    assert (spin_until (() => sheet.sheet.get_first_child () != sheet_handle));
+    assert (collect_sheet_grid_items (window).length == 0);
+    var rows = narrow_sheet_rows (sheet.sheet);
+    assert (rows.length == 6);
+    string[] expected_titles = { "Genres", "Franchises", "Favorites", "Catalog", "Preferences", "About Kitsune" };
+    for (int index = 0; index < expected_titles.length; index++) {
+        assert (rows[index].title == expected_titles[index]);
+        assert (rows[index].activatable);
+    }
     settings.set_string ("navbar-sheet-style", "grid");
-    assert (spin_until (() => collect_sheet_grid_items (window).length == 1 && narrow_sheet_rows (window).length == 2));
+    assert (spin_until (() => collect_sheet_grid_items (window).length == 6));
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private Gtk.Button[] sheet_grid_buttons (Gtk.FlowBox flow) {
+    Gtk.Button[] buttons = {};
+    for (var cell = flow.get_first_child (); cell != null; cell = cell.get_next_sibling ()) {
+        var child = cell as Gtk.FlowBoxChild;
+        var button = child.child as Gtk.Button;
+        assert (button != null && button.has_css_class ("flat") && button.has_css_class ("sheet-grid-item"));
+        buttons += button;
+    }
+    return buttons;
+}
+
+private void assert_sheet_item (Gtk.Button button, string title, string icon_name) {
+    var box = button.child as Gtk.Box;
+    assert (box != null && box.orientation == Gtk.Orientation.VERTICAL && box.spacing == 4);
+    assert (box.halign == Gtk.Align.CENTER && box.valign == Gtk.Align.CENTER);
+    var image = box.get_first_child () as Gtk.Image;
+    if (image == null || image.icon_name != icon_name) {
+        GLib.Test.fail_printf ("%s: expected icon %s, got %s", title, icon_name,
+            image == null ? "<no image>" : image.icon_name);
+    }
+    var label = image.get_next_sibling () as Gtk.Label;
+    assert (label != null && label.label == title && label.has_css_class ("caption"));
+}
+
+private Gtk.GestureClick first_click_gesture (Gtk.Widget widget) {
+    var controllers = widget.observe_controllers ();
+    for (uint index = 0; index < controllers.get_n_items (); index++) {
+        var gesture = controllers.get_item (index) as Gtk.GestureClick;
+        if (gesture != null) {
+            return gesture;
+        }
+    }
+    assert_not_reached ();
+}
+
+private void test_narrow_transition_preserves_current_tab_and_rebuilds_once () {
+    var settings = make_settings ();
+    settings.set_boolean ("navbar-sync", false);
+    settings.set_string ("navbar-mobile", "[\"catalog\",\"genres\",\"franchises\"]");
+    var endpoints = new NavigationEndpoints ();
+    var directory = GLib.DirUtils.make_tmp ("kitsune-navbar-adaptive-XXXXXX");
+    var library = make_library (directory);
+    var window = show_window (endpoints, library, settings);
+    var stack = find_descendant (window, typeof (Gtk.Stack)) as Gtk.Stack;
+    var sidebar = first_listbox (window);
+    sidebar.select_row (sidebar.get_row_at_index (3));
+    assert (spin_until (() => stack.visible_child_name == "tags"));
+    window.set_default_size (480, 700);
+    var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
+    assert (spin_until (() => multi.layout_name == "narrow"));
+    assert (stack.visible_child_name == "tags");
+    assert (collect_sheet_grid_items (window).length == 5);
+    window.set_default_size (1000, 700);
+    assert (spin_until (() => multi.layout_name == "wide"));
+    assert (stack.visible_child_name == "tags");
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -341,12 +458,13 @@ private void test_window_narrow_rebuild_from_settings () {
     assert (labels[0].get_text () == "Favorites");
     assert (labels[1].get_text () == "Catalog");
     assert (labels[2].get_text () == "Genres");
-    assert (collect_sheet_grid_items (window).length == 1);
+    assert (collect_sheet_grid_items (window).length == 6);
     settings.set_string ("navbar-mobile", "[\"catalog\"]");
     assert (spin_until (() => collect_nav_buttons (window).length == 1 &&
-        collect_sheet_grid_items (window).length == 0));
+        collect_sheet_grid_items (window).length == 3));
     settings.set_boolean ("navbar-sync", true);
-    assert (spin_until (() => collect_nav_buttons (window).length == 3));
+    assert (spin_until (() => collect_nav_buttons (window).length == 3 &&
+        collect_sheet_grid_items (window).length == 6));
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -995,6 +1113,7 @@ public int main (string[] args) {
     Test.add_func ("/navbar/registry-settings", test_registry_visible_and_live_settings);
     Test.add_func ("/navbar/window-live-rebuild", test_window_live_rebuild_and_active_retention);
     Test.add_func ("/navbar/window-narrow-sheet", test_window_narrow_sheet_and_styles);
+    Test.add_func ("/navbar/window-narrow-adaptive", test_narrow_transition_preserves_current_tab_and_rebuilds_once);
     Test.add_func ("/navbar/window-narrow-rebuild", test_window_narrow_rebuild_from_settings);
     Test.add_func ("/navbar/window-geometry", test_window_geometry_restore_and_non_maximized_save);
     Test.add_func ("/navbar/filter-dialog", test_filter_values_reset_and_snapshot);
