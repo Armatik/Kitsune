@@ -520,7 +520,7 @@ private void test_remote_hero_loads_through_injected_image_loader () {
     window.destroy ();
 }
 
-private void test_gradient_fades_only_in_bottom_fifth () {
+private void test_gradient_fades_from_login_to_sign_in () {
     var f = make_fixture ();
     var dialog = new Kitsune.AuthDialog (f.session);
     var window = present_dialog (dialog, 480);
@@ -538,12 +538,12 @@ private void test_gradient_fades_only_in_bottom_fifth () {
 
     Gdk.RGBA window_background;
     assert (gradient_widget.get_style_context ().lookup_color ("window_bg_color", out window_background));
-    assert (Math.fabsf (stops[0].offset - 0.8f) < 0.0001f);
+    assert (Math.fabsf (stops[0].offset - 0.6f) < 0.0001f);
     assert (stops[0].color.red == window_background.red);
     assert (stops[0].color.green == window_background.green);
     assert (stops[0].color.blue == window_background.blue);
     assert (stops[0].color.alpha == 0.0f);
-    assert (stops[1].offset == 1.0f);
+    assert (Math.fabsf (stops[1].offset - 0.85f) < 0.0001f);
     assert (stops[1].color.equal (window_background));
 
     dialog.close ();
@@ -972,7 +972,7 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/auth-dialog/template-children", test_template_children);
     Test.add_func ("/auth-dialog/remote-hero-loads", test_remote_hero_loads_through_injected_image_loader);
-    Test.add_func ("/auth-dialog/gradient-bottom-fifth", test_gradient_fades_only_in_bottom_fifth);
+    Test.add_func ("/auth-dialog/gradient-login-to-sign-in", test_gradient_fades_from_login_to_sign_in);
     Test.add_func ("/auth-dialog/remote-hero-failure", test_remote_hero_failure_keeps_gradient);
     Test.add_func ("/auth-dialog/close-cancels-hero", test_close_cancels_remote_hero_completion);
     Test.add_func ("/auth-dialog/empty-fields-toast-no-http", test_empty_fields_show_toast_and_no_http);
