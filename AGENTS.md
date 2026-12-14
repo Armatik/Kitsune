@@ -52,8 +52,6 @@ src/aniliberty-logo.svg    # Shared logo resource
 
 The native application implements catalog and discovery, search, release and episode flows, local library and tags, account authentication and synchronization, GStreamer playback, preferences and localization. It uses the stable application ID and preserves the existing XDG directory layout, JSON schemas, GSettings keys, token-storage contract and rollback fixtures.
 
-See `docs/superpowers/specs/2026-12-09-vala-migration-design.md` for migration history.
-
 macOS: `scripts/bundle-macos.sh` builds a self-contained `.app` + DMG and `scripts/test-isolated.sh` smoke-tests it. The GitHub Actions workflow `.github/workflows/build-macos.yml` runs on main pushes and version tags (tags without a `v` prefix, for example `1.0.0`). macOS integration remains deferred in the current Phase 8 acceptance scope.
 
 ## Key Patterns
@@ -77,8 +75,6 @@ Bidirectional synchronization covers favorites, five built-in collections and wa
 - `src/vala/storage/episode-index-store.vala` — episode ID reverse index and raw-cache recovery.
 - `src/vala/auth/session-manager.vala` — credentials/OTP login, expiry, logout and generation-safe cleanup.
 
-For architecture history see `docs/superpowers/specs/2026-04-12-sync-overhaul-design.md`.
-
 ## Gotchas
 
 - `Adw.LayoutSlot` uses the GtkWidget `id` property, not `slot-name`.
@@ -90,7 +86,7 @@ For architecture history see `docs/superpowers/specs/2026-04-12-sync-overhaul-de
 
 ## Testing
 
-- **Native**: 62 tests total: 57 non-X11 and 5 X11 (`vala_preview_smoke`, `vala_slice_smoke`, `vala_library_smoke`, `vala_auth_sync_smoke`, `vala_player_smoke`). The non-X11 set includes core/api/storage/auth/sync/platform/player tests, UI tests, four frozen rollback drivers and `vala-version` (exact stdout `1.0.0`).
+- **Native**: 62 tests total: 57 non-X11 and 5 X11 (`vala_preview_smoke`, `vala_slice_smoke`, `vala_library_smoke`, `vala_auth_sync_smoke`, `vala_player_smoke`). The non-X11 set includes core/api/storage/auth/sync/platform/player tests, UI tests, four frozen rollback drivers and `vala-version` (exact stdout `2.0.0`).
 - **Validation**: desktop, AppStream and schema tests are registered when their validation tools are installed.
 - The four rollback drivers in `tests/test_vala_rollback*.py` run pytest with `--noconftest` and use frozen fixtures/subprocess contracts, not production Python modules.
 - Python harness scripts under `tests/vala/` are test-only and are not installed.
