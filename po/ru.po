@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 00:25+0300\n"
+"POT-Creation-Date: 2026-12-15 00:33+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -1266,6 +1266,26 @@ msgstr "Теги и избранное очищены"
 msgid "Failed to clear tags and favorites"
 msgstr "Не удалось очистить теги и избранное"
 
+#: src/vala/ui/release-rating-section.vala:25
+msgid "Rating"
+msgstr "Рейтинг"
+
+#: src/vala/ui/release-rating-section.vala:41
+msgid "No ratings yet"
+msgstr "Пока нет оценок"
+
+#: src/vala/ui/release-rating-section.vala:46
+#, c-format
+msgid "%d vote"
+msgid_plural "%d votes"
+msgstr[0] "%d оценка"
+msgstr[1] "%d оценки"
+msgstr[2] "%d оценок"
+
+#: src/vala/ui/release-rating-section.vala:94
+msgid "Rating distribution"
+msgstr "Распределение оценок"
+
 #: src/vala/ui/release-view.vala:88 src/vala/ui/release-view.vala:1573
 msgid "All"
 msgstr "Все"
@@ -2299,22 +2319,3 @@ msgstr "Панель навигации на мобильном"
 
 #~ msgid "Image Cache"
 #~ msgstr "Кэш изображений"
-
-#: src/vala/ui/release-rating-section.vala:21
-msgid "Rating"
-msgstr "Рейтинг"
-
-#: src/vala/ui/release-rating-section.vala:43
-msgid "No ratings yet"
-msgstr "Пока нет оценок"
-
-#: src/vala/ui/release-rating-section.vala:47
-msgid "%d vote"
-msgid_plural "%d votes"
-msgstr[0] "%d оценка"
-msgstr[1] "%d оценки"
-msgstr[2] "%d оценок"
-
-#: src/vala/ui/release-rating-section.vala:88
-msgid "Rating distribution"
-msgstr "Распределение оценок"

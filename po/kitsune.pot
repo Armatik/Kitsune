@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 00:25+0300\n"
+"POT-Creation-Date: 2026-12-15 00:33+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1240,6 +1240,25 @@ msgstr ""
 
 #: src/vala/ui/preferences-window.vala:543
 msgid "Failed to clear tags and favorites"
+msgstr ""
+
+#: src/vala/ui/release-rating-section.vala:25
+msgid "Rating"
+msgstr ""
+
+#: src/vala/ui/release-rating-section.vala:41
+msgid "No ratings yet"
+msgstr ""
+
+#: src/vala/ui/release-rating-section.vala:46
+#, c-format
+msgid "%d vote"
+msgid_plural "%d votes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/vala/ui/release-rating-section.vala:94
+msgid "Rating distribution"
 msgstr ""
 
 #: src/vala/ui/release-view.vala:88 src/vala/ui/release-view.vala:1573

@@ -38,6 +38,7 @@ src/vala/ui/items-grid-view.vala
 src/vala/ui/navbar-registry.vala
 src/vala/ui/player-view.vala
 src/vala/ui/preferences-window.vala
+src/vala/ui/release-rating-section.vala
 src/vala/ui/release-view.vala
 src/vala/ui/search-dialog.vala
 src/vala/ui/storage-usage.vala
