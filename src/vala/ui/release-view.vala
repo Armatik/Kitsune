@@ -74,6 +74,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private ulong adult_policy_handler = 0;
     private string episodes_view_mode = "list";
     private TagPopover? tag_popover = null;
+    private ReleaseRatingSection rating_section = new ReleaseRatingSection ();
     private Adw.WrapBox? tag_pills_wrap = null;
     private Adw.ToggleGroup? episodes_filter = null;
     private Adw.ToggleGroup? episodes_view_toggle = null;
@@ -416,6 +417,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
 
     private void populate_release () {
         clear_box (info_box);
+        rating_section.set_rating (release.rating);
         populate_info ();
         description_label.label = release.description ?? "";
         description_label.visible = release.description != null && release.description.length > 0;
@@ -454,6 +456,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 css_classes = { "dim-label" }
             });
         }
+        info_box.append (rating_section);
         if (release.genres.length > 0) {
             var genres = new Adw.WrapBox () {
                 line_spacing = 6,
@@ -1413,6 +1416,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_apply () {
         narrow_mode = true;
+        rating_section.set_narrow (true);
         home_btn.visible = true;
         if (episodes_filter != null) {
             episodes_filter.visible = false;
@@ -1432,6 +1436,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_unapply () {
         narrow_mode = false;
+        rating_section.set_narrow (false);
         home_btn.visible = false;
         if (episodes_filter != null) {
             episodes_filter.visible = true;
