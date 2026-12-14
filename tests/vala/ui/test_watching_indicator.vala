@@ -5,13 +5,44 @@ private class FakeRealtimeTransport : Object, Kitsune.RealtimeTransport {
     internal int close_calls = 0;
     internal int[] release_ids = {};
     internal GLib.Error? subscribe_failure = null;
+    internal bool hold_subscribe = false;
+    internal Kitsune.WatchingCounts? counts_before_completion = null;
+    internal bool disconnect_before_completion = false;
+    internal bool subscribe_cancelled = false;
+    private CompleteSubscribe? pending_completion = null;
+    private delegate void CompleteSubscribe ();
 
     public async void subscribe_release (int release_id,
         GLib.Object? cancellable = null) throws GLib.Error {
         subscribe_calls++;
         release_ids += release_id;
+        var subscription_cancellable = cancellable as GLib.Cancellable;
+        if (subscription_cancellable != null) {
+            subscription_cancellable.cancelled.connect (() => {
+                subscribe_cancelled = true;
+            });
+        }
         if (subscribe_failure != null) {
             throw subscribe_failure;
+        }
+        if (counts_before_completion != null) {
+            counts_received (counts_before_completion);
+        }
+        if (disconnect_before_completion) {
+            disconnected ();
+        }
+        if (hold_subscribe) {
+            pending_completion = () => {
+                subscribe_release.callback ();
+            };
+            yield;
+        }
+    }
+
+    internal void complete_subscribe () {
+        if (pending_completion != null) {
+            pending_completion ();
+            pending_completion = null;
         }
     }
 
@@ -159,6 +190,48 @@ private void test_indicator_reconnects_with_capped_backoff_and_resyncs () {
     indicator.close ();
 }
 
+private void test_indicator_accepts_counts_during_subscription_handshake () {
+    var transport = new FakeRealtimeTransport ();
+    transport.hold_subscribe = true;
+    transport.counts_before_completion = make_watching_counts (4, 11, 6);
+    var indicator = new TestWatchingIndicator (transport);
+    start_watching (indicator, 42);
+    assert (transport.subscribe_calls == 1);
+    assert (indicator.counts != null);
+    assert (indicator.counts.page == 4);
+    assert (indicator.counts.watching == 11);
+    transport.complete_subscribe ();
+    drain_main_context ();
+    transport.emit_counts (make_watching_counts (5, 12));
+    assert (indicator.counts.page == 5);
+    indicator.close ();
+}
+
+private void test_indicator_reconnects_when_disconnected_during_handshake () {
+    var transport = new FakeRealtimeTransport ();
+    transport.hold_subscribe = true;
+    transport.disconnect_before_completion = true;
+    var indicator = new TestWatchingIndicator (transport);
+    indicator.hold_delays = true;
+    start_watching (indicator, 42);
+    assert (transport.subscribe_cancelled);
+    assert (indicator.delays.length == 1);
+    assert (indicator.delays[0] == 1);
+
+    transport.complete_subscribe ();
+    drain_main_context ();
+    assert (transport.subscribe_calls == 1);
+    transport.hold_subscribe = false;
+    transport.disconnect_before_completion = false;
+    indicator.resume_delay ();
+    drain_main_context ();
+    assert (transport.subscribe_calls == 2);
+    transport.emit_counts (make_watching_counts (3, 8));
+    assert (indicator.counts != null);
+    assert (indicator.counts.watching == 8);
+    indicator.close ();
+}
+
 private void test_indicator_close_stops_pending_reconnect_and_is_idempotent () {
     var transport = new FakeRealtimeTransport ();
     var indicator = new TestWatchingIndicator (transport);
@@ -195,6 +268,8 @@ void main (string[] args) {
     GLib.Test.add_func ("/watching-indicator/subscribe-hidden", test_indicator_subscribes_once_and_stays_hidden);
     GLib.Test.add_func ("/watching-indicator/stale-release", test_indicator_ignores_stale_release_counts);
     GLib.Test.add_func ("/watching-indicator/reconnect-resync", test_indicator_reconnects_with_capped_backoff_and_resyncs);
+    GLib.Test.add_func ("/watching-indicator/handshake-counts", test_indicator_accepts_counts_during_subscription_handshake);
+    GLib.Test.add_func ("/watching-indicator/handshake-disconnect", test_indicator_reconnects_when_disconnected_during_handshake);
     GLib.Test.add_func ("/watching-indicator/dispose", test_indicator_close_stops_pending_reconnect_and_is_idempotent);
     GLib.Test.add_func ("/watching-indicator/auth-failure", test_indicator_auth_failure_does_not_block_content_or_retry);
     GLib.Test.run ();

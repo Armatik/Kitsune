@@ -50,7 +50,7 @@ namespace Kitsune {
         }
 
         protected void accept_counts (uint source_generation, WatchingCounts new_counts) {
-            if (closed || source_generation != generation || !subscribed) {
+            if (closed || source_generation != generation || !(subscribing || subscribed)) {
                 return;
             }
             counts = new_counts;
@@ -113,8 +113,12 @@ namespace Kitsune {
         }
 
         private void on_disconnected (uint source_generation) {
-            if (closed || source_generation != generation || !subscribed) {
+            if (closed || source_generation != generation || !(subscribing || subscribed)) {
                 return;
+            }
+            if (subscribe_cancellable != null) {
+                subscribe_cancellable.cancel ();
+                subscribe_cancellable = null;
             }
             detach_handlers ();
             subscribed = false;
