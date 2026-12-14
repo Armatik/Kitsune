@@ -1,0 +1,166 @@
+name: Flatpak
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  flatpak:
+    name: Build and test Flatpak
+    runs-on: als-huge
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache apt packages
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: apt-flatpak-${{ hashFiles('.forgejo/workflows/flatpak.yml') }}
+
+      - name: Install Flatpak tools
+        run: |
+          apt-get update
+          apt-get install -y flatpak flatpak-builder
+
+      - name: Add Flathub remote
+        run: |
+          flatpak remote-add --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Install GNOME runtime and SDK
+        run: |
+          flatpak install -y flathub \
+            org.gnome.Platform//49 \
+            org.gnome.Sdk//49
+
+      - name: Select application profile
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo 'MANIFEST=build-aux/flatpak/net.armatik.Kitsune.json' >> "$GITHUB_ENV"
+            echo 'APP_ID=net.armatik.Kitsune' >> "$GITHUB_ENV"
+            echo "ASSET=release-assets/Kitsune-$GITHUB_REF_NAME.flatpak" >> "$GITHUB_ENV"
+          else
+            echo 'MANIFEST=build-aux/flatpak/net.armatik.Kitsune.Devel.json' >> "$GITHUB_ENV"
+            echo 'APP_ID=net.armatik.Kitsune.Devel' >> "$GITHUB_ENV"
+            echo 'ASSET=release-assets/Kitsune-Devel.flatpak' >> "$GITHUB_ENV"
+          fi
+
+      - name: Check project and release versions
+        run: |
+          python3 - "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME" <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          ref_type, tag = sys.argv[1:]
+          project = pathlib.Path('meson.build').read_text()
+          match = re.search(r"^\s*version:\s*'([^']+)'", project, re.MULTILINE)
+          if match is None:
+              raise SystemExit('Cannot read Meson project version')
+          version = match.group(1)
+          if ref_type == 'tag':
+              if re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag) is None:
+                  raise SystemExit(f'Not a release SemVer tag: {tag}')
+              if tag != version:
+                  raise SystemExit(f'Tag {tag} does not match Meson version {version}')
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'EXPECTED_VERSION={version}\n')
+          PY
+
+      - name: Prepare smoke-tested Flatpak manifest
+        run: |
+          python3 - "$MANIFEST" "$APP_ID" "$EXPECTED_VERSION" <<'PY'
+          import json
+          import os
+          import pathlib
+          import sys
+
+          manifest_path = pathlib.Path(sys.argv[1])
+          app_id, version = sys.argv[2:]
+          manifest = json.loads(manifest_path.read_text())
+          checks = [
+              f'test "$(/app/bin/kitsune --version)" = "{version}"',
+              'test -f /app/share/locale/ru/LC_MESSAGES/kitsune.mo',
+              f'test -f /app/share/applications/{app_id}.desktop',
+              f'test -f /app/share/metainfo/{app_id}.metainfo.xml',
+              f'test -f /app/share/glib-2.0/schemas/{app_id}.gschema.xml',
+          ]
+          manifest['modules'][0]['post-install'] = [' && '.join(checks)]
+          test_manifest = manifest_path.with_name('.ci-flatpak-manifest.json')
+          test_manifest.write_text(json.dumps(manifest, indent=4) + '\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'MANIFEST={test_manifest}\n')
+          PY
+
+      - name: Cache Flatpak Builder state
+        uses: actions/cache@v4
+        with:
+          path: |
+            .flatpak-builder
+            ~/.cache/flatpak-builder
+          key: flatpak-builder-${{ github.ref_type }}-${{ hashFiles('build-aux/flatpak/*.json', 'meson.build', 'meson_options.txt') }}
+          restore-keys: |
+            flatpak-builder-${{ github.ref_type }}-
+
+      - name: Build Flatpak
+        run: |
+          flatpak-builder --force-clean --disable-rofiles-fuse \
+            --state-dir=.flatpak-builder --repo=repo \
+            builddir "$MANIFEST"
+
+      - name: Bundle Flatpak
+        run: |
+          mkdir -p release-assets
+          flatpak build-bundle repo "$ASSET" "$APP_ID"
+          test -s "$ASSET"
+
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kitsune-Flatpak-${{ github.run_id }}
+          path: release-assets/*.flatpak
+          retention-days: 14
+
+      - name: Publish nightly prerelease
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/forgejo-release@v2
+        with:
+          direction: upload
+          title: Kitsune nightly
+          prerelease: true
+          url: ${{ github.server_url }}
+          repo: ${{ github.repository }}
+          release-dir: release-assets
+          release-notes: Nightly development build from ${{ github.sha }}
+          token: ${{ secrets.RELEASE_TOKEN }}
+          sha: ${{ github.sha }}
+          tag: nightly
+          override: true
+
+      - name: Publish stable release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/forgejo-release@v2
+        with:
+          direction: upload
+          title: Kitsune ${{ github.ref_name }}
+          url: ${{ github.server_url }}
+          repo: ${{ github.repository }}
+          release-dir: release-assets
+          release-notes: Stable release ${{ github.ref_name }}
+          token: ${{ secrets.RELEASE_TOKEN }}
+          sha: ${{ github.sha }}
+          tag: ${{ github.ref_name }}
+          override: true
