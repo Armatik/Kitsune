@@ -63,6 +63,7 @@ kitsune_vala_c_args = ['-DGETTEXT_PACKAGE="kitsune"']
 kitsune_vala_lib = static_library('kitsune-vala-lib',
   'application.vala',
   'window.vala',
+  'ui/card-ambilight.vala',
   kitsune_vala_resources,
   kitsune_core_sources,
   kitsune_api_sources,

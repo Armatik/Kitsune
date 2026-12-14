@@ -533,6 +533,30 @@ private void test_items_grid_nested_forwarding_contract () {
     window.destroy ();
 }
 
+private void test_genre_card_has_poster_ambilight () {
+    var directory = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-genre-card-XXXXXX"));
+    var genre = new Kitsune.Genre () {
+        id = 1,
+        name = "Drama",
+        total_releases = 3
+    };
+    var card = new Kitsune.GenreCard (genre, new Kitsune.ImageLoader (directory));
+    var overlay = find_descendant (card, typeof (Gtk.Overlay)) as Gtk.Overlay;
+    var ambilight = overlay.get_child () as Gtk.Picture;
+    assert (ambilight != null);
+    assert (ambilight.has_css_class ("card-ambilight"));
+    assert (!ambilight.can_target);
+    var poster = ambilight.get_next_sibling () as Gtk.Picture;
+    assert (poster != null);
+    assert (poster.has_css_class ("card"));
+    assert (poster.has_css_class ("card-hover-glow"));
+    assert (card.has_css_class ("card-hover-cell"));
+    try {
+        directory.delete (null);
+    } catch (GLib.Error error) {
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -567,5 +591,6 @@ public int main (string[] args) {
         test_items_grid_failure_then_retry_success);
     Test.add_func ("/content-grid/items-grid/nested-forwarding-contract",
         test_items_grid_nested_forwarding_contract);
+    Test.add_func ("/content-grid/genre-card-ambilight", test_genre_card_has_poster_ambilight);
     return Test.run ();
 }

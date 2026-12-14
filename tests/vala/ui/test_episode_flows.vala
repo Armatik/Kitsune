@@ -212,8 +212,19 @@ private bool card_non_picture_has_blur (Gtk.Widget card) {
     return false;
 }
 
-private Gtk.Picture? card_picture (Gtk.Widget card) {
+private Gtk.Picture? card_ambilight (Gtk.Widget card) {
     return (Gtk.Picture?) card_overlay (card).get_child ();
+}
+
+private Gtk.Picture? card_picture (Gtk.Widget card) {
+    for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
+        child != null; child = child.get_next_sibling ()) {
+        var picture = child as Gtk.Picture;
+        if (picture != null && !has_class (picture.get_css_classes (), "card-ambilight")) {
+            return picture;
+        }
+    }
+    return null;
 }
 
 private Gtk.Overlay card_overlay (Gtk.Widget card) {
@@ -299,11 +310,18 @@ private void test_card_geometry_overlays_and_blur () {
         assert (clamp.get_next_sibling () == null);
         assert (clamp.maximum_size == 240);
         assert (card_overlay (card).has_css_class ("episode-card"));
+        assert (card_overlay (card).has_css_class ("card-hover-cell"));
+        assert (card_overlay (card).get_overflow () == Gtk.Overflow.VISIBLE);
         assert (card_overlay (card).width_request == 240);
         assert (card_overlay (card).height_request == 135);
         assert (card_picture (card).width_request == 240);
         assert (card_picture (card).height_request == 135);
+        assert (card_picture (card).get_overflow () == Gtk.Overflow.HIDDEN);
+        assert (card_picture (card).has_css_class ("episode-card"));
         assert (card_picture (card).can_shrink);
+        assert (card_ambilight (card) != card_picture (card));
+        assert (card_ambilight (card).has_css_class ("card-ambilight"));
+        assert (!card_ambilight (card).can_target);
 
         var ep = episode ("Beginning", 1.0, 125);
         ep.preview = fixture.base_url + "/a.png";
@@ -314,6 +332,8 @@ private void test_card_geometry_overlays_and_blur () {
         // Unwatched + blur setting: blur lands on the picture only.
         assert (card_has_blur (card_picture (card)));
         assert (!card_non_picture_has_blur (card));
+        assert (!card_has_label (card, "Remaining: 2 min"));
+        assert (card_has_label (card, "2:05"));
 
         // Watched episode: check overlay and a full progress bar, no blur.
         card.set_episode (ep, -1.0, true);
@@ -326,6 +346,7 @@ private void test_card_geometry_overlays_and_blur () {
         card.set_episode (ep, 62.0, true);
         assert (card_progress_visible (card));
         assert (card_progress_bar (card).fraction == 62.0 / 125.0);
+        assert (card_has_label (card, "Remaining: 1 min"));
         assert (!card_check_visible (card));
         assert (!card_has_blur (card_picture (card)));
 
@@ -335,6 +356,7 @@ private void test_card_geometry_overlays_and_blur () {
 
         pump (300);
         assert (card_picture (card).get_paintable () != null);
+        assert (card_ambilight (card).get_paintable () == card_picture (card).get_paintable ());
         assert (fixture.hits_for ("/a.png") == 1);
 
         // Failure fallback: the actual visible fallback stays sharp; only the

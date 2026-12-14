@@ -30,6 +30,7 @@ namespace Kitsune {
         private static bool css_registered = false;
 
         private Gtk.Picture picture;
+        private CardAmbilight card_ambilight;
         private Adw.Spinner spinner;
         private Gtk.Box label_box;
         private Gtk.Box progress_box;
@@ -55,7 +56,8 @@ namespace Kitsune {
                 height_request = CARD_HEIGHT,
                 css_classes = { "episode-card" },
             };
-            overlay.set_overflow (Gtk.Overflow.HIDDEN);
+            overlay.set_overflow (Gtk.Overflow.VISIBLE);
+            overlay.add_css_class ("card-hover-cell");
             overlay.set_cursor (new Gdk.Cursor.from_name ("pointer", null));
             var clamp = new Adw.Clamp () {
                 maximum_size = CARD_WIDTH,
@@ -67,8 +69,11 @@ namespace Kitsune {
                 content_fit = Gtk.ContentFit.COVER,
                 width_request = CARD_WIDTH,
                 height_request = CARD_HEIGHT,
+                css_classes = { "episode-card" },
+                overflow = Gtk.Overflow.HIDDEN,
             };
             overlay.set_child (picture);
+            card_ambilight = new CardAmbilight (overlay, picture);
 
             spinner = new Adw.Spinner () {
                 halign = Gtk.Align.CENTER,
@@ -140,7 +145,7 @@ namespace Kitsune {
                 preview_cancellable = null;
             }
             current_episode = episode;
-            picture.set_paintable (null);
+            card_ambilight.set_paintable (null);
             remove_fallback ();
             spinner.visible = episode.preview != null;
             bool completed = WatchPositions.is_completed (position, (double) (episode.duration ?? 0));
@@ -183,7 +188,7 @@ namespace Kitsune {
             }
             spinner.visible = false;
             if (texture != null) {
-                picture.set_paintable (texture);
+                card_ambilight.set_paintable (texture);
             } else {
                 show_fallback ();
             }

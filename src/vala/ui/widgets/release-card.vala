@@ -13,6 +13,7 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
 
     public Kitsune.Release release { get; construct; }
     private Kitsune.ImageLoader image_loader;
+    private Kitsune.CardAmbilight card_ambilight;
     private Kitsune.Library? library = null;
     private ulong tags_handler = 0;
     private static bool badge_css_registered = false;
@@ -26,7 +27,6 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
         Object (release: release);
         this.image_loader = image_loader;
         this.library = library;
-        set_adult_policy (adult_policy);
         register_badge_css ();
         refresh_tag_badges ();
         if (library != null) {
@@ -36,6 +36,9 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
         add_css_class ("card-hover-cell");
         picture_clipper.add_css_class ("card-hover-glow");
         picture_clipper.set_overflow (Gtk.Overflow.HIDDEN);
+        card_ambilight = new Kitsune.CardAmbilight (
+            (Gtk.Overlay) picture_clipper.get_parent (), picture, ambilight);
+        set_adult_policy (adult_policy);
         title_label.set_label (release.name.main);
 
         string[] subtitle_parts = {};
@@ -160,7 +163,7 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
             return;
         }
         adult_policy.apply_poster (picture, release);
-        adult_policy.apply_poster (ambilight, release);
+        adult_policy.apply_poster (card_ambilight.picture, release);
     }
 
     public override void dispose () {
@@ -180,11 +183,8 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
 
     private async void load_preview (string url) {
         var texture = yield image_loader.load (url);
-        if (texture != null && picture.get_paintable () == null) {
-            picture.set_paintable (texture);
-            if (ambilight.get_paintable () == null) {
-                ambilight.set_paintable (texture);
-            }
+        if (texture != null) {
+            card_ambilight.set_paintable_if_empty (texture);
         }
     }
 
@@ -192,8 +192,7 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
         var texture = yield image_loader.load (url);
         spinner.set_visible (false);
         if (texture != null) {
-            picture.set_paintable (texture);
-            ambilight.set_paintable (texture);
+            card_ambilight.set_paintable (texture);
         } else if (picture.get_paintable () == null) {
             placeholder.set_visible (true);
         }

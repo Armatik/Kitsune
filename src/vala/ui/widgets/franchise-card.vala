@@ -18,6 +18,7 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
     private GLib.Cancellable? image_cancellable = null;
     private bool disposed = false;
     private uint image_updates = 0;
+    private CardAmbilight card_ambilight;
 
     public string title_text () {
         return title_label.get_text ();
@@ -32,6 +33,7 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
         // ReleaseCard and GenreCard.
         add_css_class ("card-hover-cell");
         picture.add_css_class ("card-hover-glow");
+        card_ambilight = new CardAmbilight ((Gtk.Overlay) picture.get_parent (), picture);
 
         title_label.set_label (franchise.name);
 
@@ -78,7 +80,7 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
         image_updates++;
         spinner.set_visible (false);
         if (texture != null) {
-            picture.set_paintable (texture);
+            card_ambilight.set_paintable (texture);
         } else {
             placeholder.set_visible (true);
         }

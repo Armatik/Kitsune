@@ -15,6 +15,7 @@ public class Kitsune.GenreCard : Gtk.FlowBoxChild {
 
     public Kitsune.Genre genre { get; construct; }
     private Kitsune.ImageLoader image_loader;
+    private Kitsune.CardAmbilight card_ambilight;
 
     public GenreCard (Kitsune.Genre genre, Kitsune.ImageLoader image_loader) {
         Object (genre: genre);
@@ -31,6 +32,7 @@ public class Kitsune.GenreCard : Gtk.FlowBoxChild {
         // like ReleaseCard.
         add_css_class ("card-hover-cell");
         picture.add_css_class ("card-hover-glow");
+        card_ambilight = new Kitsune.CardAmbilight ((Gtk.Overlay) picture.get_parent (), picture);
 
         string? image = genre.image;
         if (image != null) {
@@ -45,7 +47,7 @@ public class Kitsune.GenreCard : Gtk.FlowBoxChild {
         var texture = yield image_loader.load (url);
         spinner.set_visible (false);
         if (texture != null) {
-            picture.set_paintable (texture);
+            card_ambilight.set_paintable (texture);
         } else {
             placeholder.set_visible (true);
         }

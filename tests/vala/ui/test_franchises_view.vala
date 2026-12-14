@@ -852,7 +852,11 @@ private void test_card_layout_matches_template () {
     assert (overlay != null);
     assert (overlay.width_request == 180);
     assert (overlay.height_request == 250);
-    var picture = overlay.get_child () as Gtk.Picture;
+    var ambilight = overlay.get_child () as Gtk.Picture;
+    assert (ambilight != null);
+    assert (ambilight.has_css_class ("card-ambilight"));
+    assert (!ambilight.can_target);
+    var picture = ambilight.get_next_sibling () as Gtk.Picture;
     assert (picture != null);
     assert (picture.width_request == 180);
     assert (picture.height_request == 250);
@@ -860,7 +864,7 @@ private void test_card_layout_matches_template () {
     assert (picture.has_css_class ("card"));
     assert (picture.has_css_class ("card-hover-glow"));
 
-    // The main Picture precedes the overlays: placeholder then spinner.
+    // The shared helper adds the ambilight below the original poster and overlays.
     var first_overlay = picture.get_next_sibling ();
     assert (first_overlay is Gtk.Image);
     var placeholder_image = first_overlay as Gtk.Image;
