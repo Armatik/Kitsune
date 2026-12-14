@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-private const string RELEASE_JSON = """{"id":42,"alias":"test-alias","name":{"main":"Тестовый релиз","english":"Test Release"},"year":2024,"type":{"value":"TV"},"genres":[{"id":7,"name":"комедия"}],"episodes":[{"id":"e2","ordinal":2,"sort_order":2},{"id":"e1","ordinal":1,"sort_order":1}]}""";
+private const string RELEASE_JSON = """{"id":42,"alias":"test-alias","name":{"main":"Тестовый релиз","english":"Test Release"},"year":2024,"type":{"value":"TV"},"rating":{"average":8.5,"votes":6,"distribution":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":1,"10":5}},"comments_count":12,"is_comments_closed":false,"genres":[{"id":7,"name":"комедия"}],"episodes":[{"id":"e2","ordinal":2,"sort_order":2},{"id":"e1","ordinal":1,"sort_order":1}]}""";
 
 private const string CATALOG_JSON = """{"data":[{"id":42,"alias":"test-alias","name":{"main":"Тестовый релиз"}},{"id":43,"alias":"second-alias","name":{"main":"Второй релиз"}}],"meta":{"pagination":{"current_page":2,"total_pages":5,"total":97}}}""";
 
@@ -489,6 +489,11 @@ private void test_release_decode () {
         assert (outcome.release.name.english == "Test Release");
         assert (outcome.release.year == 2024);
         assert (outcome.release.type == "TV");
+        assert (outcome.release.rating.average == 8.5);
+        assert (outcome.release.rating.votes == 6);
+        assert (outcome.release.rating.distribution[9] == 5);
+        assert (outcome.release.comments_count == 12);
+        assert (!outcome.release.is_comments_closed);
         assert (outcome.release.genres.length == 1);
         assert (outcome.release.episodes.length == 2);
         assert (outcome.release.episodes[0].id == "e1");

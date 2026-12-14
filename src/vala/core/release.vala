@@ -343,6 +343,9 @@ namespace Kitsune {
         public int? episodes_total;
         public bool is_ongoing { get; set; }
         public string publish_day { get; set; default = ""; }
+        public ReleaseRating? rating { get; set; }
+        public int comments_count { get; set; }
+        public bool is_comments_closed { get; set; }
         public Genre[] genres;
         public Episode[] episodes;
         public Member[] members;
@@ -386,6 +389,12 @@ namespace Kitsune {
             is_ongoing = JsonUtils.bool_member (object, "is_ongoing");
             var day_object = JsonUtils.object_member (object, "publish_day");
             publish_day = day_object == null ? JsonUtils.string_member (object, "publish_day") : JsonUtils.string_member (day_object, "description");
+            var rating_object = JsonUtils.object_member (object, "rating");
+            if (rating_object != null) {
+                rating = new ReleaseRating.from_json (JsonUtils.node_from_object (rating_object));
+            }
+            comments_count = JsonUtils.int_member (object, "comments_count");
+            is_comments_closed = JsonUtils.bool_member (object, "is_comments_closed");
 
             var genre_array = JsonUtils.array_member (object, "genres");
             Genre[] parsed_genres = {};
@@ -466,6 +475,13 @@ namespace Kitsune {
             JsonUtils.set_nullable_int (object, "episodes_total", episodes_total);
             object.set_boolean_member ("is_ongoing", is_ongoing);
             object.set_string_member ("publish_day", publish_day);
+            if (rating == null) {
+                object.set_null_member ("rating");
+            } else {
+                object.set_member ("rating", rating.to_json ());
+            }
+            object.set_int_member ("comments_count", comments_count);
+            object.set_boolean_member ("is_comments_closed", is_comments_closed);
             var genre_array = new Json.Array ();
             foreach (var genre in genres) {
                 genre_array.add_element (genre.to_json ());

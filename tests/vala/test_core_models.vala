@@ -277,6 +277,77 @@ private void test_collection_models_round_trip_and_defaults () {
     }
 }
 
+private void test_release_rating_null_and_distribution () {
+    try {
+        var release = new Kitsune.Release.from_json (parse_json (
+            "{\"id\":1,\"name\":{\"main\":\"No votes\"}," +
+            "\"rating\":{\"average\":null,\"votes\":0," +
+            "\"distribution\":{\"1\":0,\"2\":0,\"3\":0,\"4\":0,\"5\":0," +
+            "\"6\":0,\"7\":0,\"8\":0,\"9\":0,\"10\":0}}," +
+            "\"comments_count\":0,\"is_comments_closed\":true}"
+        ));
+        assert (release.rating != null);
+        assert (release.rating.average == null);
+        assert (release.rating.votes == 0);
+        assert (release.rating.distribution.length == 10);
+        assert (release.comments_count == 0);
+        assert (release.is_comments_closed);
+    } catch (Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void test_release_rating_round_trip () {
+    try {
+        var release = new Kitsune.Release.from_json (parse_json (
+            "{\"id\":1,\"rating\":{\"average\":8.5,\"votes\":6," +
+            "\"distribution\":{\"1\":0,\"2\":0,\"3\":0,\"4\":0,\"5\":0," +
+            "\"6\":0,\"7\":0,\"8\":0,\"9\":1,\"10\":5}}," +
+            "\"comments_count\":12,\"is_comments_closed\":false}"
+        ));
+        assert (release.rating.average == 8.5);
+        assert (release.rating.votes == 6);
+        assert (release.rating.distribution[9] == 5);
+
+        var normalized = release.to_json ().get_object ();
+        assert (normalized.get_object_member ("rating").get_double_member ("average") == 8.5);
+        assert (normalized.get_int_member ("comments_count") == 12);
+        assert (!normalized.get_boolean_member ("is_comments_closed"));
+
+        var round_trip = new Kitsune.Release.from_json (release.to_json ());
+        assert (round_trip.rating.average == 8.5);
+        assert (round_trip.rating.votes == 6);
+        assert (round_trip.rating.distribution[9] == 5);
+        assert (round_trip.comments_count == 12);
+        assert (!round_trip.is_comments_closed);
+    } catch (Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void test_release_rating_strict_decoding () {
+    try {
+        try {
+            new Kitsune.Release.from_json (parse_json (
+                "{\"rating\":{\"votes\":-1,\"distribution\":{}}}"
+            ));
+            assert_not_reached ();
+        } catch (Kitsune.CoreError error) {
+            assert (error.code == Kitsune.CoreError.DECODE);
+        }
+        try {
+            new Kitsune.Release.from_json (parse_json (
+                "{\"rating\":{\"votes\":1,\"distribution\":{\"1\":-1}}}"
+            ));
+            assert_not_reached ();
+        } catch (Kitsune.CoreError error) {
+            assert (error.code == Kitsune.CoreError.DECODE);
+        }
+    } catch (Error error) {
+        assert_not_reached ();
+    }
+}
+
 private void test_non_object_roots_are_rejected () {
     try {
         var root = parse_json ("[]");
@@ -307,6 +378,9 @@ public int main (string[] args) {
     Test.add_func ("/core-models/catalog-pagination", test_catalog_pagination_aliases_and_bad_releases);
     Test.add_func ("/core-models/franchise-user", test_franchise_and_user_fixtures);
     Test.add_func ("/core-models/collection-models", test_collection_models_round_trip_and_defaults);
+    Test.add_func ("/core/release-rating-null", test_release_rating_null_and_distribution);
+    Test.add_func ("/core/release-rating-round-trip", test_release_rating_round_trip);
+    Test.add_func ("/core/release-rating-strict-decoding", test_release_rating_strict_decoding);
     Test.add_func ("/core-models/non-object-roots", test_non_object_roots_are_rejected);
     return Test.run ();
 }
