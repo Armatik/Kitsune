@@ -203,7 +203,7 @@ private bool card_has_blur (Gtk.Widget widget) {
 
 private bool card_non_picture_has_blur (Gtk.Widget card) {
     var picture = card_picture (card);
-    for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
+    for (unowned Gtk.Widget child = card_surface (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         if (child != picture && card_has_blur (child)) {
             return true;
@@ -217,7 +217,7 @@ private Gtk.Picture? card_ambilight (Gtk.Widget card) {
 }
 
 private Gtk.Picture? card_picture (Gtk.Widget card) {
-    for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
+    for (unowned Gtk.Widget child = card_surface (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         var picture = child as Gtk.Picture;
         if (picture != null && !has_class (picture.get_css_classes (), "card-ambilight")) {
@@ -232,8 +232,22 @@ private Gtk.Overlay card_overlay (Gtk.Widget card) {
     return (Gtk.Overlay) (clamp != null ? clamp.get_child () : ((Gtk.Box) card).get_first_child ());
 }
 
+private Gtk.Overlay card_surface (Gtk.Widget card) {
+    var outer = card_overlay (card);
+    for (unowned Gtk.Widget child = outer.get_first_child ();
+        child != null; child = child.get_next_sibling ()) {
+        var overlay = child as Gtk.Overlay;
+        if (overlay != null && overlay != outer &&
+            overlay.get_overflow () == Gtk.Overflow.HIDDEN &&
+            overlay.has_css_class ("episode-card")) {
+            return overlay;
+        }
+    }
+    return outer;
+}
+
 private Gtk.Widget? card_label_box (Gtk.Widget card) {
-    var overlay = card_overlay (card);
+    var overlay = card_surface (card);
     for (unowned Gtk.Widget child = overlay.get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         if (child is Gtk.Box && child.valign == Gtk.Align.END && child.get_margin_bottom () == 8) {
@@ -244,7 +258,7 @@ private Gtk.Widget? card_label_box (Gtk.Widget card) {
 }
 
 private Gtk.Widget? card_fallback (Gtk.Widget card) {
-    for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
+    for (unowned Gtk.Widget child = card_surface (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         var image = child as Gtk.Image ?? child.get_first_child () as Gtk.Image;
         if (image != null && image.get_icon_name () == "net.armatik.Kitsune.image-missing-symbolic") {
@@ -259,7 +273,7 @@ private bool card_has_fallback (Gtk.Widget card) {
 }
 
 private bool card_check_visible (Gtk.Widget card) {
-    for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
+    for (unowned Gtk.Widget child = card_surface (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         var image = child as Gtk.Image ?? child.get_first_child () as Gtk.Image;
         if (child.visible && image != null &&
@@ -275,8 +289,8 @@ private bool card_progress_visible (Gtk.Widget card) {
     return card_progress_bar (card) != null;
 }
 
-private Gtk.ProgressBar? card_progress_bar (Gtk.Widget card) {
-    for (unowned Gtk.Widget child = card_overlay (card).get_first_child ();
+private Gtk.Box? card_progress_box (Gtk.Widget card) {
+    for (unowned Gtk.Widget child = card_surface (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
         var box = child as Gtk.Box;
         if (box == null || !box.visible) {
@@ -285,10 +299,15 @@ private Gtk.ProgressBar? card_progress_bar (Gtk.Widget card) {
         var separator = box.get_first_child () as Gtk.Box;
         if (separator != null &&
             has_class (separator.get_css_classes (), "episode-separator")) {
-            return box.get_first_child ().get_next_sibling () as Gtk.ProgressBar;
+            return box;
         }
     }
     return null;
+}
+
+private Gtk.ProgressBar? card_progress_bar (Gtk.Widget card) {
+    var box = card_progress_box (card);
+    return box == null ? null : box.get_first_child ().get_next_sibling () as Gtk.ProgressBar;
 }
 
 private void test_card_geometry_overlays_and_blur () {
@@ -309,11 +328,14 @@ private void test_card_geometry_overlays_and_blur () {
         assert (clamp != null);
         assert (clamp.get_next_sibling () == null);
         assert (clamp.maximum_size == 240);
-        assert (card_overlay (card).has_css_class ("episode-card"));
+        assert (!card_overlay (card).has_css_class ("episode-card"));
         assert (card_overlay (card).has_css_class ("card-hover-cell"));
         assert (card_overlay (card).get_overflow () == Gtk.Overflow.VISIBLE);
         assert (card_overlay (card).width_request == 240);
         assert (card_overlay (card).height_request == 135);
+        assert (card_surface (card) != card_overlay (card));
+        assert (card_surface (card).has_css_class ("episode-card"));
+        assert (card_surface (card).get_overflow () == Gtk.Overflow.HIDDEN);
         assert (card_picture (card).width_request == 240);
         assert (card_picture (card).height_request == 135);
         assert (card_picture (card).get_overflow () == Gtk.Overflow.HIDDEN);
@@ -382,6 +404,49 @@ private void test_card_geometry_overlays_and_blur () {
     } catch (GLib.Error error) {
         GLib.error ("Unexpected test error: %s", error.message);
     }
+}
+
+private void assert_inside_surface_bottom_and_width (Gtk.Widget widget, Gtk.Widget card,
+                                                       Graphene.Rect surface_bounds) {
+    Graphene.Rect bounds;
+    assert (widget.compute_bounds (card, out bounds));
+    assert (bounds.origin.x >= surface_bounds.origin.x - 0.01);
+    assert (bounds.origin.x + bounds.size.width <=
+            surface_bounds.origin.x + surface_bounds.size.width + 0.01);
+    assert (bounds.origin.y + bounds.size.height <=
+            surface_bounds.origin.y + surface_bounds.size.height + 0.01);
+}
+
+private void test_card_inner_surface_clips_progress_bounds () {
+    var root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-ep-clip-XXXXXX"));
+    var loader = new Kitsune.ImageLoader (root, test_session ());
+    var card = make_card (loader);
+    var ep = episode ("Beginning", 1.0, 125);
+    card.set_episode (ep, 62.0, false);
+
+    var outer = card_overlay (card);
+    var surface = card_surface (card);
+    assert (outer.get_overflow () == Gtk.Overflow.VISIBLE);
+    assert (outer.has_css_class ("card-hover-cell"));
+    assert (card_ambilight (card) != null);
+    if (surface == outer) {
+        GLib.Test.fail_printf ("episode overlays are not on a separate clipping surface");
+        ((Gtk.Window) card.get_root ()).destroy ();
+        remove_tree (root);
+        return;
+    }
+    assert (surface.has_css_class ("episode-card"));
+    assert (surface.get_overflow () == Gtk.Overflow.HIDDEN);
+
+    pump_until (() => surface.get_width () > 0 && surface.get_height () > 0, 2000);
+    Graphene.Rect surface_bounds;
+    assert (surface.compute_bounds (card, out surface_bounds));
+    assert (surface_bounds.size.width > 0 && surface_bounds.size.height > 0);
+    assert_inside_surface_bottom_and_width (card_progress_box (card), card, surface_bounds);
+    assert_inside_surface_bottom_and_width (card_progress_bar (card), card, surface_bounds);
+
+    ((Gtk.Window) card.get_root ()).destroy ();
+    remove_tree (root);
 }
 
 private void test_card_stale_replacement_and_cancellation () {
@@ -665,6 +730,20 @@ private bool card_has_label (Gtk.Widget widget, string wanted) {
     for (unowned Gtk.Widget child = widget.get_first_child (); child != null;
         child = child.get_next_sibling ()) {
         if (card_has_label (child, wanted)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private bool card_has_label_prefix (Gtk.Widget widget, string prefix) {
+    var text = widget as Gtk.Label;
+    if (text != null && text.get_label ().has_prefix (prefix)) {
+        return true;
+    }
+    for (unowned Gtk.Widget child = widget.get_first_child (); child != null;
+        child = child.get_next_sibling ()) {
+        if (card_has_label_prefix (child, prefix)) {
             return true;
         }
     }
@@ -989,6 +1068,41 @@ private void test_view_grid_cards_keep_upstream_bounds () {
     fixture.cleanup ();
 }
 
+private void test_view_empty_library_grid_has_zero_positions () {
+    var directory = e3_temp_dir ("kitsune-e3-empty-lib-XXXXXX");
+    var library = e3_library (directory);
+    assert (library != null);
+    var settings = e3_settings ();
+    settings.set_string ("episodes-view", "grid");
+    var fixture = new E3Fixture (settings, library);
+    e3_show_view (fixture);
+
+    string[] durations = { "2:05", "2:10", "2:15" };
+    for (int iteration = 0; iteration < 16; iteration++) {
+        if (iteration > 0) {
+            e3_find_view_toggle (fixture.view, "list").set_active (true);
+            pump (30);
+            e3_find_view_toggle (fixture.view, "grid").set_active (true);
+            pump (30);
+        }
+        var grid = e3_grid (fixture.view);
+        assert (grid != null && e3_grid_child_count (fixture.view) == 3);
+        for (int index = 0; index < 3; index++) {
+            var card = grid_card_for_ordinal (grid, index + 1.0);
+            assert (card != null);
+            if (card_progress_visible (card) || card_has_label_prefix (card, "Remaining:") ||
+                !card_has_label (card, durations[index])) {
+                GLib.Test.fail_printf (
+                    "empty Library produced nonzero position on populate %d, episode %d",
+                    iteration, index + 1);
+            }
+        }
+    }
+
+    fixture.cleanup ();
+    remove_tree (GLib.File.new_for_path (directory));
+}
+
 private void test_view_positions_and_settings_live_refresh () {
     var directory = e3_temp_dir ("kitsune-e3-lib-XXXXXX");
     var library = e3_library (directory);
@@ -1111,6 +1225,7 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/ordinal-formatting-parity", test_ordinal_formatting_parity);
     Test.add_func ("/episode-flows/gettext-msgids", test_gettext_msgids);
     Test.add_func ("/episode-flows/card-geometry-overlays-blur", test_card_geometry_overlays_and_blur);
+    Test.add_func ("/episode-flows/card-inner-surface-clips-progress-bounds", test_card_inner_surface_clips_progress_bounds);
     Test.add_func ("/episode-flows/card-stale-replacement-cancellation", test_card_stale_replacement_and_cancellation);
     Test.add_func ("/episode-flows/loader-cancellation", test_loader_cancellation);
     Test.add_func ("/episode-flows/view-search-filter-composition", test_view_search_and_filter_composition);
@@ -1119,6 +1234,7 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/view-empty-filter-label", test_view_empty_filter_label);
     Test.add_func ("/episode-flows/view-preview-cards-ownership", test_view_preview_cards_and_ownership);
     Test.add_func ("/episode-flows/view-grid-upstream-bounds", test_view_grid_cards_keep_upstream_bounds);
+    Test.add_func ("/episode-flows/view-empty-library-grid-zero-positions", test_view_empty_library_grid_has_zero_positions);
     Test.add_func ("/episode-flows/view-positions-settings-refresh", test_view_positions_and_settings_live_refresh);
     Test.add_func ("/episode-flows/view-narrow-compact-controls", test_view_narrow_compact_controls);
     int result = Test.run ();

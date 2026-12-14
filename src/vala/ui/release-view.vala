@@ -543,7 +543,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         update_empty_placeholder (filtered);
         if (episodes_view_mode == "grid") {
             foreach (var episode in filtered) {
-                double pos = data.contains (episode.ordinal) ? data.lookup (episode.ordinal) : 0.0;
+                double pos = 0.0;
+                if (data.contains (episode.ordinal)) {
+                    pos = data.lookup (episode.ordinal);
+                }
                 var card = new EpisodePreviewCard (preview_image_loader);
                 card.set_episode (episode, pos, settings.get_boolean ("blur-unwatched-episodes"));
                 var weak_view = GLib.WeakRef (this);
@@ -558,7 +561,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             return;
         }
         foreach (var episode in filtered) {
-            double pos = data.contains (episode.ordinal) ? data.lookup (episode.ordinal) : 0.0;
+            double pos = 0.0;
+            if (data.contains (episode.ordinal)) {
+                pos = data.lookup (episode.ordinal);
+            }
             var row = new Adw.ActionRow () {
                 title = EpisodeFlows.title (episode),
                 subtitle = EpisodeFlows.subtitle (episode, pos),

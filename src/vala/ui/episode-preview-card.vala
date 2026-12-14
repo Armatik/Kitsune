@@ -47,6 +47,7 @@ namespace Kitsune {
         public signal void episode_activated (Episode episode);
 
         private Gtk.Overlay overlay;
+        private Gtk.Overlay surface;
 
         public EpisodePreviewCard (ImageLoader? image_loader = null) {
             Object (orientation: Gtk.Orientation.VERTICAL);
@@ -54,7 +55,6 @@ namespace Kitsune {
             overlay = new Gtk.Overlay () {
                 width_request = CARD_WIDTH,
                 height_request = CARD_HEIGHT,
-                css_classes = { "episode-card" },
             };
             overlay.set_overflow (Gtk.Overflow.VISIBLE);
             overlay.add_css_class ("card-hover-cell");
@@ -65,6 +65,12 @@ namespace Kitsune {
             };
             append (clamp);
 
+            surface = new Gtk.Overlay () {
+                width_request = CARD_WIDTH,
+                height_request = CARD_HEIGHT,
+                css_classes = { "episode-card" },
+                overflow = Gtk.Overflow.HIDDEN,
+            };
             picture = new Gtk.Picture () {
                 content_fit = Gtk.ContentFit.COVER,
                 width_request = CARD_WIDTH,
@@ -72,8 +78,15 @@ namespace Kitsune {
                 css_classes = { "episode-card" },
                 overflow = Gtk.Overflow.HIDDEN,
             };
-            overlay.set_child (picture);
-            card_ambilight = new CardAmbilight (overlay, picture);
+            surface.set_child (picture);
+            var ambilight_picture = new Gtk.Picture () {
+                content_fit = Gtk.ContentFit.COVER,
+                width_request = CARD_WIDTH,
+                height_request = CARD_HEIGHT,
+            };
+            overlay.set_child (ambilight_picture);
+            overlay.add_overlay (surface);
+            card_ambilight = new CardAmbilight (overlay, picture, ambilight_picture);
 
             spinner = new Adw.Spinner () {
                 halign = Gtk.Align.CENTER,
@@ -82,14 +95,14 @@ namespace Kitsune {
                 height_request = 32,
                 visible = false,
             };
-            overlay.add_overlay (spinner);
+            surface.add_overlay (spinner);
 
             var gradient = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
                 css_classes = { "episode-overlay" },
                 hexpand = true,
                 vexpand = true,
             };
-            overlay.add_overlay (gradient);
+            surface.add_overlay (gradient);
 
             label_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
                 valign = Gtk.Align.END,
@@ -97,7 +110,7 @@ namespace Kitsune {
                 margin_end = 10,
                 margin_bottom = 8,
             };
-            overlay.add_overlay (label_box);
+            surface.add_overlay (label_box);
 
             progress_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
                 valign = Gtk.Align.END,
@@ -112,7 +125,7 @@ namespace Kitsune {
                 css_classes = { "episode-progress" },
             };
             progress_box.append (progress_bar);
-            overlay.add_overlay (progress_box);
+            surface.add_overlay (progress_box);
 
             check_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
                 halign = Gtk.Align.END,
@@ -125,7 +138,7 @@ namespace Kitsune {
                 pixel_size = 16,
                 css_classes = { "episode-check" },
             });
-            overlay.add_overlay (check_box);
+            surface.add_overlay (check_box);
 
             var gesture = new Gtk.GestureClick ();
             gesture.released.connect ((n, x, y) => {
@@ -133,7 +146,7 @@ namespace Kitsune {
                     episode_activated (current_episode);
                 }
             });
-            overlay.add_controller (gesture);
+            surface.add_controller (gesture);
         }
 
         public void set_episode (Episode episode, double position, bool blur_unwatched) {
@@ -246,13 +259,13 @@ namespace Kitsune {
                 halign = Gtk.Align.CENTER,
                 valign = Gtk.Align.CENTER,
             };
-            overlay.add_overlay (fallback);
+            surface.add_overlay (fallback);
             fallback_widget = fallback;
         }
 
         private void remove_fallback () {
             if (fallback_widget != null) {
-                overlay.remove_overlay (fallback_widget);
+                surface.remove_overlay (fallback_widget);
                 fallback_widget = null;
             }
         }
