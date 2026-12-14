@@ -169,11 +169,29 @@ private void test_comment_page_rejects_malformed_shapes () {
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":\"no\",\"comments_count\":0}}",
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false}}",
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":-1}}",
+        "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":-4294967296}}",
+        "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":4294967296}}",
         "{\"data\":[{\"likes_count\":-1}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}",
-        "{\"data\":[{\"replies_count\":-1}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}"
+        "{\"data\":[{\"likes_count\":-4294967296}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}",
+        "{\"data\":[{\"likes_count\":4294967296}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}",
+        "{\"data\":[{\"replies_count\":-1}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}",
+        "{\"data\":[{\"replies_count\":-4294967296}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}",
+        "{\"data\":[{\"replies_count\":4294967296}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}"
     };
     foreach (var source in invalid) {
         assert_comment_decode_error (source);
+    }
+}
+
+private void test_comment_optional_count_defaults () {
+    try {
+        var page = new Kitsune.CommentPage.from_json (parse_comment_json (
+            "{\"data\":[{\"likes_count\":\"bad\",\"replies_count\":{}}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}"
+        ));
+        assert (page.comments[0].likes_count == 0);
+        assert (page.comments[0].replies_count == 0);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
     }
 }
 
@@ -256,6 +274,16 @@ private class CommentEndpoints : Object {
         if (path == "/anime/releases/4/comments") {
             respond_json (message, 200,
                 "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":-1}}");
+            return;
+        }
+        if (path == "/anime/releases/5/comments") {
+            respond_json (message, 200,
+                "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":-4294967296}}");
+            return;
+        }
+        if (path == "/anime/releases/6/comments") {
+            respond_json (message, 200,
+                "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":4294967296}}");
             return;
         }
         if (path == "/anime/releases/0/comments") {
@@ -395,6 +423,21 @@ private void test_comment_api_anonymous_roots_and_opaque_cursor () {
     }
 }
 
+private void test_comment_api_anonymous_replies () {
+    try {
+        var endpoints = new CommentEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        var outcome = wait_comment (start_replies (client, "root-1"));
+        assert (outcome.error == null);
+        assert (outcome.page.comments.length == 5);
+        assert (endpoints.method == "GET");
+        assert (endpoints.target == "/anime/releases/42/comments/root-1/replies?limit=50");
+        assert (endpoints.authorization == "");
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
 private void test_comment_api_replies_bearer_and_path_encoding () {
     try {
         var capture = new RawCommentCapture ();
@@ -440,6 +483,10 @@ private void test_comment_api_empty_and_errors () {
             new Kitsune.ApiError.DECODE ("expected"));
         assert_comment_api_error (wait_comment (start_roots (client, 4)),
             new Kitsune.ApiError.DECODE ("expected"));
+        assert_comment_api_error (wait_comment (start_roots (client, 5)),
+            new Kitsune.ApiError.DECODE ("expected"));
+        assert_comment_api_error (wait_comment (start_roots (client, 6)),
+            new Kitsune.ApiError.DECODE ("expected"));
     } catch (GLib.Error error) {
         assert_not_reached ();
     }
@@ -468,7 +515,9 @@ public int main (string[] args) {
     Test.add_func ("/comments/defensive-decoding", test_comment_page_defensive_decoding);
     Test.add_func ("/comments/empty-cursor", test_comment_page_empty_cursor);
     Test.add_func ("/comments/malformed-shapes", test_comment_page_rejects_malformed_shapes);
+    Test.add_func ("/comments/optional-count-defaults", test_comment_optional_count_defaults);
     Test.add_func ("/comments/api-anonymous-roots-cursor", test_comment_api_anonymous_roots_and_opaque_cursor);
+    Test.add_func ("/comments/api-anonymous-replies", test_comment_api_anonymous_replies);
     Test.add_func ("/comments/api-replies-bearer-path", test_comment_api_replies_bearer_and_path_encoding);
     Test.add_func ("/comments/api-empty-errors", test_comment_api_empty_and_errors);
     Test.add_func ("/comments/api-cancellation", test_comment_api_cancellation);

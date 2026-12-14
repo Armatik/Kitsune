@@ -61,6 +61,17 @@ namespace Kitsune {
             replies = {};
         }
 
+        private static int count_member (Json.Object object, string name) throws CoreError {
+            if (!JsonUtils.has_type (object, name, typeof (int64))) {
+                return 0;
+            }
+            int64 value = object.get_int_member (name);
+            if (value < 0 || value > int.MAX) {
+                throw new CoreError.DECODE ("Invalid comment count");
+            }
+            return (int) value;
+        }
+
         public Comment.from_json (Json.Node root) throws CoreError {
             this ();
             var object = JsonUtils.require_object (root);
@@ -70,11 +81,8 @@ namespace Kitsune {
             is_spoiler = JsonUtils.bool_member (object, "is_spoiler");
             is_spoiler_by_moderator = JsonUtils.bool_member (object, "is_spoiler_by_moderator");
             status = JsonUtils.nullable_string_member (object, "status");
-            likes_count = JsonUtils.int_member (object, "likes_count");
-            replies_count = JsonUtils.int_member (object, "replies_count");
-            if (likes_count < 0 || replies_count < 0) {
-                throw new CoreError.DECODE ("Negative comment count");
-            }
+            likes_count = count_member (object, "likes_count");
+            replies_count = count_member (object, "replies_count");
             is_liked = JsonUtils.bool_member (object, "is_liked");
             is_editable = JsonUtils.bool_member (object, "is_editable");
             edited_at = JsonUtils.nullable_string_member (object, "edited_at");
@@ -130,10 +138,11 @@ namespace Kitsune {
                 throw new CoreError.DECODE ("Invalid comment cursor");
             }
             has_more = meta.get_boolean_member ("has_more");
-            comments_count = (int) meta.get_int_member ("comments_count");
-            if (comments_count < 0) {
-                throw new CoreError.DECODE ("Negative comments count");
+            int64 total = meta.get_int_member ("comments_count");
+            if (total < 0 || total > int.MAX) {
+                throw new CoreError.DECODE ("Invalid comments count");
             }
+            comments_count = (int) total;
             Comment[] parsed_comments = {};
             foreach (var element in data.get_elements ()) {
                 parsed_comments += new Comment.from_json (element);
