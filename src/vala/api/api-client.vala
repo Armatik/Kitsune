@@ -128,6 +128,33 @@ namespace Kitsune {
             }
         }
 
+        public async OwnRating get_own_rating (int release_id,
+                                               GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/releases/%d/rating".printf (release_id);
+            var response = yield transport.request_json ("GET", path, null, cancellable);
+            return decode_own_rating (response.body);
+        }
+
+        public async OwnRating set_own_rating (int release_id, int score,
+                                               GLib.Object? cancellable = null) throws ApiError {
+            if (score < 1 || score > 10) {
+                throw new ApiError.HTTP_CLIENT ("Score must be between 1 and 10");
+            }
+            var object = new Json.Object ();
+            object.set_int_member ("score", score);
+            var path = "/anime/releases/%d/rating".printf (release_id);
+            var response = yield transport.request_json ("POST", path,
+                JsonUtils.node_from_object (object), cancellable);
+            return decode_own_rating (response.body);
+        }
+
+        public async OwnRating clear_own_rating (int release_id,
+                                                 GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/releases/%d/rating".printf (release_id);
+            var response = yield transport.request_json ("DELETE", path, null, cancellable);
+            return decode_own_rating (response.body);
+        }
+
         public async Json.Node get_release_raw (string id_or_alias,
                                                 GLib.Object? cancellable = null) throws ApiError {
             var path = "/anime/releases/%s".printf (GLib.Uri.escape_string (id_or_alias, "/", false));
@@ -333,6 +360,14 @@ namespace Kitsune {
             var body = new Json.Node (Json.NodeType.ARRAY);
             body.set_array (array);
             return body;
+        }
+
+        private static OwnRating decode_own_rating (Json.Node? body) throws ApiError {
+            try {
+                return new OwnRating.from_json (require_body (body));
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
         }
 
         private async CatalogResponse decode_catalog (string path,

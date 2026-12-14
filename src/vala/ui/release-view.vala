@@ -75,6 +75,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private string episodes_view_mode = "list";
     private TagPopover? tag_popover = null;
     private ReleaseRatingSection rating_section = new ReleaseRatingSection ();
+    private OwnRatingControl? own_rating_control = null;
     private Adw.WrapBox? tag_pills_wrap = null;
     private Adw.ToggleGroup? episodes_filter = null;
     private Adw.ToggleGroup? episodes_view_toggle = null;
@@ -187,6 +188,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             }
         }
         setup_tabs ();
+        own_rating_control = new OwnRatingControl (client, release.id);
+        connect_own_rating_toast (own_rating_control, this);
         populate_release ();
         if (adult_policy != null) {
             adult_policy_handler = adult_policy.changed.connect (apply_adult_policy);
@@ -457,6 +460,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             });
         }
         info_box.append (rating_section);
+        info_box.append (own_rating_control);
         if (release.genres.length > 0) {
             var genres = new Adw.WrapBox () {
                 line_spacing = 6,
@@ -500,6 +504,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             meta_box.append (meta_row (_("Release day"), release.publish_day));
         }
         info_box.append (meta_box);
+    }
+
+    private static void connect_own_rating_toast (OwnRatingControl control, ReleaseView view) {
+        var weak_view = GLib.WeakRef (view);
+        control.toast_requested.connect ((toast) => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null && !target.disposed) {
+                target.toast_requested (toast);
+            }
+        });
     }
 
     private static void connect_genre_button (Gtk.Button button, ReleaseView view, Genre genre) {
@@ -1417,6 +1431,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private void on_bp_apply () {
         narrow_mode = true;
         rating_section.set_narrow (true);
+        own_rating_control.set_narrow (true);
         home_btn.visible = true;
         if (episodes_filter != null) {
             episodes_filter.visible = false;
@@ -1437,6 +1452,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private void on_bp_unapply () {
         narrow_mode = false;
         rating_section.set_narrow (false);
+        own_rating_control.set_narrow (false);
         home_btn.visible = false;
         if (episodes_filter != null) {
             episodes_filter.visible = true;

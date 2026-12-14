@@ -1,0 +1,373 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+private class OwnRatingControlEndpoints : Object {
+    internal Soup.Server server;
+    internal string base_url;
+    internal string own_rating = "{\"release_id\":42,\"score\":7}";
+    internal uint mutation_status = 200;
+    internal bool delay_get = false;
+    internal bool delay_mutation = false;
+    internal bool request_arrived = false;
+    internal int get_requests = 0;
+    internal int post_requests = 0;
+    internal int delete_requests = 0;
+    internal string request_body = "";
+    private Soup.ServerMessage? delayed_message = null;
+    private string delayed_method = "";
+
+    internal OwnRatingControlEndpoints () throws GLib.Error {
+        server = new Soup.Server (null);
+        server.add_handler ("/anime/releases/42/rating", handle_rating);
+        server.listen_local (0, 0);
+        base_url = "http://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
+    }
+
+    ~OwnRatingControlEndpoints () {
+        release_delayed (200);
+        server.disconnect ();
+    }
+
+    internal void release_delayed (uint status) {
+        if (delayed_message == null) {
+            return;
+        }
+        var message = delayed_message;
+        delayed_message = null;
+        message.set_status (status, null);
+        if (status >= 200 && status < 300) {
+            string response = delayed_method == "GET"
+                ? own_rating
+                : delayed_method == "POST"
+                    ? "{\"release_id\":42,\"score\":7}"
+                    : "{\"release_id\":42,\"score\":null}";
+            message.set_response ("application/json", Soup.MemoryUse.COPY, response.data);
+        }
+        message.unpause ();
+        delayed_method = "";
+    }
+
+    private void handle_rating (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        string method = message.get_method ();
+        request_body = (string) message.get_request_body ().flatten ().get_data ();
+        if (method == "GET") {
+            get_requests++;
+        } else if (method == "POST") {
+            post_requests++;
+        } else if (method == "DELETE") {
+            delete_requests++;
+        }
+        if ((method == "GET" && delay_get) || (method != "GET" && delay_mutation)) {
+            delayed_message = message;
+            delayed_method = method;
+            request_arrived = true;
+            message.pause ();
+            return;
+        }
+        uint status = method == "GET" ? 200 : mutation_status;
+        message.set_status (status, null);
+        if (status >= 200 && status < 300) {
+            string response = method == "GET"
+                ? own_rating
+                : method == "POST"
+                    ? "{\"release_id\":42,\"score\":7}"
+                    : "{\"release_id\":42,\"score\":null}";
+            message.set_response ("application/json", Soup.MemoryUse.COPY, response.data);
+        }
+    }
+}
+
+private Gtk.Widget? own_find_descendant (Gtk.Widget root, GLib.Type type) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (child.get_type () == type) {
+            return child;
+        }
+        var found = own_find_descendant (child, type);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Button? own_summary_button (Kitsune.OwnRatingControl control) {
+    return own_find_descendant (control, typeof (Gtk.Button)) as Gtk.Button;
+}
+
+private bool own_has_label (Gtk.Widget root, string text) {
+    var label = root as Gtk.Label;
+    if (label != null && label.label == text) {
+        return true;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        if (own_has_label (child, text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private Gtk.Button? own_score_button (Gtk.Widget root, int score) {
+    string tooltip = "Rate %d".printf (score);
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.tooltip_text == tooltip) {
+            return button;
+        }
+        var found = own_score_button (child, score);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private void own_collect_score_buttons (Gtk.Widget root, GLib.GenericArray<Gtk.Button> buttons) {
+    var button = root as Gtk.Button;
+    if (button != null && button.tooltip_text != null && button.tooltip_text.has_prefix ("Rate ")) {
+        buttons.add (button);
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        own_collect_score_buttons (child, buttons);
+    }
+}
+
+private Adw.BottomSheet? own_bottom_sheet () {
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        var sheet = own_find_descendant (toplevel, typeof (Adw.BottomSheet)) as Adw.BottomSheet;
+        if (sheet != null) {
+            return sheet;
+        }
+    }
+    return null;
+}
+
+private bool own_spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (!condition ()) {
+        if (timer.elapsed () * 1000 > timeout_ms) {
+            return false;
+        }
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    return true;
+}
+
+private void own_spin_for (int milliseconds) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (timer.elapsed () * 1000 < milliseconds) {
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+}
+
+private Kitsune.OwnRatingControl own_control (OwnRatingControlEndpoints endpoints, bool authenticated = true) {
+    var transport = new Kitsune.ApiTransport (endpoints.base_url);
+    if (authenticated) {
+        transport.token = "fixture-token";
+    }
+    return new Kitsune.OwnRatingControl (new Kitsune.ApiClient (transport), 42);
+}
+
+private Adw.ApplicationWindow own_show (Kitsune.OwnRatingControl control, int width = 600) {
+    var window = new Adw.ApplicationWindow (null);
+    window.default_width = width;
+    window.set_content (control);
+    window.present ();
+    return window;
+}
+
+private void own_open_editor (Kitsune.OwnRatingControl control) {
+    own_summary_button (control).clicked ();
+    assert (own_spin_until (() => own_score_button (control, 7) != null || own_bottom_sheet () != null));
+}
+
+private void test_anonymous_has_login_hint_without_get () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints, false);
+    own_spin_for (50);
+    assert (endpoints.get_requests == 0);
+    assert (own_has_label (control, "Your rating: ★ —"));
+    assert (own_has_label (control, "Sign in to rate releases"));
+    assert (!own_summary_button (control).sensitive);
+}
+
+private void test_authenticated_initial_get_and_flat_score_style () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints);
+    assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "Your rating: ★ 7")));
+    var summary = own_summary_button (control);
+    assert (summary.has_css_class ("flat"));
+    assert (!summary.has_css_class ("card"));
+    assert (!summary.has_css_class ("pill"));
+    assert (summary.has_css_class ("own-rating-high"));
+}
+
+private void test_selecting_score_posts_and_keeps_optimistic_value () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    endpoints.own_rating = "{\"release_id\":42,\"score\":4}";
+    endpoints.delay_mutation = true;
+    var control = own_control (endpoints);
+    var window = own_show (control);
+    assert (own_spin_until (() => endpoints.get_requests == 1));
+    own_open_editor (control);
+    own_score_button (control, 7).clicked ();
+    assert (own_has_label (control, "Your rating: ★ 7"));
+    assert (own_spin_until (() => endpoints.post_requests == 1));
+    assert (endpoints.request_body == "{\"score\":7}");
+    endpoints.release_delayed (200);
+    own_spin_for (50);
+    assert (own_has_label (control, "Your rating: ★ 7"));
+    window.destroy ();
+}
+
+private void test_selecting_current_score_deletes () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints);
+    var window = own_show (control);
+    assert (own_spin_until (() => endpoints.get_requests == 1));
+    own_open_editor (control);
+    own_score_button (control, 7).clicked ();
+    assert (own_spin_until (() => endpoints.delete_requests == 1));
+    assert (own_has_label (control, "Your rating: ★ —"));
+    assert (endpoints.post_requests == 0);
+    window.destroy ();
+}
+
+private void test_failed_optimistic_update_rolls_back () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    endpoints.own_rating = "{\"release_id\":42,\"score\":4}";
+    endpoints.mutation_status = 500;
+    var control = own_control (endpoints);
+    var window = own_show (control);
+    Adw.Toast? toast = null;
+    control.toast_requested.connect ((value) => { toast = value; });
+    assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4")));
+    own_open_editor (control);
+    own_score_button (control, 7).clicked ();
+    assert (own_has_label (control, "Your rating: ★ 7"));
+    assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4") && toast != null));
+    assert (toast.title == "Failed to save rating");
+    window.destroy ();
+}
+
+private void test_authorization_failure_restores_score_and_requests_login () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    endpoints.own_rating = "{\"release_id\":42,\"score\":4}";
+    endpoints.mutation_status = 403;
+    var control = own_control (endpoints);
+    var window = own_show (control);
+    Adw.Toast? toast = null;
+    control.toast_requested.connect ((value) => { toast = value; });
+    assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4")));
+    own_open_editor (control);
+    own_score_button (control, 7).clicked ();
+    assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4") && toast != null));
+    assert (toast.title == "Sign in to rate releases");
+    window.destroy ();
+}
+
+private void test_desktop_popover_has_one_row_and_focus_preview () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints);
+    var window = own_show (control);
+    assert (own_spin_until (() => endpoints.get_requests == 1));
+    own_open_editor (control);
+    var popover = own_find_descendant (control, typeof (Gtk.Popover)) as Gtk.Popover;
+    assert (popover != null && popover.visible);
+    var stars = new GLib.GenericArray<Gtk.Button> ();
+    own_collect_score_buttons (popover, stars);
+    assert (stars.length == 10);
+    var row = stars.get (0).get_parent () as Gtk.Box;
+    assert (row != null && row.orientation == Gtk.Orientation.HORIZONTAL);
+    for (int index = 0; index < 10; index++) {
+        assert (stars.get (index).get_parent () == row);
+    }
+    var controllers = stars.get (6).observe_controllers ();
+    for (uint index = 0; index < controllers.get_n_items (); index++) {
+        var motion = controllers.get_item (index) as Gtk.EventControllerMotion;
+        if (motion != null) {
+            GLib.Signal.emit_by_name (motion, "enter", 0.0, 0.0);
+        }
+    }
+    assert (own_has_label (popover, "7/10 · Good"));
+    window.set_focus (stars.get (6));
+    assert (own_has_label (popover, "7/10 · Good"));
+    window.set_focus (null);
+    popover.popdown ();
+    window.destroy ();
+}
+
+private void test_narrow_bottom_sheet_keeps_single_star_row () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints);
+    control.set_narrow (true);
+    var window = own_show (control, 240);
+    assert (own_spin_until (() => endpoints.get_requests == 1));
+    own_summary_button (control).clicked ();
+    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
+    var sheet = own_bottom_sheet ();
+    assert (sheet.modal);
+    var stars = new GLib.GenericArray<Gtk.Button> ();
+    own_collect_score_buttons (sheet, stars);
+    assert (stars.length == 10);
+    var row = stars.get (0).get_parent () as Gtk.Box;
+    assert (row != null && row.orientation == Gtk.Orientation.HORIZONTAL);
+    for (int index = 0; index < 10; index++) {
+        assert (stars.get (index).get_parent () == row);
+    }
+    sheet.open = false;
+    window.destroy ();
+}
+
+private void test_personal_vote_does_not_mutate_aggregate () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    endpoints.own_rating = "{\"release_id\":42,\"score\":4}";
+    var control = own_control (endpoints);
+    var rating = new Kitsune.ReleaseRating ();
+    rating.average = 8.5;
+    rating.votes = 6;
+    var aggregate = new Kitsune.ReleaseRatingSection ();
+    aggregate.set_rating (rating);
+    var window = own_show (control);
+    assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4")));
+    own_open_editor (control);
+    own_score_button (control, 7).clicked ();
+    assert (own_spin_until (() => endpoints.post_requests == 1));
+    assert (own_has_label (aggregate, "★ 8.5"));
+    assert (own_has_label (aggregate, "6 votes"));
+    assert (rating.average == 8.5 && rating.votes == 6);
+    window.destroy ();
+}
+
+private void test_dispose_cancels_and_ignores_delayed_response () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    endpoints.delay_get = true;
+    endpoints.own_rating = "{\"release_id\":42,\"score\":9}";
+    var control = own_control (endpoints);
+    assert (own_spin_until (() => endpoints.request_arrived));
+    control.dispose ();
+    endpoints.release_delayed (200);
+    own_spin_for (100);
+    assert (!own_has_label (control, "Your rating: ★ 9"));
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    Gtk.init ();
+    Adw.init ();
+
+    Test.add_func ("/own-rating/anonymous", test_anonymous_has_login_hint_without_get);
+    Test.add_func ("/own-rating/authenticated-get", test_authenticated_initial_get_and_flat_score_style);
+    Test.add_func ("/own-rating/select", test_selecting_score_posts_and_keeps_optimistic_value);
+    Test.add_func ("/own-rating/delete-current", test_selecting_current_score_deletes);
+    Test.add_func ("/own-rating/rollback", test_failed_optimistic_update_rolls_back);
+    Test.add_func ("/own-rating/authorization-rollback", test_authorization_failure_restores_score_and_requests_login);
+    Test.add_func ("/own-rating/desktop-one-row-preview", test_desktop_popover_has_one_row_and_focus_preview);
+    Test.add_func ("/own-rating/narrow-one-row", test_narrow_bottom_sheet_keeps_single_star_row);
+    Test.add_func ("/own-rating/aggregate-independent", test_personal_vote_does_not_mutate_aggregate);
+    Test.add_func ("/own-rating/dispose", test_dispose_cancels_and_ignores_delayed_response);
+    return Test.run ();
+}

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 00:33+0300\n"
+"POT-Creation-Date: 2026-12-15 00:56+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -188,8 +188,8 @@ msgstr ""
 msgid "Animation duration in milliseconds"
 msgstr ""
 
-#: src/kitsune/ui/preferences_window.blp:84 src/vala/ui/release-view.vala:496
-#: src/vala/ui/release-view.vala:1404
+#: src/kitsune/ui/preferences_window.blp:84 src/vala/ui/release-view.vala:500
+#: src/vala/ui/release-view.vala:1418
 msgid "Episodes"
 msgstr ""
 
@@ -423,7 +423,7 @@ msgstr ""
 msgid "Home"
 msgstr ""
 
-#: src/kitsune/ui/release_view.blp:32 src/vala/ui/release-view.vala:1478
+#: src/kitsune/ui/release_view.blp:32 src/vala/ui/release-view.vala:1494
 msgid "Add to favorites"
 msgstr ""
 
@@ -431,7 +431,7 @@ msgstr ""
 msgid "Enter name or number…"
 msgstr ""
 
-#: src/kitsune/ui/release_view.blp:158 src/vala/ui/release-view.vala:613
+#: src/kitsune/ui/release_view.blp:158 src/vala/ui/release-view.vala:627
 msgid "Nothing here yet"
 msgstr ""
 
@@ -535,8 +535,8 @@ msgstr ""
 msgid "No internet connection. App is working in limited mode."
 msgstr ""
 
-#: src/kitsune/ui/window.blp:272 src/vala/ui/release-view.vala:1229
-#: src/vala/ui/release-view.vala:1250 src/vala/ui/search-dialog.vala:258
+#: src/kitsune/ui/window.blp:272 src/vala/ui/release-view.vala:1243
+#: src/vala/ui/release-view.vala:1264 src/vala/ui/search-dialog.vala:258
 #: src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
 msgstr ""
@@ -650,7 +650,7 @@ msgid "Watching"
 msgstr ""
 
 #: src/vala/ui/tag-style.vala:62 src/vala/ui/episode-flows.vala:64
-#: src/vala/ui/release-view.vala:88 src/vala/ui/release-view.vala:1574
+#: src/vala/ui/release-view.vala:89 src/vala/ui/release-view.vala:1590
 msgid "Watched"
 msgstr ""
 
@@ -868,7 +868,7 @@ msgstr ""
 msgid "Card view"
 msgstr ""
 
-#: src/vala/window.vala:1903 src/vala/ui/release-view.vala:1626
+#: src/vala/window.vala:1903 src/vala/ui/release-view.vala:1642
 msgid "List view"
 msgstr ""
 
@@ -1059,7 +1059,7 @@ msgstr ""
 msgid "By rating"
 msgstr ""
 
-#: src/vala/ui/filter-dialog.vala:218 src/vala/ui/release-view.vala:484
+#: src/vala/ui/filter-dialog.vala:218 src/vala/ui/release-view.vala:488
 msgid "Type"
 msgstr ""
 
@@ -1075,7 +1075,7 @@ msgstr ""
 msgid "Special"
 msgstr ""
 
-#: src/vala/ui/filter-dialog.vala:221 src/vala/ui/release-view.vala:490
+#: src/vala/ui/filter-dialog.vala:221 src/vala/ui/release-view.vala:494
 msgid "Season"
 msgstr ""
 
@@ -1103,7 +1103,7 @@ msgstr ""
 msgid "Release status"
 msgstr ""
 
-#: src/vala/ui/filter-dialog.vala:229 src/vala/ui/release-view.vala:498
+#: src/vala/ui/filter-dialog.vala:229 src/vala/ui/release-view.vala:502
 msgid "Ongoing"
 msgstr ""
 
@@ -1129,6 +1129,73 @@ msgstr ""
 
 #: src/vala/ui/items-grid-view.vala:91
 msgid "No items"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:41
+msgid "Your rating"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:46
+#: src/vala/ui/own-rating-control.vala:162
+msgid "Sign in to rate releases"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:92
+msgid "Failed to load rating"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:163
+msgid "Failed to save rating"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:177
+#, c-format
+msgid "Your rating: ★ %s"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:243
+#, c-format
+msgid "Rate %d"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:302
+msgid "Terrible"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:303
+msgid "Very bad"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:304
+msgid "Bad"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:305
+msgid "Poor"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:306
+msgid "Average"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:307
+msgid "Fair"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:308
+msgid "Good"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:309
+msgid "Very good"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:310
+msgid "Great"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:311
+msgid "Masterpiece"
 msgstr ""
 
 #: src/vala/ui/player-view.vala:151
@@ -1209,7 +1276,7 @@ msgstr ""
 msgid "Failed to clear search index"
 msgstr ""
 
-#: src/vala/ui/preferences-window.vala:525 src/vala/ui/release-view.vala:1726
+#: src/vala/ui/preferences-window.vala:525 src/vala/ui/release-view.vala:1742
 msgid "Clear Watch Progress?"
 msgstr ""
 
@@ -1257,147 +1324,147 @@ msgid_plural "%d votes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/release-rating-section.vala:94
+#: src/vala/ui/release-rating-section.vala:147
 msgid "Rating distribution"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:88 src/vala/ui/release-view.vala:1573
+#: src/vala/ui/release-view.vala:89 src/vala/ui/release-view.vala:1589
 msgid "All"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:88 src/vala/ui/release-view.vala:1575
+#: src/vala/ui/release-view.vala:89 src/vala/ui/release-view.vala:1591
 msgid "Unwatched"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:487
+#: src/vala/ui/release-view.vala:491
 msgid "Year"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:493
+#: src/vala/ui/release-view.vala:497
 msgid "Age rating"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:498
+#: src/vala/ui/release-view.vala:502
 msgid "Status"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:498
+#: src/vala/ui/release-view.vala:502
 msgid "Completed"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:500
+#: src/vala/ui/release-view.vala:504
 msgid "Release day"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:601
+#: src/vala/ui/release-view.vala:615
 msgid "Play episode"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:614
+#: src/vala/ui/release-view.vala:628
 msgid "No episodes match your search or filter"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:687
+#: src/vala/ui/release-view.vala:701
 #, c-format
 msgid "Episodes: %s"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:706
+#: src/vala/ui/release-view.vala:720
 msgid "Hardsub"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:716
+#: src/vala/ui/release-view.vala:730
 msgid "Download torrent"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:723
+#: src/vala/ui/release-view.vala:737
 msgid "Open magnet link"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:780
+#: src/vala/ui/release-view.vala:794
 #, c-format
 msgid "%d season"
 msgid_plural "%d seasons"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/release-view.vala:784 src/vala/ui/release-view.vala:888
+#: src/vala/ui/release-view.vala:798 src/vala/ui/release-view.vala:902
 #, c-format
 msgid "%d episode"
 msgid_plural "%d episodes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/release-view.vala:962
+#: src/vala/ui/release-view.vala:976
 msgid "Torrent saved"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:967
+#: src/vala/ui/release-view.vala:981
 msgid "Download failed"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:980
+#: src/vala/ui/release-view.vala:994
 msgid "No magnet link"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:993
+#: src/vala/ui/release-view.vala:1007
 msgid "Magnet link opened"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:994
+#: src/vala/ui/release-view.vala:1008
 msgid "Magnet launch failed"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1247
+#: src/vala/ui/release-view.vala:1261
 msgid "Failed to load"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1401
+#: src/vala/ui/release-view.vala:1415
 msgid "Related"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1402
+#: src/vala/ui/release-view.vala:1416
 msgid "Team"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1403
+#: src/vala/ui/release-view.vala:1417
 msgid "Torrents"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1478
+#: src/vala/ui/release-view.vala:1494
 msgid "Remove from favorites"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1522
+#: src/vala/ui/release-view.vala:1538
 #, c-format
 msgid "Moved to \"%s\" (removed from \"%s\")"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1582
+#: src/vala/ui/release-view.vala:1598
 msgid "Filter episodes"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1609 src/vala/ui/release-view.vala:1616
+#: src/vala/ui/release-view.vala:1625 src/vala/ui/release-view.vala:1632
 msgid "Newest first"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1616
+#: src/vala/ui/release-view.vala:1632
 msgid "Oldest first"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1631
+#: src/vala/ui/release-view.vala:1647
 msgid "Grid view"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1640
+#: src/vala/ui/release-view.vala:1656
 msgid "Mark all as watched"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1644
+#: src/vala/ui/release-view.vala:1660
 msgid "Unmark all"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1728
+#: src/vala/ui/release-view.vala:1744
 #, c-format
 msgid ""
 "Progress for %d episode will be removed, including partially watched "
@@ -1408,11 +1475,11 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/release-view.vala:1751
+#: src/vala/ui/release-view.vala:1767
 msgid "Remove this title from “Watched”?"
 msgstr ""
 
-#: src/vala/ui/release-view.vala:1752
+#: src/vala/ui/release-view.vala:1768
 msgid "Remove"
 msgstr ""
 

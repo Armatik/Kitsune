@@ -36,6 +36,7 @@ src/vala/ui/filter-dialog.vala
 src/vala/ui/franchise-releases-view.vala
 src/vala/ui/items-grid-view.vala
 src/vala/ui/navbar-registry.vala
+src/vala/ui/own-rating-control.vala
 src/vala/ui/player-view.vala
 src/vala/ui/preferences-window.vala
 src/vala/ui/release-rating-section.vala

@@ -75,6 +75,26 @@ else
   )
 endif
 
+vala_own_rating_control_tests = executable('vala-own-rating-control-tests',
+  'test_own_rating_control.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+if xvfb_run.found()
+  test('vala_own_rating_control', xvfb_run,
+    args: ['-a', vala_own_rating_control_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_own_rating_control', vala_own_rating_control_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
+
 vala_catalog_test_server = configure_file(
   input: '../api_test_server.vala',
   output: 'api_test_server.vala',

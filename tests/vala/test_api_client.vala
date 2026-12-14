@@ -191,6 +191,54 @@ private class RawHttpCapture : Object {
     }
 }
 
+private class OwnRatingApiEndpoints : Object {
+    internal ApiTestServer fixture;
+    internal string response = "{\"release_id\":42,\"score\":null}";
+    internal uint status = 200;
+    internal bool delay_response = false;
+    internal bool delayed_request_arrived = false;
+    internal int request_count = 0;
+    internal string last_request = "";
+    internal string authorization = "";
+    internal string request_body = "";
+    private Soup.ServerMessage? delayed_message = null;
+
+    internal OwnRatingApiEndpoints () throws GLib.Error {
+        fixture = new ApiTestServer ();
+        fixture.server.add_handler ("/anime/releases/42/rating", handle_rating);
+    }
+
+    ~OwnRatingApiEndpoints () {
+        release_delayed ();
+    }
+
+    internal void release_delayed () {
+        if (delayed_message == null) {
+            return;
+        }
+        var message = delayed_message;
+        delayed_message = null;
+        message.set_status (status, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, response.data);
+        message.unpause ();
+    }
+
+    private void handle_rating (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        request_count++;
+        last_request = "%s %s".printf (message.get_method (), path);
+        authorization = message.get_request_headers ().get_one ("Authorization") ?? "";
+        request_body = (string) message.get_request_body ().flatten ().get_data ();
+        delayed_request_arrived = delay_response;
+        if (delay_response) {
+            delayed_message = message;
+            message.pause ();
+            return;
+        }
+        message.set_status (status, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, response.data);
+    }
+}
+
 private class ClientOutcome : Object {
     internal Kitsune.CatalogResponse? catalog;
     internal Kitsune.Release? release;
@@ -203,6 +251,7 @@ private class ClientOutcome : Object {
 
 private class AuthOutcome : Object {
     internal string? token;
+    internal Kitsune.OwnRating? own_rating;
     internal Kitsune.User? user;
     internal Json.Node? raw;
     internal int[] ids = {};
@@ -239,6 +288,35 @@ private AuthOutcome start_login (Kitsune.ApiClient client, bool otp = false) {
             }
             outcome.completions++;
         });
+    }
+    return outcome;
+}
+
+private AuthOutcome start_own_rating (Kitsune.ApiClient client, string operation,
+                                      int score = 0, GLib.Cancellable? cancellable = null) {
+    var outcome = new AuthOutcome ();
+    switch (operation) {
+    case "get":
+        client.get_own_rating.begin (42, cancellable, (source, result) => {
+            try { outcome.own_rating = client.get_own_rating.end (result); }
+            catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    case "set":
+        client.set_own_rating.begin (42, score, cancellable, (source, result) => {
+            try { outcome.own_rating = client.set_own_rating.end (result); }
+            catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    default:
+        client.clear_own_rating.begin (42, cancellable, (source, result) => {
+            try { outcome.own_rating = client.clear_own_rating.end (result); }
+            catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
     }
     return outcome;
 }
@@ -665,6 +743,93 @@ private void test_cancellation () {
     }
 }
 
+private void test_own_rating_wire_surface () {
+    try {
+        var endpoints = new OwnRatingApiEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+        client.transport.token = "fixture-token";
+
+        var fetched = wait_auth (start_own_rating (client, "get"));
+        assert (fetched.error == null);
+        assert (fetched.own_rating.release_id == 42);
+        assert (fetched.own_rating.score == null);
+        assert (endpoints.last_request == "GET /anime/releases/42/rating");
+        assert (endpoints.authorization == "Bearer fixture-token");
+        assert (endpoints.request_body == "");
+
+        endpoints.response = "{\"release_id\":42,\"score\":7}";
+        var saved = wait_auth (start_own_rating (client, "set", 7));
+        assert (saved.error == null);
+        assert (saved.own_rating.score == 7);
+        assert (endpoints.last_request == "POST /anime/releases/42/rating");
+        assert (endpoints.request_body == "{\"score\":7}");
+        assert (endpoints.authorization == "Bearer fixture-token");
+
+        endpoints.response = "{\"release_id\":42,\"score\":null}";
+        var cleared = wait_auth (start_own_rating (client, "clear"));
+        assert (cleared.error == null);
+        assert (cleared.own_rating.score == null);
+        assert (endpoints.last_request == "DELETE /anime/releases/42/rating");
+        assert (endpoints.request_body == "");
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_own_rating_validation_and_errors () {
+    try {
+        var endpoints = new OwnRatingApiEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+
+        foreach (int invalid_score in new int[] { 0, 11 }) {
+            var invalid = wait_auth (start_own_rating (client, "set", invalid_score));
+            assert (invalid.error != null);
+            assert (invalid.error.code == Kitsune.ApiError.HTTP_CLIENT);
+            assert (invalid.error.message == "Score must be between 1 and 10");
+        }
+        assert (endpoints.request_count == 0);
+
+        endpoints.status = 403;
+        var forbidden = wait_auth (start_own_rating (client, "get"));
+        assert (forbidden.error != null && forbidden.error.code == Kitsune.ApiError.AUTHORIZATION);
+        endpoints.status = 404;
+        var missing = wait_auth (start_own_rating (client, "get"));
+        assert (missing.error != null && missing.error.code == Kitsune.ApiError.HTTP_CLIENT);
+
+        endpoints.status = 200;
+        foreach (string malformed in new string[] {
+            "not-json", "[]", "{\"score\":7}", "{\"release_id\":42}",
+            "{\"release_id\":42,\"score\":\"7\"}", "{\"release_id\":42,\"score\":11}"
+        }) {
+            endpoints.response = malformed;
+            var decoded = wait_auth (start_own_rating (client, "get"));
+            assert (decoded.error != null && decoded.error.code == Kitsune.ApiError.DECODE);
+        }
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_own_rating_cancellation () {
+    try {
+        var endpoints = new OwnRatingApiEndpoints ();
+        endpoints.delay_response = true;
+        endpoints.response = "{\"release_id\":42,\"score\":7}";
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+        var cancellable = new GLib.Cancellable ();
+        var outcome = start_own_rating (client, "get", 0, cancellable);
+        while (!endpoints.delayed_request_arrived) {
+            GLib.MainContext.default ().iteration (true);
+        }
+        cancellable.cancel ();
+        wait_auth (outcome);
+        assert (outcome.error != null && outcome.error.code == Kitsune.ApiError.CANCELLED);
+        endpoints.release_delayed ();
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_auth_and_sync_wire_surface () {
     try {
         var server = new ApiTestServer ();
@@ -788,6 +953,9 @@ private void test_auth_and_sync_defensive_decoding () {
 
 public int main (string[] args) {
     Test.init (ref args);
+    Test.add_func ("/api-client/own-rating-wire", test_own_rating_wire_surface);
+    Test.add_func ("/api-client/own-rating-validation-errors", test_own_rating_validation_and_errors);
+    Test.add_func ("/api-client/own-rating-cancellation", test_own_rating_cancellation);
     Test.add_func ("/api-client/auth-sync-wire", test_auth_and_sync_wire_surface);
     Test.add_func ("/api-client/auth-sync-defensive-decoding", test_auth_and_sync_defensive_decoding);
     Test.add_func ("/api-client/base-url", test_base_url_constant);
