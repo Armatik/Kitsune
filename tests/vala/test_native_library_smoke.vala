@@ -2,7 +2,7 @@
 
 private void test_library_application_is_linked () {
     var application = new Kitsune.ValaApplication ();
-    assert (application.application_id == "net.armatik.Kitsune");
+    assert (application.application_id == Kitsune.ApplicationProfile.ID);
 }
 
 public int main (string[] args) {

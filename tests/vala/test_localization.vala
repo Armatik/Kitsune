@@ -111,7 +111,7 @@ private class AuthLocalizationFixture : Object {
         server = new AuthLocalizationServer ();
         var transport = new Kitsune.ApiTransport (server.base_url, "test");
         var client = new Kitsune.ApiClient (transport);
-        var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
             new_memory_settings_backend ());
         wiper = new LocalizationWiper ();
         wiper.reindex_result = !fail_reindex;
@@ -185,7 +185,7 @@ private Gtk.Button? find_localization_button (Gtk.Widget root, string text) {
 }
 
 private GLib.Settings localization_memory_settings () {
-    return new GLib.Settings.with_backend ("net.armatik.Kitsune",
+    return new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
         new_memory_settings_backend ());
 }
 

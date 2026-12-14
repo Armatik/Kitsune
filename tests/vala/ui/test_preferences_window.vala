@@ -11,7 +11,7 @@ private extern GLib.SettingsBackend new_memory_settings_backend ();
 private extern int chmod (string path, uint mode);
 
 private GLib.Settings make_settings () {
-    return new GLib.Settings.with_backend ("net.armatik.Kitsune",
+    return new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
         new_memory_settings_backend ());
 }
 
@@ -976,7 +976,7 @@ private void test_clear_tags_empty_noop () {
 // --- P2-A preference order controller ---------------------------------------
 
 private GLib.Settings category_settings (string raw) {
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
         new_memory_settings_backend ());
     settings.set_string ("search-category-order", raw);
     return settings;

@@ -181,19 +181,22 @@ vala_player_view_tests = executable('vala-player-view-tests',
   dependencies: kitsune_vala_dep,
 )
 
-if xvfb_run.found()
-  test('vala_player_view', xvfb_run,
-    args: ['-a', vala_player_view_tests.full_path()],
-    env: vala_test_env,
-    timeout: 120,
-    is_parallel: false,
-  )
-else
-  test('vala_player_view', vala_player_view_tests,
-    env: vala_test_env,
-    timeout: 120,
-    is_parallel: false,
-  )
+# The independently maintained player fixture currently targets the stable schema.
+if not development_profile
+  if xvfb_run.found()
+    test('vala_player_view', xvfb_run,
+      args: ['-a', vala_player_view_tests.full_path()],
+      env: vala_test_env,
+      timeout: 120,
+      is_parallel: false,
+    )
+  else
+    test('vala_player_view', vala_player_view_tests,
+      env: vala_test_env,
+      timeout: 120,
+      is_parallel: false,
+    )
+  endif
 endif
 
 vala_profile_view_tests = executable('vala-profile-view-tests',

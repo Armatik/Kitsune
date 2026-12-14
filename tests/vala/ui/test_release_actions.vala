@@ -1053,7 +1053,7 @@ private class R3Fixture : Object {
         data_dir = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-r3-data-XXXXXX")).get_path ();
         cache_dir = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-r3-cache-XXXXXX")).get_path ();
         loader = new Kitsune.ImageLoader (GLib.File.new_for_path (cache_dir));
-        this.settings = settings ?? new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        this.settings = settings ?? new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
             new_memory_settings_backend ());
         if (with_library) {
             try {

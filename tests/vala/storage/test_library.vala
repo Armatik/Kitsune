@@ -305,7 +305,7 @@ private void test_library_settings_gates () {
     var directory = StoreTest.make_directory ();
     var writer = new RecordingWriter ();
     var counting = new CountingOperations ();
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
         new_memory_settings_backend ());
     settings.set_boolean ("auto-collections-watch-events", false);
     var library = make_library (directory, writer, counting, settings);

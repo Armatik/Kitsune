@@ -174,10 +174,10 @@ namespace SearchResultsTests {
     }
 
     private void test_ordered_categories () {
-        var defaults = Kitsune.SearchResults.ordered_categories (new GLib.Settings ("net.armatik.Kitsune"));
+        var defaults = Kitsune.SearchResults.ordered_categories (new GLib.Settings (Kitsune.ApplicationProfile.ID));
         assert (string.joinv (",", defaults) == "anime,genres,franchises,tags");
 
-        var schema = GLib.SettingsSchemaSource.get_default ().lookup ("net.armatik.Kitsune", true);
+        var schema = GLib.SettingsSchemaSource.get_default ().lookup (Kitsune.ApplicationProfile.ID, true);
         assert (schema != null);
         var settings = new GLib.Settings (schema.get_id ());
         settings.set_string ("search-category-order", "[\"tags\",\"mystery\",\"anime\",\"tags\"]");

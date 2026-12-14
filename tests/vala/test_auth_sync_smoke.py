@@ -18,7 +18,7 @@ Scenarios:
   * logged-out-control       — favorite toggle stays local, zero non-GET.
 
 Every scenario asserts an exact (method, path) request allowlist, no CDN
-traffic, no CRITICAL output, and stable-only Secret Service audit entries.
+traffic, no CRITICAL output, and profile-specific Secret Service audit entries.
 Screenshots are captured only on failure, under the test temporary directory,
 which is retained on failure so the PNGs survive for inspection.
 
@@ -51,7 +51,8 @@ from test_slice_smoke import X11, wait_for
 HERE = Path(__file__).resolve().parent
 HELPER = HERE / "platform" / "secret_service_helper.py"
 MOCK = HERE / "secret_service_fixture.py"
-STABLE = "net.armatik.Kitsune"
+APPLICATION_ID = os.environ.get("KITSUNE_TEST_APPLICATION_ID", "net.armatik.Kitsune")
+STORAGE_PROFILE = os.environ.get("KITSUNE_TEST_STORAGE_PROFILE", "kitsune")
 USERNAME = "session"
 TOKEN = "fixture-token"
 OTP_TOKEN = "otp-token"
@@ -300,13 +301,13 @@ class PrivateBus:
 
 def make_profile(root, name):
     home = Path(root) / f"home-{name}"
-    (home / "data" / "kitsune").mkdir(parents=True, exist_ok=True)
-    (home / "cache" / "kitsune" / "releases").mkdir(parents=True, exist_ok=True)
+    (home / "data" / STORAGE_PROFILE).mkdir(parents=True, exist_ok=True)
+    (home / "cache" / STORAGE_PROFILE / "releases").mkdir(parents=True, exist_ok=True)
     return home
 
 
 def queue_ops(home):
-    path = Path(home) / "data" / "kitsune" / "pending_ops.json"
+    path = Path(home) / "data" / STORAGE_PROFILE / "pending_ops.json"
     if not path.exists():
         return 0
     try:
@@ -316,7 +317,7 @@ def queue_ops(home):
 
 
 def favorites(home):
-    path = Path(home) / "data" / "kitsune" / "tags.json"
+    path = Path(home) / "data" / STORAGE_PROFILE / "tags.json"
     if not path.exists():
         return []
     try:
@@ -330,7 +331,7 @@ def favorites(home):
 
 
 def position_entries(home):
-    path = Path(home) / "data" / "kitsune" / "watch_positions.json"
+    path = Path(home) / "data" / STORAGE_PROFILE / "watch_positions.json"
     if not path.exists():
         return {}
     try:
@@ -363,7 +364,7 @@ def launch_app(binary, home, base_url, bus_address, narrow):
     })
     hero_url = "https://cdn.anilibria.top/static/login.BNUp9-nA.webp"
     hero_name = hashlib.sha256(hero_url.encode()).hexdigest()[:16] + ".webp"
-    hero_cache = Path(home) / "cache" / "kitsune" / "posters"
+    hero_cache = Path(home) / "cache" / STORAGE_PROFILE / "posters"
     hero_cache.mkdir(parents=True, exist_ok=True)
     (hero_cache / hero_name).write_bytes(base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
@@ -520,12 +521,12 @@ def assert_no_critical(output, scenario):
     assert "CRITICAL" not in output, f"{scenario} logged CRITICAL:\n{output}"
 
 
-def assert_stable_audit(bus, scenario):
+def assert_profile_audit(bus, scenario):
     services = bus.audit_services()
     for service in services:
         if service is not None:
-            assert service == STABLE, \
-                f"{scenario}: non-stable secret service access: {service}"
+            assert service == APPLICATION_ID, \
+                f"{scenario}: unexpected secret service access: {service}"
 
 
 def credentials_login(x11, geom, narrow):
@@ -565,7 +566,7 @@ def scenario_wide(binary, fixture_dir, x11, root):
     output = ""
     try:
         bus.start()
-        assert bus.helper("expect-absent", STABLE) == 0, "Stable token not initially absent"
+        assert bus.helper("expect-absent", APPLICATION_ID) == 0, "Profile token not initially absent"
         proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=False)
         try:
             window, attrs = wait_window(x11)
@@ -592,7 +593,7 @@ def scenario_wide(binary, fixture_dir, x11, root):
                      and fixture.count("GET", "/accounts/users/me/profile") >= 1,
                      fixture.snapshot)
             wait_for(proc, "wide credentials token saved",
-                     lambda: bus.helper("expect-value", STABLE, TOKEN) == 0, fixture.snapshot)
+                     lambda: bus.helper("expect-value", APPLICATION_ID, TOKEN) == 0, fixture.snapshot)
             wait_for(proc, "wide merge pull",
                      lambda: fixture.count("GET", "/accounts/users/me/favorites/ids") >= 1,
                      fixture.snapshot)
@@ -639,7 +640,7 @@ def scenario_wide(binary, fixture_dir, x11, root):
                      lambda: fixture.count("POST", "/accounts/users/auth/logout") >= 1,
                      fixture.snapshot)
             wait_for(proc, "wide token cleared",
-                     lambda: bus.helper("expect-absent", STABLE) == 0, fixture.snapshot)
+                     lambda: bus.helper("expect-absent", APPLICATION_ID) == 0, fixture.snapshot)
             time.sleep(0.5)
             assert favorites(home) == [], f"favorites not wiped on logout: {favorites(home)}"
             assert position_entries(home) == {}, "watch positions not wiped on logout"
@@ -652,7 +653,7 @@ def scenario_wide(binary, fixture_dir, x11, root):
             output = stop_app(proc)
         assert_no_critical(output, scenario)
         assert_allowlist(fixture, WIDE_ALLOWED, scenario)
-        assert_stable_audit(bus, scenario)
+        assert_profile_audit(bus, scenario)
         print(f"{scenario} requests: {json.dumps(fixture.snapshot())}", flush=True)
     finally:
         bus.cleanup()
@@ -692,7 +693,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
     output = ""
     try:
         bus.start()
-        assert bus.helper("expect-absent", STABLE) == 0, "Stable token not initially absent"
+        assert bus.helper("expect-absent", APPLICATION_ID) == 0, "Profile token not initially absent"
         proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=True)
         try:
             window, attrs = wait_window(x11)
@@ -738,7 +739,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             assert fixture.count("POST", "/accounts/users/auth/login") == 1, \
                 "expected exactly one login POST (single AuthDialog)"
             wait_for(proc, "narrow credentials token saved",
-                     lambda: bus.helper("expect-value", STABLE, TOKEN) == 0, fixture.snapshot)
+                     lambda: bus.helper("expect-value", APPLICATION_ID, TOKEN) == 0, fixture.snapshot)
             wait_for(proc, "narrow fresh merge pull",
                      lambda: fixture.count("GET", "/accounts/users/me/favorites/ids") >= 1,
                      fixture.snapshot)
@@ -790,7 +791,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
                      lambda: fixture.count("POST", "/accounts/otp/login") >= 1,
                      fixture.snapshot, timeout=30)
             wait_for(proc, "narrow OTP token saved",
-                     lambda: bus.helper("expect-value", STABLE, OTP_TOKEN) == 0,
+                     lambda: bus.helper("expect-value", APPLICATION_ID, OTP_TOKEN) == 0,
                      fixture.snapshot, timeout=30)
             wait_for(proc, "narrow OTP resume drain",
                      lambda: fixture.count("DELETE", "/accounts/users/me/favorites") >= 2,
@@ -820,7 +821,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
                      lambda: fixture.count("POST", "/accounts/users/auth/logout") >= 1,
                      fixture.snapshot)
             wait_for(proc, "narrow token cleared",
-                     lambda: bus.helper("expect-absent", STABLE) == 0, fixture.snapshot)
+                     lambda: bus.helper("expect-absent", APPLICATION_ID) == 0, fixture.snapshot)
             time.sleep(0.5)
             assert fixture.count("POST", "/accounts/users/auth/logout") == 1
             assert favorites(home) == [], f"favorites not wiped on narrow logout: {favorites(home)}"
@@ -832,7 +833,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             output = stop_app(proc)
         assert_no_critical(output, scenario)
         assert_allowlist(fixture, NARROW_ALLOWED, scenario)
-        assert_stable_audit(bus, scenario)
+        assert_profile_audit(bus, scenario)
         print(f"{scenario} requests: {json.dumps(fixture.snapshot())}", flush=True)
     finally:
         bus.cleanup()
@@ -862,7 +863,7 @@ def scenario_control(binary, fixture_dir, x11, root):
     output = ""
     try:
         bus.start()
-        assert bus.helper("expect-absent", STABLE) == 0
+        assert bus.helper("expect-absent", APPLICATION_ID) == 0
         proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=False)
         try:
             window, attrs = wait_window(x11)
@@ -889,7 +890,7 @@ def scenario_control(binary, fixture_dir, x11, root):
             non_get = [entry for entry in fixture.snapshot() if entry[0] != "GET"]
             assert not non_get, f"{scenario} issued non-GET requests: {non_get}"
             assert queue_ops(home) == 0, "logged-out toggle must not enqueue"
-            assert bus.helper("expect-absent", STABLE) == 0
+            assert bus.helper("expect-absent", APPLICATION_ID) == 0
         except Exception:
             screenshot(x11, root, scenario)
             raise
@@ -897,7 +898,7 @@ def scenario_control(binary, fixture_dir, x11, root):
             output = stop_app(proc)
         assert_no_critical(output, scenario)
         assert_allowlist(fixture, CONTROL_ALLOWED, scenario)
-        assert_stable_audit(bus, scenario)
+        assert_profile_audit(bus, scenario)
         print(f"{scenario} requests: {json.dumps(fixture.snapshot())}", flush=True)
     finally:
         bus.cleanup()

@@ -165,7 +165,7 @@ private class ProfileFixture : Object {
             endpoints = new ProfileEndpoints ();
             transport = new Kitsune.ApiTransport (endpoints.base_url, "test");
             client = new Kitsune.ApiClient (transport);
-            settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+            settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
             settings.set_boolean ("auto-collections-watch-events", false);
             settings.set_boolean ("auto-collections-idle-scan", false);
             var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-devel");

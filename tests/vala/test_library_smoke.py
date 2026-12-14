@@ -17,6 +17,7 @@ from test_slice_smoke import X11, wait_for
 from test_auth_sync_smoke import hold_click
 
 EPISODE_ID = "00000000-0000-0000-0000-000000000001"
+STORAGE_PROFILE = os.environ.get("KITSUNE_TEST_STORAGE_PROFILE", "kitsune")
 
 CATALOG_BODY = json.dumps({
     "data": [{"id": 1, "alias": "smoke-release", "name": {"main": "Slice Smoke"},
@@ -102,8 +103,8 @@ def dead_loopback_url():
 
 
 def seed_profile(home, release_body, *, favorites, watching, cached, positions):
-    data = Path(home) / "data" / "kitsune"
-    cache = Path(home) / "cache" / "kitsune" / "releases"
+    data = Path(home) / "data" / STORAGE_PROFILE
+    cache = Path(home) / "cache" / STORAGE_PROFILE / "releases"
     data.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     tags = {"tags": [
@@ -124,7 +125,7 @@ def seed_profile(home, release_body, *, favorites, watching, cached, positions):
 
 
 def favorites_contains(home, release_id):
-    path = Path(home) / "data" / "kitsune" / "tags.json"
+    path = Path(home) / "data" / STORAGE_PROFILE / "tags.json"
     if not path.exists():
         return False
     try:

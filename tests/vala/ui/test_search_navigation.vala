@@ -132,7 +132,7 @@ private class SearchNavigationFixture : Object {
         endpoints = new NavigationEndpoints ();
         client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.api.base_url));
         images = new Kitsune.ImageLoader (GLib.File.new_for_path (paths[1]).get_child ("images"));
-        settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
             navigation_memory_settings_backend ());
         settings.set_boolean ("auto-collections-watch-events", false);
         settings.set_boolean ("auto-collections-idle-scan", false);

@@ -222,7 +222,7 @@ private class AuthFixture : Object {
         if (store == null) {
             store = new FakeTokenStore ();
         }
-        settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
             new_memory_settings_backend ());
         var device_path = GLib.File.new_for_path (directory).get_child ("device_id");
         session = new Kitsune.SessionManager (client, store_override ?? store,

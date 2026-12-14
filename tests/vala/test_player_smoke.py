@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from test_slice_smoke import X11, XWindowAttributes, wait_for
 from test_auth_sync_smoke import (
-    STABLE, PrivateBus, make_profile, launch_app, stop_app,
+    APPLICATION_ID, PrivateBus, make_profile, launch_app, stop_app,
     credentials_login, position_entries, queue_ops, click, press, drive_until,
     wait_window, screenshot,
 )
@@ -230,7 +230,7 @@ def assert_clean_run(fixture, bus, output, scenario):
     for method, path, host in fixture.snapshot():
         assert host == fixture.host, f"{scenario}: non-loopback request {method} {path} ({host})"
     services = bus.audit_services()
-    assert all(service in (None, STABLE) for service in services), services
+    assert all(service in (None, APPLICATION_ID) for service in services), services
 
 
 def scenario_wide_hls(binary, fixture_dir, x11, root):

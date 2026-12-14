@@ -410,14 +410,14 @@ namespace Kitsune {
             });
         }
 
-        /* ~/.cache/kitsune/thumbnails/<sha256(url)[:16]>_square.png, the
-         * pre-generated square thumbnail the Python side writes. */
+        /* ~/.cache/<application-profile>/thumbnails/<sha256(url)[:16]>_square.png,
+         * the pre-generated square thumbnail the Python side writes. */
         private static string? thumbnail_path (string url) {
             var hasher = new GLib.Checksum (GLib.ChecksumType.SHA256);
             hasher.update (url.data, url.length);
             var hash = hasher.get_string ();
             var home = GLib.Environment.get_home_dir ();
-            return Path.build_filename (home, ".cache", "kitsune",
+            return Path.build_filename (home, ".cache", Kitsune.ApplicationProfile.STORAGE,
                                         "thumbnails",
                                         "%s_square.png".printf (hash.substring (0, 16)));
         }

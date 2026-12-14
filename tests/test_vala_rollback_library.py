@@ -190,9 +190,10 @@ def test_preferences_and_local_clears_survive_python_100_rollback(
     schema_dir = os.environ.get('KITSUNE_GSETTINGS_SCHEMA_DIR')
 
     run_python_100(rb_python_100_source, rb_profile, tmp_path, '''
+import os
 from gi.repository import Gio
 from kitsune.storage import tags_store, watch_positions
-settings = Gio.Settings(schema_id="net.armatik.Kitsune")
+settings = Gio.Settings(schema_id=os.environ["KITSUNE_TEST_APPLICATION_ID"])
 settings.set_int("last-user-id", 7)
 settings.sync()
 tags_store.toggle_favorite(42)
@@ -213,9 +214,10 @@ assert watch_positions.get_count() == 2
 
     run_python_100(rb_python_100_source, rb_profile, tmp_path, '''
 import json
+import os
 from gi.repository import Gio
 from kitsune.storage import tags_store, watch_positions
-settings = Gio.Settings(schema_id="net.armatik.Kitsune")
+settings = Gio.Settings(schema_id=os.environ["KITSUNE_TEST_APPLICATION_ID"])
 expected = {
     "preferred-quality": "480",
     "volume": 0.35,

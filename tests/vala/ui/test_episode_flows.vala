@@ -615,7 +615,7 @@ private class E3Endpoints : Object {
 }
 
 private GLib.Settings e3_settings () {
-    return new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    return new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
 }
 
 private string e3_temp_dir (string prefix) {
@@ -972,7 +972,7 @@ private void test_view_mode_persistence_and_fallback () {
     }
     var backend = GLib.SettingsBackend.keyfile_settings_backend_new (
         keyfile_path, "/net/armatik/Kitsune/", "org.gnome.Settings");
-    var invalid = new GLib.Settings.with_backend ("net.armatik.Kitsune", backend);
+    var invalid = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, backend);
     var fallback = new E3Fixture (invalid);
     e3_show_view (fallback);
     assert (e3_list (fallback.view).get_visible ());

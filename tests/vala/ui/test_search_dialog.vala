@@ -173,7 +173,7 @@ private class SearchDialogFixture : Object {
         server = new SearchDialogServer ();
         client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url));
         images = new Kitsune.ImageLoader (GLib.File.new_for_path (directory).get_child ("images"));
-        settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
             search_dialog_memory_settings_backend ());
         if (with_library) {
             library = new Kitsune.Library (Kitsune.StoragePaths.for_profile (

@@ -474,7 +474,7 @@ private void test_play_episode_push_and_stop () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-player-XXXXXX");
     var library = make_window_library (directory);
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library, settings);
     var release = playable_release ();
@@ -507,7 +507,7 @@ private void test_unrelated_pop_keeps_player_active () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-player-stack-XXXXXX");
     var library = make_window_library (directory);
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library, settings);
     var release = playable_release ();
@@ -543,7 +543,7 @@ private void test_adult_gate () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-adult-XXXXXX");
     var library = make_window_library (directory);
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
     settings.set_boolean ("adult-warning-disabled", false);
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library, settings);
@@ -651,7 +651,7 @@ private void test_initial_tab_follows_visible_settings_and_defaults_to_catalog (
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-initial-tags-XXXXXX");
     var library = make_window_library (directory);
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     settings.set_boolean ("navbar-sync", true);
     settings.set_string ("navbar-desktop", "[\"tags\"]");
     var endpoints = new WindowEndpoints ();
@@ -726,7 +726,7 @@ private void test_tags_view_mode_setting_updates_existing_view () {
     var library = make_window_library (directory);
     var tag = library.create_tag ("Live mode", "emoji", "🦊");
     assert (tag != null);
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
     var endpoints = new WindowEndpoints ();
     var window = show_window_with_library (endpoints, library, settings);
     assert (find_descendant (window, typeof (Kitsune.TagsView)) == null);
@@ -815,7 +815,7 @@ private void test_narrow_bottom_bar_uses_mobile_settings_and_preserves_tab () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-mobile-settings-XXXXXX");
     var library = make_window_library (directory);
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     settings.set_boolean ("navbar-sync", false);
     settings.set_string ("navbar-desktop", "[\"tags\",\"catalog\"]");
     settings.set_string ("navbar-mobile", "[\"catalog\",\"tags\"]");
@@ -1383,7 +1383,7 @@ private class WindowSessionFixture : Object {
             endpoints = new WindowEndpoints ();
             transport = new Kitsune.ApiTransport (endpoints.base_url, "test");
             client = new Kitsune.ApiClient (transport);
-            settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+            settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
             settings.set_boolean ("auto-collections-watch-events", false);
             settings.set_boolean ("auto-collections-idle-scan", false);
             var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-devel");
@@ -1989,7 +1989,7 @@ private void test_idle_scan_schedule_gates_debounce_and_dispose () {
     critical_count = 0;
     double NOW = 1700000200.75;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-idle-scan-XXXXXX");
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
     settings.set_boolean ("auto-collections-idle-scan", true);
     var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-test");
     try {
@@ -2844,7 +2844,7 @@ private void test_preferences_presenter_retains_single_dialog_and_action () {
 
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-preferences-XXXXXX");
     var library = make_window_library (directory);
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
     Kitsune.Window? window = show_window_with_library (endpoints, library, settings);
     window.show_preferences ();
     var first = find_preferences_dialog (window);
@@ -2930,7 +2930,7 @@ private void test_tags_list_mini_card_uses_adult_gated_release_route () {
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
     }
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
     settings.set_boolean ("adult-warning-disabled", false);
     settings.set_string ("tags-view-mode", "list");
     var endpoints = new WindowEndpoints ();

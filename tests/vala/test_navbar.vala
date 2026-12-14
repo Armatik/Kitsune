@@ -119,7 +119,7 @@ private class NavigationEndpoints : Object {
 private extern GLib.SettingsBackend memory_backend ();
 
 private GLib.Settings? make_settings () {
-    var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", memory_backend ());
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, memory_backend ());
     settings.set_boolean ("navbar-sync", true);
     settings.set_string ("navbar-desktop", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
     settings.set_string ("navbar-mobile", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");

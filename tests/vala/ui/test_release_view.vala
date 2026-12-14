@@ -688,7 +688,7 @@ private void test_concurrent_poster_loads_fade_accent_once () {
     string poster_url = posters.base_url + "/new.png";
     endpoints.release_json = "{\"id\":42,\"alias\":\"fixture-release\",\"name\":{\"main\":\"Poster\"},\"poster\":{\"src\":\"%s\"}}".printf (poster_url);
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     settings.set_string ("release-page-style", "accent");
     settings.set_boolean ("accent-mobile-enabled", true);
     settings.set_int ("accent-fade-duration", 3000);
@@ -1154,7 +1154,7 @@ private void test_zero_id_positions_refreshes_progress_and_blur () {
     var endpoints = new ReleaseEndpoints ();
     endpoints.fail_release = true;
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     settings.set_boolean ("adult-warning-disabled", false);
     var parent = new Gtk.Window ();
     var policy = new Kitsune.AdultContentPolicy (parent, settings);

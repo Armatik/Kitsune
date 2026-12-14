@@ -418,7 +418,7 @@ private class SessionFixture : Object {
         }
         store.journal = journal;
         store.journal_entry = "store-clear";
-        settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+        settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
             new_memory_settings_backend ());
         device_path = device_path_override ??
             GLib.File.new_for_path (directory).get_child ("data").get_child ("device_id");

@@ -6,8 +6,7 @@
 Owns the Secret Service name ONLY on the private ``dbus-daemon`` address
 passed via ``--address``; it never touches the real session bus or the host
 keyring. Items live in memory only. Every access is audit-logged to
-``--audit`` as one JSON object per line, and only the stable production
-attributes are accepted:
+``--audit`` as one JSON object per line, and only the selected application profile's production attributes are accepted:
 
     service=net.armatik.Kitsune, username=session,
     application=Python keyring library
@@ -46,7 +45,7 @@ except (ImportError, ValueError) as error:  # pragma: no cover - hard failure
     print(f"FATAL: PyGObject D-Bus support unavailable: {error}", file=sys.stderr)
     raise SystemExit(1)
 
-STABLE_SERVICE = "net.armatik.Kitsune"
+APPLICATION_ID = os.environ.get("KITSUNE_TEST_APPLICATION_ID", "net.armatik.Kitsune")
 USERNAME = "session"
 APPLICATION = "Python keyring library"
 
@@ -195,7 +194,7 @@ class SecretServiceMock:
         return entry
 
     def allowed(self, attributes):
-        if attributes.get("service") != STABLE_SERVICE:
+        if attributes.get("service") != APPLICATION_ID:
             return False
         if attributes.get("username") != USERNAME:
             return False
@@ -207,7 +206,7 @@ class SecretServiceMock:
         self.audit(method, attributes)
         invocation.return_dbus_error(
             ACCESS_DENIED,
-            f"mock secret service accepts only {STABLE_SERVICE}/{USERNAME}",
+            f"mock secret service accepts only {APPLICATION_ID}/{USERNAME}",
         )
 
     # --- item helpers ----------------------------------------------------

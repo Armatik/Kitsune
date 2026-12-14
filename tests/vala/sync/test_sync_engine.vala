@@ -260,7 +260,7 @@ private class SyncFixture : Object {
         server = new SyncTestServer ();
         transport = new Kitsune.ApiTransport (server.base_url, "test");
         client = new Kitsune.ApiClient (transport);
-        settings = new GLib.Settings.with_backend ("net.armatik.Kitsune", new_memory_settings_backend ());
+        settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
         settings.set_boolean ("auto-collections-watch-events", watch_events);
         library = new Kitsune.Library (paths, null, settings, clock, writer);
         queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"), clock, writer);

@@ -387,7 +387,7 @@ private void print_device_id (GLib.File directory) {
     // network I/O and loads/creates the stable device file.
     var transport = new Kitsune.ApiTransport ("http://127.0.0.1:9/api/v1", "contract-driver");
     var client = new Kitsune.ApiClient (transport);
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     var session = new Kitsune.SessionManager (client, new DriverTokenStore (),
         directory.get_child ("device_id"), settings);
     var loop = new GLib.MainLoop ();
@@ -481,7 +481,7 @@ private void clear_synced (GLib.File directory) throws GLib.Error {
 }
 
 private void mutate_settings () {
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     settings.set_string ("preferred-quality", "480");
     settings.set_double ("volume", 0.35);
     settings.set_string ("release-page-style", "accent");
@@ -510,7 +510,7 @@ private void clear_preferences (GLib.File directory) throws GLib.Error {
     var server = new ApiTestServer ();
     var transport = new Kitsune.ApiTransport (server.base_url, "contract-driver");
     var client = new Kitsune.ApiClient (transport);
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     var paths = Kitsune.StoragePaths.for_profile (
         directory.get_parent ().get_path (),
         GLib.Environment.get_user_cache_dir (),
@@ -566,7 +566,7 @@ private void player_session (GLib.File directory) throws GLib.Error {
     var server = new ApiTestServer ();
     var transport = new Kitsune.ApiTransport (server.base_url, "1.0.0");
     var client = new Kitsune.ApiClient (transport);
-    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
     settings.set_boolean ("auto-collections-watch-events", false);
     var paths = Kitsune.StoragePaths.for_profile (
         directory.get_parent ().get_path (),

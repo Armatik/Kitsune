@@ -4,7 +4,7 @@
 private extern GLib.SettingsBackend new_memory_settings_backend ();
 
 private GLib.Settings memory_settings () {
-    return new GLib.Settings.with_backend ("net.armatik.Kitsune",
+    return new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
         new_memory_settings_backend ());
 }
 

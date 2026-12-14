@@ -395,7 +395,7 @@ private class ActionsWindowFixture : Object {
             var transport = new Kitsune.ApiTransport (base_url, "test");
             var client = new Kitsune.ApiClient (transport);
             string directory = GLib.DirUtils.make_tmp ("kitsune-actions-XXXXXX");
-            var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+            var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
                 actions_memory_settings_backend ());
             settings.set_boolean ("auto-collections-watch-events", false);
             settings.set_boolean ("auto-collections-idle-scan", false);
