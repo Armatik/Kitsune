@@ -80,6 +80,16 @@ private Adw.BottomSheet? find_bottom_sheet (Gtk.Widget host) {
     return null;
 }
 
+private Adw.Dialog? find_bottom_sheet_dialog (Gtk.Widget host) {
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        var dialog = find_descendant (toplevel, typeof (Adw.Dialog)) as Adw.Dialog;
+        if (dialog != null && find_descendant (dialog, typeof (Adw.BottomSheet)) != null) {
+            return dialog;
+        }
+    }
+    return null;
+}
+
 private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
     var timer = new GLib.Timer ();
     timer.start ();
@@ -91,6 +101,15 @@ private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000)
         GLib.Thread.usleep (2000);
     }
     return true;
+}
+
+private void spin_for (int milliseconds) {
+    var timer = new GLib.Timer ();
+    timer.start ();
+    while (timer.elapsed () * 1000 < milliseconds) {
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
 }
 
 private void test_null_hides_section () {
@@ -143,6 +162,32 @@ private void test_desktop_popover_contains_distribution () {
     window.destroy ();
 }
 
+private void test_desktop_popover_reopens_after_external_dismissal () {
+    var window = new Adw.ApplicationWindow (null);
+    var section = new Kitsune.ReleaseRatingSection ();
+    window.set_content (section);
+    section.set_rating (rating_with_average (8.5, 6));
+    window.present ();
+    var button = find_rating_button (section);
+    button.clicked ();
+    assert (spin_until (() => {
+        var opened = find_descendant (section, typeof (Gtk.Popover)) as Gtk.Popover;
+        return opened != null && opened.visible;
+    }));
+    var popover = find_descendant (section, typeof (Gtk.Popover)) as Gtk.Popover;
+    popover.popdown ();
+    assert (spin_until (() => !popover.visible));
+    button.clicked ();
+    assert (spin_until (() => {
+        var reopened = find_descendant (section, typeof (Gtk.Popover)) as Gtk.Popover;
+        return reopened != null && reopened.visible;
+    }));
+    popover = find_descendant (section, typeof (Gtk.Popover)) as Gtk.Popover;
+    assert_ten_bars (popover);
+    popover.popdown ();
+    window.destroy ();
+}
+
 private void test_narrow_bottom_sheet_is_modal () {
     var window = new Adw.ApplicationWindow (null);
     var section = new Kitsune.ReleaseRatingSection ();
@@ -168,6 +213,51 @@ private void test_narrow_bottom_sheet_is_modal () {
     window.destroy ();
 }
 
+private void test_narrow_bottom_sheet_reopens_after_external_dismissal () {
+    var window = new Adw.ApplicationWindow (null);
+    var section = new Kitsune.ReleaseRatingSection ();
+    window.set_content (section);
+    section.set_rating (rating_with_average (8.5, 6));
+    section.set_narrow (true);
+    window.present ();
+    var button = find_rating_button (section);
+    button.clicked ();
+    assert (spin_until (() => {
+        var opened = find_bottom_sheet (window);
+        return opened != null && opened.visible;
+    }));
+    var dialog = find_bottom_sheet_dialog (window);
+    assert (dialog != null);
+    dialog.close ();
+    assert (spin_until (() => find_bottom_sheet (window) == null));
+    button.clicked ();
+    assert (spin_until (() => {
+        var reopened = find_bottom_sheet (window);
+        return reopened != null && reopened.visible;
+    }));
+    var sheet = find_bottom_sheet (window);
+    assert_ten_bars (sheet);
+    dialog = find_bottom_sheet_dialog (window);
+    dialog.close ();
+    assert (spin_until (() => find_bottom_sheet (window) == null));
+    section.set_narrow (false);
+    window.destroy ();
+}
+
+private void test_mode_switch_cancels_pending_bottom_sheet () {
+    var window = new Adw.ApplicationWindow (null);
+    var section = new Kitsune.ReleaseRatingSection ();
+    window.set_content (section);
+    section.set_rating (rating_with_average (8.5, 6));
+    section.set_narrow (true);
+    window.present ();
+    find_rating_button (section).clicked ();
+    section.set_narrow (false);
+    spin_for (100);
+    assert (find_bottom_sheet (window) == null);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
@@ -177,6 +267,9 @@ public int main (string[] args) {
     Test.add_func ("/release-rating/zero-votes", test_zero_votes_has_no_average);
     Test.add_func ("/release-rating/compact-summary", test_compact_summary_is_background_free);
     Test.add_func ("/release-rating/desktop-popover", test_desktop_popover_contains_distribution);
+    Test.add_func ("/release-rating/desktop-reopen", test_desktop_popover_reopens_after_external_dismissal);
     Test.add_func ("/release-rating/narrow-bottom-sheet", test_narrow_bottom_sheet_is_modal);
+    Test.add_func ("/release-rating/narrow-reopen", test_narrow_bottom_sheet_reopens_after_external_dismissal);
+    Test.add_func ("/release-rating/pending-mode-switch", test_mode_switch_cancels_pending_bottom_sheet);
     return Test.run ();
 }

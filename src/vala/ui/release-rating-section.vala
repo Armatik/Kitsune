@@ -63,25 +63,78 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             if (bottom_sheet != null) {
                 return;
             }
-            bottom_sheet = new Adw.BottomSheet () {
+            var sheet = new Adw.BottomSheet () {
                 modal = true,
                 content = new Gtk.Box (Gtk.Orientation.VERTICAL, 0),
                 sheet = distribution_widget ()
             };
-            bottom_sheet.open = true;
-            bottom_sheet_dialog = new Adw.Dialog () {
-                child = bottom_sheet,
+            var dialog = new Adw.Dialog () {
+                child = sheet,
                 presentation_mode = Adw.DialogPresentationMode.BOTTOM_SHEET
             };
-            bottom_sheet_dialog.present (this);
+            bottom_sheet = sheet;
+            bottom_sheet_dialog = dialog;
+            connect_bottom_sheet_closed (dialog, this);
+            sheet.open = true;
+            dialog.present (this);
             return;
         }
         if (popover != null) {
             return;
         }
-        popover = new Gtk.Popover () { child = distribution_widget () };
-        popover.set_parent (aggregate_button);
-        popover.popup ();
+        var opened = new Gtk.Popover () { child = distribution_widget () };
+        popover = opened;
+        connect_popover_closed (opened, this);
+        opened.set_parent (aggregate_button);
+        opened.popup ();
+    }
+
+    private static void connect_popover_closed (Gtk.Popover popover, ReleaseRatingSection section) {
+        var weak_section = GLib.WeakRef (section);
+        popover.closed.connect (() => {
+            var target = weak_section.get () as ReleaseRatingSection;
+            if (target != null) {
+                target.on_popover_closed (popover);
+            }
+        });
+    }
+
+    private void on_popover_closed (Gtk.Popover closed) {
+        if (popover != closed) {
+            return;
+        }
+        popover = null;
+        if (closed.get_parent () != null) {
+            closed.unparent ();
+        }
+    }
+
+    private static void connect_bottom_sheet_closed (Adw.Dialog dialog, ReleaseRatingSection section) {
+        var weak_section = GLib.WeakRef (section);
+        dialog.closed.connect (() => {
+            var target = weak_section.get () as ReleaseRatingSection;
+            if (target != null) {
+                target.on_bottom_sheet_closed (dialog);
+            }
+        });
+    }
+
+    private void on_bottom_sheet_closed (Adw.Dialog closed) {
+        if (bottom_sheet_dialog != closed) {
+            return;
+        }
+        bottom_sheet_dialog = null;
+        bottom_sheet = null;
+    }
+
+    private static void cancel_pending_dialog (Adw.Dialog dialog) {
+        var weak_dialog = GLib.WeakRef (dialog);
+        dialog.map.connect (() => {
+            var target = weak_dialog.get () as Adw.Dialog;
+            if (target != null && target.get_mapped ()) {
+                target.close ();
+            }
+        });
     }
 
     private Gtk.Widget distribution_widget () {
@@ -115,20 +168,27 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
     }
 
     private void close_distribution () {
-        if (popover != null) {
-            popover.popdown ();
-            popover.unparent ();
-            popover = null;
-        }
-        if (bottom_sheet != null) {
-            bottom_sheet.open = false;
-            bottom_sheet = null;
-        }
-        if (bottom_sheet_dialog != null) {
-            if (bottom_sheet_dialog.get_mapped ()) {
-                bottom_sheet_dialog.close ();
+        var opened_popover = popover;
+        popover = null;
+        if (opened_popover != null) {
+            opened_popover.popdown ();
+            if (opened_popover.get_parent () != null) {
+                opened_popover.unparent ();
             }
-            bottom_sheet_dialog = null;
+        }
+        var sheet = bottom_sheet;
+        var dialog = bottom_sheet_dialog;
+        bottom_sheet = null;
+        bottom_sheet_dialog = null;
+        if (sheet != null) {
+            sheet.open = false;
+        }
+        if (dialog != null) {
+            if (dialog.get_mapped ()) {
+                dialog.close ();
+            } else {
+                cancel_pending_dialog (dialog);
+            }
         }
     }
 
