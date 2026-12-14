@@ -6,6 +6,8 @@
 [CCode (cname = "g_memory_settings_backend_new", cheader_filename = "gio/gsettingsbackend.h")]
 private extern GLib.SettingsBackend new_memory_settings_backend ();
 
+private const string AUTH_HERO_URL = "https://cdn.anilibria.top/static/login.BNUp9-nA.webp";
+
 private class FakeTokenStore : Object, Kitsune.TokenStore {
     public string? value = null;
     public int save_count = 0;
@@ -263,6 +265,37 @@ private void spin_for (int ms) {
     }
 }
 
+private Kitsune.ImageLoader auth_hero_loader (string directory) {
+    var session = new Soup.Session ();
+    session.proxy_resolver = new GLib.SimpleProxyResolver ("http://127.0.0.1:9", null);
+    return new Kitsune.ImageLoader (GLib.File.new_build_filename (directory, "hero-cache"), session);
+}
+
+private void seed_auth_hero_cache (Kitsune.ImageLoader loader) {
+    try {
+        loader.cache_root.make_directory_with_parents ();
+        string hash = GLib.Checksum.compute_for_string (GLib.ChecksumType.SHA256, AUTH_HERO_URL);
+        var cached = loader.cache_root.get_child (hash.substring (0, 16) + ".webp");
+        var png = GLib.Base64.decode ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==");
+        cached.replace_contents (png, null, false, GLib.FileCreateFlags.REPLACE_DESTINATION, null, null);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("hero cache fixture failed: %s", error.message);
+    }
+}
+
+private Gtk.Widget? find_css_widget (Gtk.Widget root, string css_class) {
+    if (root.has_css_class (css_class)) {
+        return root;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_css_widget (child, css_class);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         if (child.get_type () == type) {
@@ -416,13 +449,15 @@ private void test_template_children () {
     assert (find_descendant (dialog, typeof (Adw.ToolbarView)) != null);
     assert (find_descendant (dialog, typeof (Gtk.Entry)) != null);
     assert (find_descendant (dialog, typeof (Gtk.PasswordEntry)) != null);
-    assert (find_descendant (dialog, typeof (Gtk.Picture)) != null);
+    var hero = find_descendant (dialog, typeof (Gtk.Picture)) as Gtk.Picture;
+    assert (hero != null);
+    assert (hero.height_request == 500);
+    assert (hero.content_fit == Gtk.ContentFit.COVER);
+    assert (hero.opacity == 1.0);
+    assert (find_label (dialog, "AniLiberty") == null);
     assert (find_descendant (dialog, typeof (Gtk.Stack)) != null);
     assert (find_descendant (dialog, typeof (Gtk.LinkButton)) != null);
     assert (find_button (dialog, "Sign in") != null);
-    // Logo comes from the embedded GResource, never from the network.
-    var logo = find_descendant (dialog, typeof (Gtk.Image)) as Gtk.Image;
-    assert (logo != null && logo.get_paintable () != null);
     // Social login was removed entirely.
     string[] removed_labels = { "VK", "Google", "Discord", "Patreon" };
     foreach (var label in removed_labels) {
@@ -432,6 +467,56 @@ private void test_template_children () {
     assert (f.request_count_is (0));
     dialog.close ();
     window.destroy ();
+}
+
+private void test_remote_hero_loads_through_injected_image_loader () {
+    var f = make_fixture ();
+    var loader = auth_hero_loader (f.directory);
+    seed_auth_hero_cache (loader);
+    var dialog = new Kitsune.AuthDialog (f.session, loader);
+    var window = present_dialog (dialog, 480);
+    var hero = find_descendant (dialog, typeof (Gtk.Picture)) as Gtk.Picture;
+    assert (spin_until (() => hero.get_paintable () != null));
+    assert (hero.opacity == 1.0);
+    assert (hero.content_fit == Gtk.ContentFit.COVER);
+    assert (find_css_widget (dialog, "auth-hero-gradient") != null);
+    assert (find_label (dialog, "AniLiberty") == null);
+    assert (f.request_count_is (0));
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_remote_hero_failure_keeps_gradient () {
+    var f = make_fixture ();
+    var loader = auth_hero_loader (f.directory);
+    var dialog = new Kitsune.AuthDialog (f.session, loader);
+    var window = present_dialog (dialog, 480);
+    spin_for (200);
+    var hero = find_descendant (dialog, typeof (Gtk.Picture)) as Gtk.Picture;
+    assert (hero.get_paintable () == null);
+    assert (hero.opacity == 1.0);
+    assert (find_css_widget (dialog, "auth-hero-gradient") != null);
+    assert (f.request_count_is (0));
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_close_cancels_remote_hero_completion () {
+    var f = make_fixture ();
+    var loader = auth_hero_loader (f.directory);
+    seed_auth_hero_cache (loader);
+    var dialog = new Kitsune.AuthDialog (f.session, loader);
+    var dialog_ref = GLib.WeakRef (dialog);
+    var request_cancellable = dialog.cancellable;
+    var window = new Gtk.Window ();
+    window.present ();
+    dialog.present (window);
+    dialog.close ();
+    window.destroy ();
+    dialog = null;
+    spin_for (200);
+    assert (request_cancellable.is_cancelled ());
+    assert (dialog_ref.get () == null);
 }
 
 private void test_empty_fields_show_toast_and_no_http () {
@@ -822,6 +907,9 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/auth-dialog/template-children", test_template_children);
+    Test.add_func ("/auth-dialog/remote-hero-loads", test_remote_hero_loads_through_injected_image_loader);
+    Test.add_func ("/auth-dialog/remote-hero-failure", test_remote_hero_failure_keeps_gradient);
+    Test.add_func ("/auth-dialog/close-cancels-hero", test_close_cancels_remote_hero_completion);
     Test.add_func ("/auth-dialog/empty-fields-toast-no-http", test_empty_fields_show_toast_and_no_http);
     Test.add_func ("/auth-dialog/wrong-credentials", test_wrong_credentials_reenable_and_error);
     Test.add_func ("/auth-dialog/login-success-password-spaces", test_login_success_preserves_password_spaces);

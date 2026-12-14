@@ -143,6 +143,7 @@
   </supports>
 
   <releases>
+    <release version="2.0.0" date="2026-12-14" />
     <release version="1.0.0" date="2026-08-08">
       <description>
         <p>First major release — Kitsune now signs you in to your AniLiberty account and keeps your library in sync across devices.</p>

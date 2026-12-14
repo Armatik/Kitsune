@@ -1425,7 +1425,17 @@ private class WindowSessionFixture : Object {
                                        Kitsune.IdleScanScheduler? idle_scheduler = null,
                                        Kitsune.PositionClock? idle_clock = null) {
         var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
-        var window = new Kitsune.Window (client, new Kitsune.ImageLoader (cache),
+        var loader = new Kitsune.ImageLoader (cache);
+        try {
+            string hero_url = "https://cdn.anilibria.top/static/login.BNUp9-nA.webp";
+            string hash = GLib.Checksum.compute_for_string (GLib.ChecksumType.SHA256, hero_url);
+            var png = GLib.Base64.decode ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==");
+            cache.get_child (hash.substring (0, 16) + ".webp").replace_contents (
+                png, null, false, GLib.FileCreateFlags.NONE, null, null);
+        } catch (GLib.Error error) {
+            GLib.Test.fail_printf ("auth hero fixture failed: %s", error.message);
+        }
+        var window = new Kitsune.Window (client, loader,
             library, settings, session, engine, null, null, periodic_scheduler, idle_scheduler, idle_clock,
             sync_clock);
         window.present ();

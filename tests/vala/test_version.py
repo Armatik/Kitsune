@@ -12,4 +12,4 @@ result = subprocess.run(
 )
 
 assert result.returncode == 0, result.stderr
-assert result.stdout == "1.0.0\n", repr(result.stdout)
+assert result.stdout == "2.0.0\n", repr(result.stdout)

@@ -10,13 +10,12 @@ private extern void auth_bind_template_callback (
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/auth_dialog.ui")]
 public class Kitsune.AuthDialog : Adw.Dialog {
+    private const string AUTH_HERO_URL = "https://cdn.anilibria.top/static/login.BNUp9-nA.webp";
     private const string AUTH_CSS = """
         .auth-hero-gradient { background: linear-gradient(to bottom, alpha(@window_bg_color, 0), @window_bg_color); }
-        .auth-logo-circle { background: @card_bg_color; border-radius: 999px; padding: 4px; border: 2px solid alpha(currentColor, 0.15); }
         .auth-form { margin-top: -200px; }
         .auth-error-field { border-color: @error_color; }
         .monospace { font-family: monospace; letter-spacing: 4px; }
-        .auth-title { color: #e01b24; }
         .auth-dialog entry, .auth-dialog password-entry { background: alpha(@window_fg_color, 0.08); }
         .auth-dialog .suggested-action { background: #e01b24; color: white; }
         .auth-dialog .suggested-action:hover { background: #c01120; }
@@ -32,8 +31,6 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     [GtkChild] private unowned Adw.ToolbarView toolbar;
     [GtkChild] private unowned Adw.HeaderBar header_bar;
     [GtkChild] private unowned Gtk.Picture hero_picture;
-    [GtkChild] private unowned Gtk.Box logo_block;
-    [GtkChild] private unowned Gtk.Image logo_image;
     [GtkChild] private unowned Gtk.Entry login_entry;
     [GtkChild] private unowned Gtk.PasswordEntry password_entry;
     [GtkChild] private unowned Gtk.Button login_button;
@@ -45,6 +42,7 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     public signal void authenticated (User user);
 
     private SessionManager session;
+    private ImageLoader? image_loader;
     // One dialog-owned cancellable backs every credentials/OTP session call.
     // Closing or disposing cancels only this cancellable and the local timers;
     // the global session is never closed from the dialog.
@@ -56,7 +54,7 @@ public class Kitsune.AuthDialog : Adw.Dialog {
 
     private static bool template_callbacks_bound = false;
 
-    public AuthDialog (SessionManager session) {
+    public AuthDialog (SessionManager session, ImageLoader? image_loader = null) {
         if (!template_callbacks_bound) {
             auth_bind_template_callback (typeof (AuthDialog).class_ref (),
                 "on_login_clicked", (GLib.Callback) on_login_clicked_cb);
@@ -66,6 +64,10 @@ public class Kitsune.AuthDialog : Adw.Dialog {
         }
         Object ();
         this.session = session;
+        this.image_loader = image_loader;
+        if (image_loader != null) {
+            load_hero ();
+        }
     }
 
     construct {
@@ -83,14 +85,23 @@ public class Kitsune.AuthDialog : Adw.Dialog {
         toolbar.set_top_bar_style (Adw.ToolbarStyle.FLAT);
         toolbar.set_extend_content_to_top_edge (true);
 
-        // Logo from the embedded GResource only; the hero picture stays a
-        // transparent placeholder so the dialog never contacts the CDN.
-        logo_image.set_from_resource ("/net/armatik/Kitsune/aniliberty-logo.svg");
-
         password_entry.activate.connect (() => do_login ());
         login_entry.activate.connect (() => password_entry.grab_focus ());
 
         closed.connect (on_closed);
+    }
+
+    private void load_hero () {
+        var loader = image_loader;
+        var request_cancellable = cancellable;
+        var self_ref = GLib.WeakRef (this);
+        loader.load_with.begin (AUTH_HERO_URL, request_cancellable, (source, result) => {
+            var texture = loader.load_with.end (result);
+            var target = self_ref.get () as AuthDialog;
+            if (target != null && texture != null && !request_cancellable.is_cancelled ()) {
+                target.hero_picture.paintable = texture;
+            }
+        });
     }
 
     public override void dispose () {

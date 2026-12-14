@@ -400,6 +400,12 @@ private void test_template_binds_and_user_labels () {
     assert (find_label (view, "fox@example.com") != null);
     assert (find_label (view, "Member since May 2020") != null);
     assert (find_descendant (view, typeof (Adw.Avatar)) != null);
+    assert (find_descendant (view, typeof (Gtk.Overlay)) == null);
+    assert (find_descendant (view, typeof (Gtk.Picture)) == null);
+    assert (find_css_box (view, "profile-card") == null);
+    var clamp = find_descendant (view, typeof (Adw.Clamp)) as Adw.Clamp;
+    assert (clamp.child is Gtk.Box);
+    assert (clamp.child.get_parent () == clamp);
 
     view.update_profile (null);
     assert (find_label (view, "Fox") == null);
@@ -674,9 +680,10 @@ private void test_narrow_mode_layout_at_360 () {
     assert (spin_until (() => view.get_realized ()));
 
     view.set_narrow (true);
-    var card = find_css_box (view, "profile-card");
-    assert (card != null && card.has_css_class ("profile-card-narrow"));
+    assert (find_css_box (view, "profile-card") == null);
     var clamp = find_descendant (view, typeof (Adw.Clamp)) as Adw.Clamp;
+    assert (clamp.child is Gtk.Box);
+    assert (clamp.child.get_parent () == clamp);
     assert (clamp.margin_bottom == 72);
     assert (clamp.margin_start == 0 && clamp.margin_end == 0 && clamp.margin_top == 0);
     assert (clamp.maximum_size > 100000);
@@ -695,7 +702,6 @@ private void test_narrow_mode_layout_at_360 () {
 
     view.set_size_request (-1, -1);
     view.set_narrow (false);
-    assert (!card.has_css_class ("profile-card-narrow"));
     assert (clamp.margin_start == 16 && clamp.margin_end == 16);
     assert (clamp.margin_top == 20 && clamp.margin_bottom == 20);
     assert (clamp.maximum_size == 520);

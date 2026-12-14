@@ -199,7 +199,7 @@ private void exercise_application (Kitsune.ValaApplication app) {
     assert (actions_find (window, typeof (Adw.AboutDialog)) == about);
     assert (about.application_name == "Kitsune");
     assert (about.application_icon == "net.armatik.Kitsune");
-    assert (about.version == "1.0.0");
+    assert (about.version == "2.0.0");
     assert (about.developer_name == "Armatik");
     assert (about.license_type == Gtk.License.GPL_3_0);
     assert (about.website == "https://altlinux.space/alt-gnome/Kitsune");

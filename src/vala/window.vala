@@ -432,7 +432,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         }
         // Fresh dialog per open: AuthDialog's cancellable is single-use and
         // stays cancelled after close.
-        var dialog = new AuthDialog (session);
+        var dialog = new AuthDialog (session, image_loader);
         active_auth_dialog = dialog;
         dialog.closed.connect (() => {
             if (active_auth_dialog == dialog) {

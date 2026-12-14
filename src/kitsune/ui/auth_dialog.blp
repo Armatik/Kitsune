@@ -30,7 +30,7 @@ template $KitsuneAuthDialog: Adw.Dialog {
             Gtk.Picture hero_picture {
               height-request: 500;
               content-fit: cover;
-              opacity: 0;
+              opacity: 1;
             }
 
             [overlay]
@@ -41,26 +41,6 @@ template $KitsuneAuthDialog: Adw.Dialog {
               styles ["auth-hero-gradient"]
             }
 
-            // Logo block centered in visible hero area (above form overlap)
-            [overlay]
-            Gtk.Box logo_block {
-              orientation: vertical;
-              halign: center;
-              valign: start;
-              spacing: 8;
-              margin-top: 80;
-
-              Gtk.Image logo_image {
-                pixel-size: 96;
-                halign: center;
-              }
-
-              Gtk.Label {
-                label: "AniLiberty";
-
-                styles ["title-2", "auth-title"]
-              }
-            }
           }
 
           // Form — overlaps hero via CSS negative margin

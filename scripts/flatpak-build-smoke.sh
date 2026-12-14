@@ -60,7 +60,7 @@ INSTALLED_BY_US=1
 # packaged native binary and its resources load without touching the real
 # profile or the network.
 out="$(flatpak run net.armatik.Kitsune --version)"
-[ "$out" = "1.0.0" ] || { echo "unexpected version output: $out" >&2; exit 1; }
+[ "$out" = "2.0.0" ] || { echo "unexpected version output: $out" >&2; exit 1; }
 
 # With "separate-locales": false the Russian catalog ships inside the app
 # itself instead of a separate .Locale branch that build-bundle would drop.

@@ -30,7 +30,9 @@ navigation: a stacked duplicate would leave a stray modal over the profile tab
 and block that navigation (the release GET would never arrive).
 """
 
+import base64
 import ctypes
+import hashlib
 import json
 import os
 import selectors
@@ -359,6 +361,13 @@ def launch_app(binary, home, base_url, bus_address, narrow):
         "KITSUNE_API_BASE_URL": base_url,
         "KITSUNE_MEDIA_BASE_URL": base_url,
     })
+    hero_url = "https://cdn.anilibria.top/static/login.BNUp9-nA.webp"
+    hero_name = hashlib.sha256(hero_url.encode()).hexdigest()[:16] + ".webp"
+    hero_cache = Path(home) / "cache" / "kitsune" / "posters"
+    hero_cache.mkdir(parents=True, exist_ok=True)
+    (hero_cache / hero_name).write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+    ))
     if narrow:
         env["KITSUNE_WINDOW_WIDTH"] = "480"
     else:

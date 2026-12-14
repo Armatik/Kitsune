@@ -89,7 +89,7 @@ public class Kitsune.ValaApplication : Adw.Application {
         var dialog = new Adw.AboutDialog () {
             application_name = "Kitsune",
             application_icon = "net.armatik.Kitsune",
-            version = "1.0.0",
+            version = "2.0.0",
             developer_name = "Armatik",
             license_type = Gtk.License.GPL_3_0,
             website = "https://altlinux.space/alt-gnome/Kitsune",
@@ -118,7 +118,7 @@ public class Kitsune.ValaApplication : Adw.Application {
     protected override void activate () {
         if (main_window == null) {
             string base_url = GLib.Environment.get_variable ("KITSUNE_API_BASE_URL") ?? Kitsune.ApiClient.BASE_URL;
-            var transport = new Kitsune.ApiTransport (base_url, "1.0.0");
+            var transport = new Kitsune.ApiTransport (base_url, "2.0.0");
             var client = new Kitsune.ApiClient (transport);
             var cache_base = GLib.File.new_build_filename (
                 GLib.Environment.get_user_cache_dir (), "kitsune"

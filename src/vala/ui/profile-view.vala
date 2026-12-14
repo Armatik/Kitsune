@@ -10,22 +10,18 @@ private extern void profile_bind_template_callback (
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/profile_view.ui")]
 public class Kitsune.ProfileView : Gtk.Box {
-    // Static port of the Python _PROFILE_CSS card/collection/total chrome.
-    // The CDN hero/parallax is intentionally not ported: the native preview
-    // never contacts the CDN from the profile.
+    // Collection, total and action styling for the flat profile layout.
     private const string PROFILE_CSS = """
-        .profile-card { background: @window_bg_color; border-radius: 16px; border: 1px solid alpha(currentColor, 0.1); box-shadow: 0 2px 12px alpha(black, 0.1); }
-        .profile-card.profile-card-narrow { background: none; border: none; box-shadow: none; border-radius: 0; }
         .collection-card { border-radius: 14px; padding: 14px 8px; border: 1px solid alpha(currentColor, 0.06); transition: border-color 200ms, box-shadow 200ms; }
         .collection-card:hover { border-color: alpha(currentColor, 0.15); box-shadow: 0 2px 8px alpha(black, 0.1); }
         .collection-card:active { box-shadow: none; opacity: 0.85; }
         .total-card { border-radius: 14px; padding: 20px 16px; background: alpha(@accent_bg_color, 0.08); border: 1px solid alpha(@accent_bg_color, 0.10); }
-        .profile-card flowbox > flowboxchild { padding: 0; background: none; }
-        .profile-card flowbox > flowboxchild:hover { background: none; }
-        .profile-card flowbox > flowboxchild:active { background: none; }
-        .profile-card flowboxchild button.flat { padding: 0; min-width: 0; min-height: 0; background: none; box-shadow: none; }
-        .profile-card flowboxchild button.flat:hover { background: none; }
-        .profile-card flowboxchild button.flat:active { background: none; }
+        .profile-content flowbox > flowboxchild { padding: 0; background: none; }
+        .profile-content flowbox > flowboxchild:hover { background: none; }
+        .profile-content flowbox > flowboxchild:active { background: none; }
+        .profile-content flowboxchild button.flat { padding: 0; min-width: 0; min-height: 0; background: none; box-shadow: none; }
+        .profile-content flowboxchild button.flat:hover { background: none; }
+        .profile-content flowboxchild button.flat:active { background: none; }
         button.profile-settings-pill { min-width: 56px; min-height: 40px; padding: 8px 14px; }
         button.profile-settings-pill > image { -gtk-icon-size: 20px; }
     """;
@@ -33,10 +29,6 @@ public class Kitsune.ProfileView : Gtk.Box {
     private static bool template_callbacks_bound = false;
 
     [GtkChild] private unowned Adw.Clamp clamp;
-    [GtkChild] private unowned Gtk.Box card_box;
-    [GtkChild] private unowned Gtk.Overlay profile_overlay;
-    [GtkChild] private unowned Gtk.Box content_box;
-    [GtkChild] private unowned Gtk.Box hero_box;
     [GtkChild] private unowned Adw.Avatar avatar;
     [GtkChild] private unowned Gtk.Label nickname_label;
     [GtkChild] private unowned Gtk.Label email_label;
@@ -96,11 +88,6 @@ public class Kitsune.ProfileView : Gtk.Box {
                 Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
             css_registered = true;
         }
-
-        card_box.overflow = Gtk.Overflow.HIDDEN;
-        // Content overlay determines card sizing (not the hidden hero).
-        profile_overlay.set_measure_overlay (content_box, true);
-        hero_box.visible = false;
 
         count_labels = new HashTable<string, Gtk.Label> (str_hash, str_equal);
         setup_collection_cards ();
@@ -293,7 +280,6 @@ public class Kitsune.ProfileView : Gtk.Box {
         }
         this.narrow = narrow;
         if (narrow) {
-            card_box.add_css_class ("profile-card-narrow");
             clamp.margin_start = 0;
             clamp.margin_end = 0;
             clamp.margin_top = 0;
@@ -302,7 +288,6 @@ public class Kitsune.ProfileView : Gtk.Box {
             clamp.margin_bottom = 72;
             clamp.maximum_size = int.MAX;
         } else {
-            card_box.remove_css_class ("profile-card-narrow");
             clamp.margin_start = 16;
             clamp.margin_end = 16;
             clamp.margin_top = 20;

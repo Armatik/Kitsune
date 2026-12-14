@@ -17,48 +17,13 @@ template $KitsuneProfileView: Gtk.Box {
       margin-top: 20;
       margin-bottom: 20;
 
-      child: Gtk.Box card_box {
+      child: Gtk.Box content_box {
         orientation: vertical;
+        margin-top: 16;
+        margin-start: 16;
+        margin-end: 16;
 
-        styles ["profile-card"]
-
-        // Two layers: hero = child (behind), content = overlay (on top)
-        Gtk.Overlay profile_overlay {
-
-          // Child (drawn first = behind): hero image + gradient
-          Gtk.Box hero_box {
-            orientation: vertical;
-            valign: start;
-
-            Gtk.Overlay {
-              Gtk.Picture hero_picture {
-                height-request: 520;
-                content-fit: cover;
-                opacity: 0;
-
-                styles ["profile-hero-image"]
-              }
-
-              [overlay]
-              Gtk.Box {
-                orientation: vertical;
-                hexpand: true;
-                vexpand: true;
-
-                styles ["profile-hero-gradient"]
-              }
-            }
-          }
-
-          // Overlay (drawn on top): all content. Side margins live here
-          // so every inner block shares the same left/right bounds; do
-          // not set margin-start/end on children.
-          [overlay]
-          Gtk.Box content_box {
-            orientation: vertical;
-            margin-top: 16;
-            margin-start: 16;
-            margin-end: 16;
+        styles ["profile-content"]
 
             // Avatar + name
             Gtk.Box {
@@ -218,8 +183,6 @@ template $KitsuneProfileView: Gtk.Box {
                 styles ["destructive-action", "pill"]
               }
             }
-          }
-        }
       };
     };
   }
