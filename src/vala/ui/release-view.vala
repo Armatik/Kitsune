@@ -2,7 +2,7 @@
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
 public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
-    private const string[] TAB_NAMES = { "episodes", "related", "team", "torrents" };
+    private const string[] TAB_NAMES = { "episodes", "comments", "related", "team", "torrents" };
     private const string LIST_PROGRESS_CSS = """
         .list-progress { margin-top: 4px; }
         .list-progress trough { min-height: 4px; }
@@ -29,6 +29,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkChild] private unowned Adw.Spinner episodes_spinner;
     [GtkChild] private unowned Gtk.Label episodes_empty;
     [GtkChild] private unowned Gtk.ListBox episodes_list;
+    private Gtk.Box comments_page;
+    private Kitsune.CommentsSection comments_section;
     [GtkChild] private unowned Gtk.Box related_page;
     [GtkChild] private unowned Adw.Spinner related_spinner;
     [GtkChild] private unowned Gtk.Label related_empty;
@@ -174,6 +176,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             tag_split_btn.popover = tag_popover;
         }
         setup_episodes_controls ();
+        comments_page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        comments_section = new Kitsune.CommentsSection (client, release.id, image_loader);
+        comments_section.set_closed (release.is_comments_closed);
+        comments_page.append (comments_section);
+        tabs_stack.add_titled (comments_page, "comments", _("Comments"));
         episodes_toolbar.visible = true;
         update_favorite_icon ();
         if (library != null) {
@@ -210,6 +217,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             return;
         }
         disposed = true;
+        comments_page.remove (comments_section);
+        comments_section.dispose ();
         if (adult_policy_handler != 0 && adult_policy != null) {
             GLib.SignalHandler.disconnect (adult_policy, adult_policy_handler);
             adult_policy_handler = 0;
@@ -360,6 +369,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
 
     public void refresh () {
         cancel_requests ();
+        comments_section.refresh ();
         uint generation = refresh_generation;
         var cancellable = new GLib.Cancellable ();
         request_cancellable = cancellable;
@@ -427,6 +437,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         populate_episodes ();
         populate_team ();
         populate_torrents ();
+        comments_section.set_closed (release.is_comments_closed);
         sync_static_tabs ();
         tabs_stack.queue_resize ();
         apply_adult_policy ();
@@ -1316,6 +1327,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private void setup_tabs () {
         tabs_toggle = new Adw.ToggleGroup ();
         tabs_stack.get_page (episodes_page).name = "episodes";
+        tabs_stack.get_page (comments_page).name = "comments";
         tabs_stack.get_page (related_page).name = "related";
         tabs_stack.get_page (team_page).name = "team";
         tabs_stack.get_page (torrents_page).name = "torrents";
@@ -1326,6 +1338,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         });
         tabs_header.append (tabs_toggle);
         add_tab ("episodes");
+        add_tab ("comments");
         sync_static_tabs ();
     }
 
@@ -1340,6 +1353,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         } else {
             remove_tab ("torrents");
         }
+        rebuild_tabs ();
     }
 
     private void add_tab (string name) {
@@ -1410,8 +1424,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         return -1;
     }
 
-    private static string tab_label (string name) {
+    private string tab_label (string name) {
         switch (name) {
+            case "comments":
+                return release.comments_count > 0
+                    ? _("Comments (%d)").printf (release.comments_count) : _("Comments");
             case "related": return _("Related");
             case "team": return _("Team");
             case "torrents": return _("Torrents");
@@ -1430,6 +1447,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_apply () {
         narrow_mode = true;
+        comments_section.set_narrow (true);
         rating_section.set_narrow (true);
         own_rating_control.set_narrow (true);
         home_btn.visible = true;
@@ -1451,6 +1469,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     [GtkCallback]
     private void on_bp_unapply () {
         narrow_mode = false;
+        comments_section.set_narrow (false);
         rating_section.set_narrow (false);
         own_rating_control.set_narrow (false);
         home_btn.visible = false;

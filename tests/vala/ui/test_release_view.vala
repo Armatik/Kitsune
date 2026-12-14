@@ -168,6 +168,12 @@ private class ReleaseEndpoints : Object {
     }
 
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        if (path.has_suffix ("/comments")) {
+            message.set_status (200, null);
+            string body = "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":0}}";
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+            return;
+        }
         if (path.has_prefix ("/anime/releases/")) {
             release_requests++;
             if (fail_release) {
@@ -494,8 +500,7 @@ private void test_refresh_error_then_retry () {
     endpoints.fail_release = false;
     var retry = find_button (view, "Retry");
     GLib.Signal.emit_by_name (retry, "clicked");
-    assert (spin_until (() => has_label (view, "1. Beginning")));
-    assert (endpoints.release_requests == 2);
+    assert (spin_until (() => endpoints.release_requests == 2 && has_label (view, "1. Beginning")));
     assert (find_button (view, "Retry") == null);
     window.destroy ();
 }
@@ -541,9 +546,30 @@ private void test_empty_tabs_hidden () {
     var view = new Kitsune.ReleaseView (release, client, test_image_loader ());
     var toggles = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
     assert (toggles != null);
-    assert (toggles.toggles.get_n_items () == 1);
+    assert (toggles.toggles.get_n_items () == 2);
     var toggle = toggles.toggles.get_item (0) as Adw.Toggle;
     assert (toggle.name == "episodes");
+    var comments = toggles.toggles.get_item (1) as Adw.Toggle;
+    assert (comments.name == "comments");
+    assert (comments.label == "Comments");
+}
+
+private void test_comments_tab_count_order_and_closed_state () {
+    var endpoints = new ReleaseEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var json = EMPTY_RELEASE_JSON.replace ("\"id\": 43", "\"id\": 42")
+        .replace ("\"episodes\": []", "\"comments_count\": 12, \"is_comments_closed\": true, \"episodes\": []");
+    var view = new Kitsune.ReleaseView (release_from_json (json), client, test_image_loader ());
+    var toggles = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    var comments = toggles.toggles.get_item (1) as Adw.Toggle;
+    assert (comments.name == "comments");
+    assert (comments.label == "Comments (12)");
+    var section = find_descendant (view, typeof (Kitsune.CommentsSection)) as Kitsune.CommentsSection;
+    assert (section != null);
+    assert (has_label (section, "Comments are closed"));
+    var window = show_view (view, 400);
+    assert (spin_until (() => section.has_css_class ("narrow")));
+    window.destroy ();
 }
 
 private void test_related_loads_and_activates () {
@@ -555,7 +581,7 @@ private void test_related_loads_and_activates () {
     var window = show_view (view);
     assert (spin_until (() => find_action_row (view, "Related title") != null));
     var toggles = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
-    assert (toggles.toggles.get_n_items () == 4);
+    assert (toggles.toggles.get_n_items () == 5);
     Kitsune.Release? activated = null;
     view.related_activated.connect ((related) => { activated = related; });
     var row = find_action_row (view, "Related title");
@@ -1214,6 +1240,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/prepopulated-refresh-error-retry", test_prepopulated_refresh_error_then_retry);
     Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);
+    Test.add_func ("/release-view/comments-tab", test_comments_tab_count_order_and_closed_state);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);
     Test.add_func ("/release-view/related-poster-spinner-success", test_related_poster_spinner_hidden_after_success);
     Test.add_func ("/release-view/related-poster-spinner-failure", test_related_poster_spinner_hidden_after_failure);

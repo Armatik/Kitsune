@@ -32,6 +32,17 @@ store_test_utils_mirror = configure_file(
   copy: true,
 )
 
+vala_comments_section_tests = executable('vala-comments-section-tests',
+  'test_comments_section.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_comments_section', vala_comments_section_tests,
+  env: vala_test_env,
+  timeout: 120,
+  is_parallel: false,
+)
+
 vala_release_view_tests = executable('vala-release-view-tests',
   'test_release_view.vala',
   store_test_utils_mirror,

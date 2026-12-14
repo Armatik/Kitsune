@@ -6,6 +6,8 @@ kitsune_ui_sources = files(
   'auth-dialog.vala',
   'auth-rows.vala',
   'catalog-view.vala',
+  'comment-row.vala',
+  'comments-section.vala',
   'create-tag-dialog.vala',
   'episode-flows.vala',
   'episode-preview-card.vala',
