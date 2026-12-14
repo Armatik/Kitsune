@@ -601,6 +601,61 @@ private void test_authenticated_submit_spoiler_double_click_and_reconcile () {
     section.dispose ();
 }
 
+private string? root_id_at (Gtk.ListBox list, int position) {
+    int index = 0;
+    for (var widget = list.get_first_child (); widget != null; widget = widget.get_next_sibling ()) {
+        var row = widget as Gtk.ListBoxRow;
+        string? id = row.get_data<string> ("comment-id");
+        if (id != null) {
+            if (index == position) {
+                return id;
+            }
+            index++;
+        }
+    }
+    return null;
+}
+
+private void test_reconcile_applies_order_and_returned_comment_data () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = one_page ("existing-root", "existing old");
+    endpoints.returned_comment = returned_comment ("server-root", "optimistic message");
+    endpoints.reconciled_page = "{\"data\":[{\"id\":\"existing-root\",\"message\":\"existing updated\",\"likes_count\":1,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]},{\"id\":\"server-root\",\"message\":\"server updated\",\"likes_count\":7,\"author\":{\"nickname\":\"Updated author\"},\"replies\":[]}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":2}}";
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => has_text (section, "existing old")));
+    find_entry_row (section, "Write a comment").text = "new comment";
+    find_button_widget (section, "Send").clicked ();
+    assert (spin_until (() => endpoints.page_requests == 2 && has_text (section, "server updated")));
+    assert (!has_text (section, "optimistic message"));
+    assert (has_text (section, "existing updated"));
+    assert (!has_text (section, "existing old"));
+    assert (has_text (section, "Updated author"));
+    assert (find_button_widget (section, "♡ 7") != null);
+    assert (root_id_at (comments_list (section), 0) == "existing-root");
+    assert (root_id_at (comments_list (section), 1) == "server-root");
+    assert (text_occurrences (section, "server updated") == 1);
+    section.dispose ();
+}
+
+private void test_reconcile_retains_absent_optimistic_root () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = empty_page ();
+    endpoints.returned_comment = returned_comment ("optimistic-only", "still pending");
+    endpoints.reconciled_page = one_page ("server-page-root", "from server");
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    find_entry_row (section, "Write a comment").text = "new comment";
+    find_button_widget (section, "Send").clicked ();
+    assert (spin_until (() => endpoints.page_requests == 2 && has_text (section, "from server")));
+    assert (has_text (section, "still pending"));
+    assert (root_id_at (comments_list (section), 0) == "server-page-root");
+    assert (root_id_at (comments_list (section), 1) == "optimistic-only");
+    section.dispose ();
+}
+
 private void test_empty_comment_is_local () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = empty_page ();
@@ -620,7 +675,7 @@ private void test_reply_uses_parent_and_deduplicates_reconcile () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = one_page ("root-uuid", "root");
     endpoints.returned_comment = returned_comment ("server-reply", "created reply", "root-uuid");
-    endpoints.reconciled_page = "{\"data\":[{\"id\":\"root-uuid\",\"message\":\"root\",\"author\":{\"nickname\":\"Alice\"},\"replies_count\":1,\"replies\":[" + returned_comment ("server-reply", "created reply", "root-uuid") + "]}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":2}}";
+    endpoints.reconciled_page = "{\"data\":[{\"id\":\"root-uuid\",\"message\":\"root\",\"author\":{\"nickname\":\"Alice\"},\"replies_count\":1,\"replies\":[" + returned_comment ("server-reply", "server reply updated", "root-uuid") + "]}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":2}}";
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
@@ -630,9 +685,10 @@ private void test_reply_uses_parent_and_deduplicates_reconcile () {
     assert (reply != null);
     reply.text = "reply text";
     find_button_widget (section, "Send reply").clicked ();
-    assert (spin_until (() => endpoints.create_requests == 1 && has_text (section, "created reply")));
+    assert (spin_until (() => endpoints.create_requests == 1 && has_text (section, "server reply updated")));
     assert (spin_until (() => endpoints.page_requests == 2));
-    assert (text_occurrences (section, "created reply") == 1);
+    assert (text_occurrences (section, "server reply updated") == 1);
+    assert (!has_text (section, "created reply"));
     var parser = new Json.Parser ();
     try {
         parser.load_from_data (endpoints.request_body, -1);
@@ -723,6 +779,8 @@ public int main (string[] args) {
     Test.add_func ("/comments/dispose-replies", test_dispose_cancels_delayed_replies);
     Test.add_func ("/comments/dispose-avatar", test_dispose_cancels_delayed_avatar);
     Test.add_func ("/comments/auth-submit-spoiler-double-click-reconcile", test_authenticated_submit_spoiler_double_click_and_reconcile);
+    Test.add_func ("/comments/reconcile-order-returned-data", test_reconcile_applies_order_and_returned_comment_data);
+    Test.add_func ("/comments/reconcile-retains-optimistic-only", test_reconcile_retains_absent_optimistic_root);
     Test.add_func ("/comments/empty-local", test_empty_comment_is_local);
     Test.add_func ("/comments/reply-parent-dedup-reconcile", test_reply_uses_parent_and_deduplicates_reconcile);
     Test.add_func ("/comments/submit-errors", test_submit_errors);
