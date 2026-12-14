@@ -6,6 +6,7 @@ kitsune_ui_sources = files(
   'auth-dialog.vala',
   'auth-rows.vala',
   'catalog-view.vala',
+  'comment-composer.vala',
   'comment-row.vala',
   'comments-section.vala',
   'create-tag-dialog.vala',

@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 01:40+0300\n"
+"POT-Creation-Date: 2026-12-15 02:15+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -542,7 +542,7 @@ msgid "No internet connection. App is working in limited mode."
 msgstr ""
 "Нет подключения к интернету. Приложение работает в ограниченном режиме."
 
-#: src/kitsune/ui/window.blp:272 src/vala/ui/comments-section.vala:62
+#: src/kitsune/ui/window.blp:272 src/vala/ui/comments-section.vala:72
 #: src/vala/ui/release-view.vala:1254 src/vala/ui/release-view.vala:1275
 #: src/vala/ui/search-dialog.vala:258 src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
@@ -1003,43 +1003,76 @@ msgstr "Осталось: <span font_family=\"monospace\">%d:%02d</span>"
 msgid "Nothing matches the current filters"
 msgstr "По текущим фильтрам ничего не найдено"
 
-#: src/vala/ui/comment-row.vala:34
-msgid "Comment deleted"
-msgstr "Комментарий удалён"
-
-#: src/vala/ui/comment-row.vala:42
-msgid "Hidden by moderator"
-msgstr "Скрыто модератором"
-
-#: src/vala/ui/comment-row.vala:42
-msgid "Spoiler"
-msgstr "Спойлер"
-
-#: src/vala/ui/comment-row.vala:49
-msgid "Show spoiler"
-msgstr "Показать спойлер"
-
-#: src/vala/ui/comments-section.vala:35
+#: src/vala/ui/comment-composer.vala:25
 msgid "Write a comment"
 msgstr "Написать комментарий"
 
-#: src/vala/ui/comments-section.vala:42
+#: src/vala/ui/comment-composer.vala:25
+#, c-format
+msgid "Reply to %s"
+msgstr "Ответить пользователю %s"
+
+#: src/vala/ui/comment-composer.vala:33 src/vala/ui/comment-row.vala:53
+msgid "Spoiler"
+msgstr "Спойлер"
+
+#: src/vala/ui/comment-composer.vala:35
+msgid "Send"
+msgstr "Отправить"
+
+#: src/vala/ui/comment-composer.vala:35
+msgid "Send reply"
+msgstr "Отправить ответ"
+
+#: src/vala/ui/comment-composer.vala:68
+msgid "Comment cannot be empty"
+msgstr "Комментарий не может быть пустым"
+
+#: src/vala/ui/comment-composer.vala:105
+msgid "Failed to post comment"
+msgstr "Не удалось отправить комментарий"
+
+#: src/vala/ui/comment-row.vala:45
+msgid "Comment deleted"
+msgstr "Комментарий удалён"
+
+#: src/vala/ui/comment-row.vala:53
+msgid "Hidden by moderator"
+msgstr "Скрыто модератором"
+
+#: src/vala/ui/comment-row.vala:60
+msgid "Show spoiler"
+msgstr "Показать спойлер"
+
+#: src/vala/ui/comment-row.vala:87
+msgid "Reply"
+msgstr "Ответить"
+
+#: src/vala/ui/comment-row.vala:147
+msgid "Failed to update like"
+msgstr "Не удалось обновить отметку «Нравится»"
+
+#: src/vala/ui/comments-section.vala:47
+msgid "Sign in to comment"
+msgstr "Войдите, чтобы комментировать"
+
+#: src/vala/ui/comments-section.vala:52
 msgid "Comments are closed"
 msgstr "Комментарии закрыты"
 
-#: src/vala/ui/comments-section.vala:75
+#: src/vala/ui/comments-section.vala:85
 msgid "Load more"
 msgstr "Загрузить ещё"
 
-#: src/vala/ui/comments-section.vala:169
+#: src/vala/ui/comments-section.vala:254
 msgid "No comments yet"
 msgstr "Комментариев пока нет"
 
-#: src/vala/ui/comments-section.vala:184
+#: src/vala/ui/comments-section.vala:269
 msgid "Failed to load comments"
 msgstr "Не удалось загрузить комментарии"
 
-#: src/vala/ui/comments-section.vala:197
+#: src/vala/ui/comments-section.vala:285
 msgid "Show replies"
 msgstr "Показать ответы"
 

@@ -151,6 +151,54 @@ namespace Kitsune {
             return decode_comment_page (response.body);
         }
 
+        public async Comment create_comment (int release_id, string message, string? parent_id,
+                                              bool is_spoiler,
+                                              GLib.Object? cancellable = null) throws ApiError {
+            if (release_id <= 0 || message.strip ().length == 0) {
+                throw new ApiError.HTTP_CLIENT ("Release ID and nonempty message are required");
+            }
+            var object = new Json.Object ();
+            object.set_string_member ("message", message);
+            if (parent_id == null) {
+                object.set_null_member ("parent_id");
+            } else {
+                object.set_string_member ("parent_id", parent_id);
+            }
+            object.set_boolean_member ("is_spoiler", is_spoiler);
+            var path = "/anime/releases/%d/comments".printf (release_id);
+            var response = yield transport.request_json ("POST", path,
+                JsonUtils.node_from_object (object), cancellable);
+            try {
+                var comment = new Comment.from_json (require_body (response.body));
+                if (comment.id.length == 0) {
+                    throw new ApiError.DECODE ("Returned comment has no server ID");
+                }
+                return comment;
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
+        }
+
+        public async void delete_comment (int release_id, string comment_id,
+                                           GLib.Object? cancellable = null) throws ApiError {
+            if (release_id <= 0) {
+                throw new ApiError.HTTP_CLIENT ("Valid release ID is required");
+            }
+            var path = "/anime/releases/%d/comments/%s".printf (
+                release_id, GLib.Uri.escape_string (comment_id, null, false));
+            yield transport.request_json ("DELETE", path, null, cancellable);
+        }
+
+        public async void set_comment_liked (int release_id, string comment_id, bool liked,
+                                              GLib.Object? cancellable = null) throws ApiError {
+            if (release_id <= 0) {
+                throw new ApiError.HTTP_CLIENT ("Valid release ID is required");
+            }
+            var path = "/anime/releases/%d/comments/%s/like".printf (
+                release_id, GLib.Uri.escape_string (comment_id, null, false));
+            yield transport.request_json (liked ? "POST" : "DELETE", path, null, cancellable);
+        }
+
         public async OwnRating get_own_rating (int release_id,
                                                GLib.Object? cancellable = null) throws ApiError {
             var path = "/anime/releases/%d/rating".printf (release_id);

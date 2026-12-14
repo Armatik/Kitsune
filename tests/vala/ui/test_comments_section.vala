@@ -14,12 +14,26 @@ private class CommentsEndpoints : Object {
     internal int page_requests = 0;
     internal int next_requests = 0;
     internal int replies_requests = 0;
+    internal int create_requests = 0;
+    internal int like_requests = 0;
+    internal uint create_status = 200;
+    internal uint like_status = 200;
+    internal bool delay_create = false;
+    internal bool delay_like = false;
+    internal bool mutation_disconnected = false;
+    internal string request_body = "";
+    internal string returned_comment = "";
+    internal string reconciled_page = "";
+    private Soup.ServerMessage? delayed_create = null;
+    private Soup.ServerMessage? delayed_like = null;
     private Soup.ServerMessage? delayed_page = null;
     private Soup.ServerMessage? delayed_avatar = null;
     private Soup.ServerMessage? delayed_replies = null;
     internal bool page_pending { get { return delayed_page != null; } }
     internal bool avatar_pending { get { return delayed_avatar != null; } }
     internal bool replies_pending { get { return delayed_replies != null; } }
+    internal bool create_pending { get { return delayed_create != null; } }
+    internal bool like_pending { get { return delayed_like != null; } }
 
     internal CommentsEndpoints () throws GLib.Error {
         server = new Soup.Server (null);
@@ -54,6 +68,28 @@ private class CommentsEndpoints : Object {
         }
     }
 
+    internal void release_create () {
+        if (delayed_create != null) {
+            delayed_create.set_status (create_status, null);
+            if (create_status == 200) {
+                delayed_create.set_response ("application/json", Soup.MemoryUse.COPY, returned_comment.data);
+                if (reconciled_page.length > 0) {
+                    first_page = reconciled_page;
+                }
+            }
+            delayed_create.unpause ();
+            delayed_create = null;
+        }
+    }
+
+    internal void release_like () {
+        if (delayed_like != null) {
+            delayed_like.set_status (like_status, null);
+            delayed_like.unpause ();
+            delayed_like = null;
+        }
+    }
+
     private void handle_request (Soup.Server server, Soup.ServerMessage message,
                                  string path, GLib.HashTable<string, string>? query) {
         if (path == "/avatar.png") {
@@ -63,6 +99,37 @@ private class CommentsEndpoints : Object {
             } else {
                 message.set_status (404, null);
             }
+            return;
+        }
+        if (path == "/anime/releases/42/comments" && message.get_method () == "POST") {
+            create_requests++;
+            request_body = (string) message.get_request_body ().flatten ().get_data ();
+            message.disconnected.connect (() => { mutation_disconnected = true; });
+            if (delay_create) {
+                delay_create = false;
+                delayed_create = message;
+                message.pause ();
+                return;
+            }
+            message.set_status (create_status, null);
+            if (create_status == 200) {
+                message.set_response ("application/json", Soup.MemoryUse.COPY, returned_comment.data);
+                if (reconciled_page.length > 0) {
+                    first_page = reconciled_page;
+                }
+            }
+            return;
+        }
+        if (path == "/anime/releases/42/comments/root-uuid/like") {
+            like_requests++;
+            message.disconnected.connect (() => { mutation_disconnected = true; });
+            if (delay_like) {
+                delay_like = false;
+                delayed_like = message;
+                message.pause ();
+                return;
+            }
+            message.set_status (like_status, null);
             return;
         }
         if (path == "/anime/releases/42/comments") {
@@ -254,7 +321,8 @@ private void test_loading_empty_and_composer () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (find_type (section, typeof (Adw.Spinner)) != null);
-    assert (find_type (section, typeof (Adw.EntryRow)) != null);
+    assert (find_type (section, typeof (Adw.EntryRow)) == null);
+    assert (has_text (section, "Sign in to comment"));
     assert (comments_list (section) != null);
     assert (comments_list (section).show_separators);
     assert (spin_until (() => endpoints.page_pending));
@@ -399,6 +467,7 @@ private void test_closed_state () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = empty_page ();
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     section.set_closed (true);
     assert (spin_until (() => has_text (section, "Comments are closed")));
@@ -461,6 +530,183 @@ private void test_dispose_cancels_delayed_avatar () {
     assert (weak.get () == null);
 }
 
+private Gtk.CheckButton? find_check_button (Gtk.Widget root, string text) {
+    var check = root as Gtk.CheckButton;
+    if (check != null && check.label == text) {
+        return check;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_check_button (child, text);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Adw.EntryRow? find_entry_row (Gtk.Widget root, string title) {
+    var entry = root as Adw.EntryRow;
+    if (entry != null && entry.title == title) {
+        return entry;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_entry_row (child, title);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private string returned_comment (string id, string message, string? parent_id = null) {
+    string parent = parent_id == null ? "null" : "\"%s\"".printf (parent_id);
+    return "{\"id\":\"%s\",\"parent_id\":%s,\"message\":\"%s\",\"is_spoiler\":false,\"is_spoiler_by_moderator\":false,\"likes_count\":0,\"replies_count\":0,\"is_liked\":false,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]}".printf (id, parent, message);
+}
+
+private void test_authenticated_submit_spoiler_double_click_and_reconcile () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = empty_page ();
+    endpoints.returned_comment = returned_comment ("server-root", "created root");
+    endpoints.reconciled_page = one_page ("server-root", "created root");
+    endpoints.delay_create = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    var entry = find_entry_row (section, "Write a comment");
+    assert (entry != null);
+    entry.text = "  original text  ";
+    var spoiler = find_check_button (section, "Spoiler");
+    assert (spoiler != null);
+    spoiler.active = true;
+    var send = find_button_widget (section, "Send");
+    assert (send != null);
+    send.clicked ();
+    send.clicked ();
+    assert (!send.sensitive);
+    assert (spin_until (() => endpoints.create_pending));
+    assert (endpoints.create_requests == 1);
+    endpoints.release_create ();
+    assert (spin_until (() => endpoints.page_requests == 2 && has_text (section, "created root")));
+    assert (text_occurrences (section, "created root") == 1);
+    var parser = new Json.Parser ();
+    try {
+        parser.load_from_data (endpoints.request_body, -1);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+    var body = parser.get_root ().get_object ();
+    assert (body.get_string_member ("message") == "  original text  ");
+    assert (body.get_null_member ("parent_id"));
+    assert (body.get_boolean_member ("is_spoiler"));
+    section.dispose ();
+}
+
+private void test_empty_comment_is_local () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = empty_page ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    var entry = find_entry_row (section, "Write a comment");
+    entry.text = " \n\t ";
+    find_button_widget (section, "Send").clicked ();
+    spin_for (20);
+    assert (endpoints.create_requests == 0);
+    assert (has_text (section, "Comment cannot be empty"));
+    section.dispose ();
+}
+
+private void test_reply_uses_parent_and_deduplicates_reconcile () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = one_page ("root-uuid", "root");
+    endpoints.returned_comment = returned_comment ("server-reply", "created reply", "root-uuid");
+    endpoints.reconciled_page = "{\"data\":[{\"id\":\"root-uuid\",\"message\":\"root\",\"author\":{\"nickname\":\"Alice\"},\"replies_count\":1,\"replies\":[" + returned_comment ("server-reply", "created reply", "root-uuid") + "]}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":2}}";
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => find_button_widget (section, "Reply") != null));
+    find_button_widget (section, "Reply").clicked ();
+    var reply = find_entry_row (section, "Reply to Alice");
+    assert (reply != null);
+    reply.text = "reply text";
+    find_button_widget (section, "Send reply").clicked ();
+    assert (spin_until (() => endpoints.create_requests == 1 && has_text (section, "created reply")));
+    assert (spin_until (() => endpoints.page_requests == 2));
+    assert (text_occurrences (section, "created reply") == 1);
+    var parser = new Json.Parser ();
+    try {
+        parser.load_from_data (endpoints.request_body, -1);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+    assert (parser.get_root ().get_object ().get_string_member ("parent_id") == "root-uuid");
+    section.dispose ();
+}
+
+private void assert_submit_error (uint status) {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = empty_page ();
+    endpoints.create_status = status;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    var entry = find_entry_row (section, "Write a comment");
+    entry.text = "keep me";
+    find_button_widget (section, "Send").clicked ();
+    assert (spin_until (() => has_text (section, "Failed to post comment")));
+    assert (entry.text == "keep me");
+    assert (find_button_widget (section, "Send").sensitive);
+    section.dispose ();
+}
+
+private void test_submit_errors () {
+    assert_submit_error (403);
+    assert_submit_error (422);
+    assert_submit_error (429);
+}
+
+private void test_like_rollback_and_double_click () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = "{\"data\":[{\"id\":\"root-uuid\",\"message\":\"root\",\"likes_count\":2,\"is_liked\":false,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]}],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":1}}";
+    endpoints.delay_like = true;
+    endpoints.like_status = 500;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => find_button_widget (section, "♡ 2") != null));
+    var like = find_button_widget (section, "♡ 2");
+    like.clicked ();
+    like.clicked ();
+    assert (find_button_widget (section, "♥ 3") != null);
+    assert (spin_until (() => endpoints.like_pending));
+    assert (endpoints.like_requests == 1);
+    endpoints.release_like ();
+    assert (spin_until (() => has_text (section, "Failed to update like")));
+    assert (find_button_widget (section, "♡ 2") != null);
+    assert (find_button_widget (section, "♡ 2").sensitive);
+    section.dispose ();
+}
+
+private void test_dispose_cancels_delayed_create () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = empty_page ();
+    endpoints.returned_comment = returned_comment ("server-root", "created root");
+    endpoints.delay_create = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    Kitsune.CommentsSection? section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    find_entry_row (section, "Write a comment").text = "message";
+    find_button_widget (section, "Send").clicked ();
+    assert (spin_until (() => endpoints.create_pending));
+    var weak = GLib.WeakRef (section);
+    section.dispose ();
+    section = null;
+    endpoints.release_create ();
+    assert (spin_until (() => endpoints.mutation_disconnected));
+    spin_for (20);
+    assert (weak.get () == null);
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -476,5 +722,11 @@ public int main (string[] args) {
     Test.add_func ("/comments/dispose-page", test_dispose_cancels_delayed_page);
     Test.add_func ("/comments/dispose-replies", test_dispose_cancels_delayed_replies);
     Test.add_func ("/comments/dispose-avatar", test_dispose_cancels_delayed_avatar);
+    Test.add_func ("/comments/auth-submit-spoiler-double-click-reconcile", test_authenticated_submit_spoiler_double_click_and_reconcile);
+    Test.add_func ("/comments/empty-local", test_empty_comment_is_local);
+    Test.add_func ("/comments/reply-parent-dedup-reconcile", test_reply_uses_parent_and_deduplicates_reconcile);
+    Test.add_func ("/comments/submit-errors", test_submit_errors);
+    Test.add_func ("/comments/like-rollback-double-click", test_like_rollback_and_double_click);
+    Test.add_func ("/comments/dispose-create", test_dispose_cancels_delayed_create);
     return Test.run ();
 }

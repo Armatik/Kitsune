@@ -201,6 +201,7 @@ private class CommentEndpoints : Object {
     internal string method = "";
     internal string target = "";
     internal string authorization = "";
+    internal string request_body = "";
     internal bool delayed_request_arrived = false;
     private Soup.ServerMessage? delayed_message;
 
@@ -238,6 +239,36 @@ private class CommentEndpoints : Object {
             target += "?" + uri.get_query ();
         }
         authorization = message.get_request_headers ().get_one ("Authorization") ?? "";
+        request_body = (string) message.get_request_body ().flatten ().get_data ();
+
+        if (message.get_method () != "GET" && path.has_prefix ("/anime/releases/")) {
+            if (path.has_prefix ("/anime/releases/401/")) {
+                respond_json (message, 401, "");
+            } else if (path.has_prefix ("/anime/releases/403/")) {
+                respond_json (message, 403, "");
+            } else if (path.has_prefix ("/anime/releases/404/")) {
+                respond_json (message, 404, "");
+            } else if (path.has_prefix ("/anime/releases/422/")) {
+                respond_json (message, 422, "");
+            } else if (path.has_prefix ("/anime/releases/429/")) {
+                respond_json (message, 429, "");
+            } else if (path.has_prefix ("/anime/releases/500/")) {
+                respond_json (message, 500, "");
+            } else if (path.has_prefix ("/anime/releases/204/")) {
+                message.set_status (204, null);
+                message.set_response (null, Soup.MemoryUse.COPY, null);
+            } else if (path.has_prefix ("/anime/releases/1/")) {
+                respond_json (message, 200, "not-json");
+            } else if (path.has_prefix ("/anime/releases/2/")) {
+                respond_json (message, 200, "{}");
+            } else if (path.has_prefix ("/anime/releases/3/")) {
+                respond_json (message, 200, "{\"message\":\"missing server id\"}");
+            } else {
+                respond_json (message, 200,
+                    "{\"id\":\"server-comment\",\"message\":\"  preserved \\n text  \",\"parent_id\":null,\"is_spoiler\":true,\"is_spoiler_by_moderator\":false,\"likes_count\":0,\"replies_count\":0,\"is_liked\":false,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]}");
+            }
+            return;
+        }
 
         if (path == "/anime/releases/99/comments") {
             delayed_request_arrived = true;
@@ -510,6 +541,169 @@ private void test_comment_api_cancellation () {
     }
 }
 
+private class CommentWriteOutcome : Object {
+    internal Kitsune.Comment? comment;
+    internal Kitsune.ApiError? error;
+    internal int completions = 0;
+}
+
+private CommentWriteOutcome start_create (Kitsune.ApiClient client, int release_id,
+                                          string message, string? parent_id, bool spoiler) {
+    var outcome = new CommentWriteOutcome ();
+    client.create_comment.begin (release_id, message, parent_id, spoiler, null, (source, result) => {
+        try {
+            outcome.comment = client.create_comment.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private CommentWriteOutcome start_delete (Kitsune.ApiClient client, int release_id, string id) {
+    var outcome = new CommentWriteOutcome ();
+    client.delete_comment.begin (release_id, id, null, (source, result) => {
+        try {
+            client.delete_comment.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private CommentWriteOutcome start_like (Kitsune.ApiClient client, int release_id,
+                                        string id, bool liked) {
+    var outcome = new CommentWriteOutcome ();
+    client.set_comment_liked.begin (release_id, id, liked, null, (source, result) => {
+        try {
+            client.set_comment_liked.end (result);
+        } catch (Kitsune.ApiError error) {
+            outcome.error = error;
+        }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private CommentWriteOutcome wait_write (CommentWriteOutcome outcome) {
+    while (outcome.completions == 0) {
+        GLib.MainContext.default ().iteration (true);
+    }
+    return outcome;
+}
+
+private void assert_write_error (CommentWriteOutcome outcome, Kitsune.ApiError expected) {
+    assert (outcome.error != null);
+    assert (outcome.error.code == expected.code);
+    assert (outcome.completions == 1);
+}
+
+private void test_comment_api_create_body_and_returned_id () {
+    try {
+        var endpoints = new CommentEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        client.transport.token = "fixture-token";
+        var outcome = wait_write (start_create (client, 42, "  preserved \n text  ", null, true));
+        assert (outcome.error == null);
+        assert (outcome.comment.id == "server-comment");
+        assert (outcome.comment.message == "  preserved \n text  ");
+        assert (endpoints.method == "POST");
+        assert (endpoints.target == "/anime/releases/42/comments");
+        assert (endpoints.authorization == "Bearer fixture-token");
+        var parser = new Json.Parser ();
+        parser.load_from_data (endpoints.request_body, -1);
+        var body = parser.get_root ().get_object ();
+        assert (body.get_size () == 3);
+        assert (body.get_string_member ("message") == "  preserved \n text  ");
+        assert (body.has_member ("parent_id"));
+        assert (body.get_null_member ("parent_id"));
+        assert (body.get_boolean_member ("is_spoiler"));
+
+        wait_write (start_create (client, 42, "reply", "parent-1", false));
+        parser.load_from_data (endpoints.request_body, -1);
+        assert (parser.get_root ().get_object ().get_string_member ("parent_id") == "parent-1");
+        assert (!parser.get_root ().get_object ().get_boolean_member ("is_spoiler"));
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void test_comment_api_delete_and_like_routes () {
+    try {
+        var capture = new RawCommentCapture ();
+        var captured_client = new Kitsune.ApiClient (new Kitsune.ApiTransport (capture.base_url));
+        var removed = wait_write (start_delete (captured_client, 42, "comment /+?&#%"));
+        assert (removed.error == null);
+        assert (capture.request_line ==
+            "DELETE /anime/releases/42/comments/comment%20%2F%2B%3F%26%23%25 HTTP/1.1");
+
+        var endpoints = new CommentEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        var liked = wait_write (start_like (client, 42, "comment-1", true));
+        assert (liked.error == null);
+        assert (endpoints.method == "POST");
+        assert (endpoints.target == "/anime/releases/42/comments/comment-1/like");
+        assert (endpoints.request_body == "");
+        var unliked = wait_write (start_like (client, 42, "comment-1", false));
+        assert (unliked.error == null);
+        assert (endpoints.method == "DELETE");
+        assert (endpoints.target == "/anime/releases/42/comments/comment-1/like");
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void test_comment_api_write_validation_is_local () {
+    try {
+        var endpoints = new CommentEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        assert_write_error (wait_write (start_create (client, 0, "message", null, false)),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_write_error (wait_write (start_create (client, 42, " \n\t ", null, false)),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_write_error (wait_write (start_delete (client, 0, "id")),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_write_error (wait_write (start_like (client, 0, "id", true)),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
+private void test_comment_api_write_errors_and_malformed_comment () {
+    try {
+        var endpoints = new CommentEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        assert_write_error (wait_write (start_create (client, 401, "message", null, false)),
+            new Kitsune.ApiError.AUTHORIZATION ("expected"));
+        assert_write_error (wait_write (start_create (client, 403, "message", null, false)),
+            new Kitsune.ApiError.AUTHORIZATION ("expected"));
+        assert_write_error (wait_write (start_delete (client, 404, "id")),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_write_error (wait_write (start_create (client, 422, "message", null, false)),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_write_error (wait_write (start_like (client, 429, "id", true)),
+            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
+        assert_write_error (wait_write (start_like (client, 500, "id", true)),
+            new Kitsune.ApiError.HTTP_SERVER ("expected"));
+        assert_write_error (wait_write (start_create (client, 204, "message", null, false)),
+            new Kitsune.ApiError.DECODE ("expected"));
+        assert_write_error (wait_write (start_create (client, 1, "message", null, false)),
+            new Kitsune.ApiError.DECODE ("expected"));
+        assert_write_error (wait_write (start_create (client, 2, "message", null, false)),
+            new Kitsune.ApiError.DECODE ("expected"));
+        assert_write_error (wait_write (start_create (client, 3, "message", null, false)),
+            new Kitsune.ApiError.DECODE ("expected"));
+        assert (wait_write (start_delete (client, 204, "id")).error == null);
+        assert (wait_write (start_like (client, 204, "id", true)).error == null);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/comments/defensive-decoding", test_comment_page_defensive_decoding);
@@ -521,5 +715,9 @@ public int main (string[] args) {
     Test.add_func ("/comments/api-replies-bearer-path", test_comment_api_replies_bearer_and_path_encoding);
     Test.add_func ("/comments/api-empty-errors", test_comment_api_empty_and_errors);
     Test.add_func ("/comments/api-cancellation", test_comment_api_cancellation);
+    Test.add_func ("/comments/api-create-body-returned-id", test_comment_api_create_body_and_returned_id);
+    Test.add_func ("/comments/api-delete-like-routes", test_comment_api_delete_and_like_routes);
+    Test.add_func ("/comments/api-write-validation", test_comment_api_write_validation_is_local);
+    Test.add_func ("/comments/api-write-errors", test_comment_api_write_errors_and_malformed_comment);
     return Test.run ();
 }

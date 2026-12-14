@@ -28,6 +28,7 @@ src/vala/ui/adult-content-policy.vala
 src/vala/ui/auth-dialog.vala
 src/vala/ui/auth-rows.vala
 src/vala/ui/catalog-view.vala
+src/vala/ui/comment-composer.vala
 src/vala/ui/comment-row.vala
 src/vala/ui/comments-section.vala
 src/vala/ui/confirmation-dialog.vala
