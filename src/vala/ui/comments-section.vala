@@ -13,6 +13,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private Adw.EntryRow composer;
     private Gtk.Label closed_label;
     private GLib.Cancellable? request_cancellable = null;
+    private GLib.GenericArray<GLib.Cancellable> reply_cancellables = new GLib.GenericArray<GLib.Cancellable> ();
     private string? next_cursor = null;
     private bool has_more = false;
     private bool loading_more = false;
@@ -20,7 +21,11 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private bool disposed = false;
     private uint generation = 0;
     private GLib.GenericArray<Kitsune.Comment> roots = new GLib.GenericArray<Kitsune.Comment> ();
+    private GLib.HashTable<string, bool> rendered_roots = new GLib.HashTable<string, bool> (GLib.str_hash, GLib.str_equal);
+    private GLib.HashTable<string, bool> consumed_cursors = new GLib.HashTable<string, bool> (GLib.str_hash, GLib.str_equal);
     private GLib.HashTable<string, int> embedded_counts = new GLib.HashTable<string, int> (GLib.str_hash, GLib.str_equal);
+    private GLib.HashTable<string, GLib.HashTable<string, bool>> rendered_replies =
+        new GLib.HashTable<string, GLib.HashTable<string, bool>> (GLib.str_hash, GLib.str_equal);
 
     public CommentsSection (Kitsune.ApiClient client, int release_id,
                             Kitsune.ImageLoader images) {
@@ -88,7 +93,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
         }
         cancel_request ();
         roots.remove_range (0, roots.length);
+        rendered_roots.remove_all ();
+        consumed_cursors.remove_all ();
         embedded_counts.remove_all ();
+        rendered_replies.remove_all ();
         clear_list ();
         next_cursor = null;
         has_more = false;
@@ -121,9 +129,11 @@ public class Kitsune.CommentsSection : Gtk.Box {
     }
 
     private void load_more () {
-        if (disposed || loading_more || !has_more || next_cursor == null) {
+        if (disposed || loading_more || !has_more || next_cursor == null ||
+            consumed_cursors.contains (next_cursor)) {
             return;
         }
+        consumed_cursors.set (next_cursor, true);
         loading_more = true;
         more_button.sensitive = false;
         request_page (next_cursor);
@@ -157,11 +167,15 @@ public class Kitsune.CommentsSection : Gtk.Box {
             bool appending = loading_more;
             loading_more = false;
             foreach (var comment in page.comments) {
+                if (rendered_roots.contains (comment.id)) {
+                    continue;
+                }
+                rendered_roots.set (comment.id, true);
                 roots.add (comment);
                 append_comment (comment);
             }
             next_cursor = page.next_cursor;
-            has_more = page.has_more && next_cursor != null;
+            has_more = page.has_more && next_cursor != null && !consumed_cursors.contains (next_cursor);
             more_button.visible = has_more;
             more_button.sensitive = has_more;
             list.visible = roots.length > 0;
@@ -189,7 +203,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
         append_root_row (comment);
         int embedded = int.min (3, comment.replies.length);
         embedded_counts.set (comment.id, embedded);
+        var reply_ids = new GLib.HashTable<string, bool> (GLib.str_hash, GLib.str_equal);
+        rendered_replies.set (comment.id, reply_ids);
         for (int index = 0; index < embedded; index++) {
+            reply_ids.set (comment.replies[index].id, true);
             append_reply_row (comment.replies[index]);
         }
         if (comment.replies_count > embedded) {
@@ -248,9 +265,11 @@ public class Kitsune.CommentsSection : Gtk.Box {
         }
         button.sensitive = false;
         var request_id = generation;
+        var cancellable = new GLib.Cancellable ();
+        reply_cancellables.add (cancellable);
         var section_ref = GLib.WeakRef (this);
         var button_ref = GLib.WeakRef (button);
-        client.get_comment_replies.begin (release_id, id, 50, null, request_cancellable, (source, result) => {
+        client.get_comment_replies.begin (release_id, id, 50, null, cancellable, (source, result) => {
             var section = section_ref.get () as Kitsune.CommentsSection;
             if (section == null || section.disposed || request_id != section.generation) {
                 return;
@@ -265,7 +284,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
                 var root_row = section.find_root_list_row (id);
                 if (root_row != null) {
                     int position = root_row.get_index () + section.embedded_counts.get (id) + 1;
+                    var reply_ids = section.rendered_replies.get (id);
                     foreach (var reply in page.comments) {
+                        if (reply_ids.contains (reply.id)) {
+                            continue;
+                        }
+                        reply_ids.set (reply.id, true);
                         section.append_reply_row (reply, position++);
                     }
                 }
@@ -275,6 +299,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
                     target.sensitive = true;
                 }
             }
+            section.reply_cancellables.remove (cancellable);
         });
     }
 
@@ -337,6 +362,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
             request_cancellable.cancel ();
             request_cancellable = null;
         }
+        for (int index = 0; index < reply_cancellables.length; index++) {
+            reply_cancellables.get (index).cancel ();
+        }
+        reply_cancellables.remove_range (0, reply_cancellables.length);
     }
 
     public override void dispose () {

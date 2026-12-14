@@ -9,13 +9,17 @@ private class CommentsEndpoints : Object {
     internal bool fail_first = false;
     internal bool delay_page = false;
     internal bool delay_avatar = false;
+    internal bool delay_replies = false;
+    internal bool reply_disconnected = false;
     internal int page_requests = 0;
     internal int next_requests = 0;
     internal int replies_requests = 0;
     private Soup.ServerMessage? delayed_page = null;
     private Soup.ServerMessage? delayed_avatar = null;
+    private Soup.ServerMessage? delayed_replies = null;
     internal bool page_pending { get { return delayed_page != null; } }
     internal bool avatar_pending { get { return delayed_avatar != null; } }
+    internal bool replies_pending { get { return delayed_replies != null; } }
 
     internal CommentsEndpoints () throws GLib.Error {
         server = new Soup.Server (null);
@@ -30,6 +34,15 @@ private class CommentsEndpoints : Object {
             delayed_page.set_response ("application/json", Soup.MemoryUse.COPY, first_page.data);
             delayed_page.unpause ();
             delayed_page = null;
+        }
+    }
+
+    internal void release_replies () {
+        if (delayed_replies != null) {
+            delayed_replies.set_status (200, null);
+            delayed_replies.set_response ("application/json", Soup.MemoryUse.COPY, replies_page.data);
+            delayed_replies.unpause ();
+            delayed_replies = null;
         }
     }
 
@@ -77,6 +90,12 @@ private class CommentsEndpoints : Object {
         }
         if (path == "/anime/releases/42/comments/root-uuid/replies") {
             replies_requests++;
+            if (delay_replies) {
+                delayed_replies = message;
+                message.disconnected.connect (() => { reply_disconnected = true; });
+                message.pause ();
+                return;
+            }
             message.set_status (200, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY, replies_page.data);
             return;
@@ -114,6 +133,18 @@ private Gtk.Label? find_label_widget (Gtk.Widget root, string text) {
 
 private bool has_text (Gtk.Widget root, string text) {
     return find_label_widget (root, text) != null;
+}
+
+private int text_occurrences (Gtk.Widget root, string text) {
+    int count = 0;
+    var label = root as Gtk.Label;
+    if (label != null && label.label == text) {
+        count++;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        count += text_occurrences (child, text);
+    }
+    return count;
 }
 
 private Gtk.Button? find_button_widget (Gtk.Widget root, string text) {
@@ -270,11 +301,19 @@ private void test_roots_replies_order_and_markup () {
 private void test_cursor_in_flight_guard_and_reply_loading () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = """
-{"data":[{"id":"root-uuid","message":"root","replies_count":5,"is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Alice"},"replies":[]}],"meta":{"next":"next-cursor","has_more":true,"comments_count":2}}
+{"data":[{"id":"root-uuid","message":"root","replies_count":5,"is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Alice"},"replies":[{"id":"embedded-reply","message":"embedded reply","is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Bob"},"replies":[]}]}],"meta":{"next":"next-cursor","has_more":true,"comments_count":2}}
 """;
-    endpoints.next_page = one_page ("second", "second root");
+    endpoints.next_page = """
+{"data":[
+ {"id":"root-uuid","message":"root","replies_count":5,"is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Alice"},"replies":[]},
+ {"id":"second","message":"second root","is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Alice"},"replies":[]}
+],"meta":{"next":"next-cursor","has_more":true,"comments_count":2}}
+""";
     endpoints.replies_page = """
-{"data":[{"id":"loaded-reply","message":"loaded reply","is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Bob"},"replies":[]}],"meta":{"next":null,"has_more":false,"comments_count":5}}
+{"data":[
+ {"id":"embedded-reply","message":"embedded reply","is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Bob"},"replies":[]},
+ {"id":"loaded-reply","message":"loaded reply","is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Bob"},"replies":[]}
+],"meta":{"next":null,"has_more":false,"comments_count":5}}
 """;
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
@@ -288,12 +327,20 @@ private void test_cursor_in_flight_guard_and_reply_loading () {
     assert (spin_until (() => endpoints.next_requests == 1 && has_text (section, "second root")));
     spin_for (20);
     assert (endpoints.next_requests == 1);
-    assert (list_length (comments_list (section)) == 2);
+    assert (text_occurrences (section, "root") == 1);
+    assert (text_occurrences (section, "second root") == 1);
+    assert (list_length (comments_list (section)) == 3);
+    more.clicked ();
+    spin_for (20);
+    assert (endpoints.next_requests == 1);
+    assert (list_length (comments_list (section)) == 3);
     var replies = find_button_widget (section, "Show replies");
     assert (replies != null);
     replies.clicked ();
     assert (spin_until (() => endpoints.replies_requests == 1 && has_text (section, "loaded reply")));
-    assert (list_length (comments_list (section)) == 3);
+    assert (text_occurrences (section, "embedded reply") == 1);
+    assert (text_occurrences (section, "loaded reply") == 1);
+    assert (list_length (comments_list (section)) == 4);
     section.dispose ();
 }
 
@@ -375,6 +422,30 @@ private void test_dispose_cancels_delayed_page () {
     assert (weak.get () == null);
 }
 
+private void test_dispose_cancels_delayed_replies () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = """
+{"data":[{"id":"root-uuid","message":"root","replies_count":1,"is_spoiler":false,"is_spoiler_by_moderator":false,"author":{"nickname":"Alice"},"replies":[]}],"meta":{"next":null,"has_more":false,"comments_count":1}}
+""";
+    endpoints.replies_page = one_page ("loaded-reply", "loaded reply");
+    endpoints.delay_replies = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    Kitsune.CommentsSection? section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => {
+        var button = find_button_widget (section, "Show replies");
+        return button != null && button.sensitive;
+    }));
+    find_button_widget (section, "Show replies").clicked ();
+    assert (spin_until (() => endpoints.replies_pending));
+    var weak = GLib.WeakRef (section);
+    section.dispose ();
+    section = null;
+    endpoints.release_replies ();
+    assert (spin_until (() => endpoints.reply_disconnected));
+    spin_for (20);
+    assert (weak.get () == null);
+}
+
 private void test_dispose_cancels_delayed_avatar () {
     var endpoints = new CommentsEndpoints ();
     GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", endpoints.base_url, true);
@@ -403,6 +474,7 @@ public int main (string[] args) {
     Test.add_func ("/comments/spoilers", test_spoilers);
     Test.add_func ("/comments/closed", test_closed_state);
     Test.add_func ("/comments/dispose-page", test_dispose_cancels_delayed_page);
+    Test.add_func ("/comments/dispose-replies", test_dispose_cancels_delayed_replies);
     Test.add_func ("/comments/dispose-avatar", test_dispose_cancels_delayed_avatar);
     return Test.run ();
 }
