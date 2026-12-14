@@ -598,8 +598,8 @@ private void test_gradient_css_stability_and_glass () {
     assert (!plain.contains ("background-blend-mode"));
     var glass = Kitsune.AccentColorExtractor.gradient_css (colors, 2, true);
     assert (glass == Kitsune.AccentColorExtractor.gradient_css (colors, 2, true));
-    assert (glass.contains ("background-blend-mode: normal, overlay"));
-    assert (glass.contains ("background-size: 64px 64px, cover"));
+    assert (glass.contains ("background-blend-mode: normal, normal, normal"));
+    assert (glass.contains ("background-size: cover, cover, 64px 64px"));
     const string noise_prefix = "url(\"data:image/png;base64,";
     int noise_start = glass.index_of (noise_prefix);
     assert (noise_start >= 0);
@@ -651,27 +651,20 @@ private void assert_gradient_glass_layer_counts (int points) {
     string[] sizes = size_section.split (", ");
     assert (blend_modes.length == points + 1);
     assert (sizes.length == points + 1);
-    assert (blend_modes[0] == "normal");
-    assert (sizes[0] == "64px 64px");
     string image_section = css.substring (image_start, blend_start - image_start - 2);
-    for (int index = 1; index <= points; index++) {
-        assert (blend_modes[index] == "overlay");
-        assert (sizes[index] == "cover");
+    for (int index = 0; index <= points; index++) {
+        assert (blend_modes[index] == "normal");
     }
-    assert (image_section.has_prefix ("url(\"data:image/png;base64,"));
-    int noise_end = image_section.index_of ("\")");
-    assert (noise_end > 0);
-    int position = noise_end + 4;
     for (int index = 0; index < points; index++) {
-        string layer = image_section.substring (position);
-        print ("P[%d]=[%s]\n", position, layer.substring (0, 40));
-        int next = layer.index_of (", radial-gradient(");
-        if (next >= 0) layer = layer.substring (0, next);
-        assert (layer.has_prefix ("radial-gradient("));
-        assert (layer.contains (
+        assert (sizes[index] == "cover");
+        string layer_prefix = "radial-gradient(";
+        assert (image_section.contains (layer_prefix));
+        assert (image_section.contains (
             "rgba(%u,%u,%u,".printf (colors[index].r, colors[index].g, colors[index].b)));
-        position += layer.length + 2;
     }
+    assert (sizes[points] == "64px 64px");
+    assert (image_section.has_prefix ("radial-gradient("));
+    assert (image_section.contains (", url(\"data:image/png;base64,"));
 }
 
 private uint8[] pixbuf_png (Gdk.Pixbuf pixbuf) {

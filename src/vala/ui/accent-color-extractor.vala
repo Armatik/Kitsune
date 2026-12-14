@@ -95,15 +95,8 @@ namespace Kitsune {
         }
 
         private static RgbPoint[] median_cut (RgbPoint[] pixels, int depth) {
-            if (depth <= 1) {
+            if (depth <= 1 || pixels.length <= 1) {
                 return { average (pixels) };
-            }
-            if (pixels.length <= 1) {
-                RgbPoint[] repeated = {};
-                for (int index = 0; index < depth; index++) {
-                    repeated += average (pixels);
-                }
-                return repeated;
             }
             int min_r = 255;
             int min_g = 255;
@@ -278,29 +271,42 @@ namespace Kitsune {
             if (chosen_count > source.length) chosen_count = (int) source.length;
             if (chosen_count > 6) chosen_count = 6;
             var seed = new GLib.Rand.with_seed ((uint32) CSS_SEED);
-            string[] layers = {};
-            if (glass) {
-                layers += noise_data_uri ();
+            RgbPoint[] chosen = {};
+            int[] remaining = {};
+            for (int index = 0; index < source.length; index++) {
+                remaining += index;
             }
             for (int index = 0; index < chosen_count; index++) {
-                var point = source[index % source.length];
+                int selected = seed.int_range (0, remaining.length);
+                chosen += source[remaining[selected]];
+                for (int tail = selected; tail < remaining.length - 1; tail++) {
+                    remaining[tail] = remaining[tail + 1];
+                }
+                remaining.length -= 1;
+            }
+            string[] layers = {};
+            for (int index = 0; index < chosen.length; index++) {
+                var point = chosen[index];
                 double cx = (0.1 + seed.next_double () * 0.8) * 100.0;
                 double cy = (0.05 + seed.next_double () * 0.5) * 100.0;
                 double radius = (0.25 + seed.next_double () * 0.25) * 100.0;
                 double alpha = 0.6 + seed.next_double () * 0.35;
-                layers += "radial-gradient(circle at %s%% %s%%, rgba(%u,%u,%u,%s) %s%%, rgba(%u,%u,%u,0) 100%)".printf (
+                layers += "radial-gradient(circle at %s%% %s%%, rgba(%u,%u,%u,%s) 0%%, rgba(%u,%u,%u,0) %s%%)".printf (
                     css_number (cx, 2), css_number (cy, 2), point.r, point.g, point.b,
-                    css_number (alpha, 3), css_number (radius, 2), point.r, point.g, point.b);
+                    css_number (alpha, 3), point.r, point.g, point.b, css_number (radius, 2));
+            }
+            if (glass) {
+                layers += noise_data_uri ();
             }
             string[] blend_modes = {};
             string[] sizes = {};
+            for (int index = 0; index < chosen.length; index++) {
+                blend_modes += "normal";
+                sizes += "cover";
+            }
             if (glass) {
                 blend_modes += "normal";
                 sizes += "64px 64px";
-            }
-            for (int index = 0; index < chosen_count; index++) {
-                blend_modes += "overlay";
-                sizes += "cover";
             }
             var css = new StringBuilder ();
             css.append ("background-image: ");

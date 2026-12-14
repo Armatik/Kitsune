@@ -585,6 +585,94 @@ private bool parses_gradient_css (string css) {
     return true;
 }
 
+private void test_gradient_css_matches_python_stops_and_noise_order () {
+    var colors = new Kitsune.RgbPoint[1];
+    colors[0] = Kitsune.AccentColorExtractor.fallback_point ();
+    string plain = Kitsune.AccentColorExtractor.gradient_css (colors, 4, false);
+    string expected = "background-image: radial-gradient(circle at 74.41% 14.23%, rgba(80,80,120,0.924) 0%, rgba(80,80,120,0) 41.98%);";
+    GLib.Test.message ("plain gradient: %s", plain);
+    assert (plain == expected);
+
+    string glass = Kitsune.AccentColorExtractor.gradient_css (colors, 4, true);
+    int radial = glass.index_of ("radial-gradient");
+    int noise = glass.index_of ("url(\"data:image/png;base64,");
+    assert (radial >= 0 && noise > radial);
+    assert (glass.contains ("background-blend-mode: normal, normal;"));
+    assert (glass.contains ("background-size: cover, 64px 64px;"));
+    assert (!glass.contains ("overlay"));
+}
+
+private Gtk.Picture find_gradient (Gtk.Widget root) {
+    var picture = root as Gtk.Picture;
+    if (picture != null && picture.opacity == 0 && picture.content_fit == Gtk.ContentFit.COVER) {
+        int width;
+        int height;
+        picture.get_size_request (out width, out height);
+        if (width == -1 && height == -1) {
+            return picture;
+        }
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_gradient (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    assert_not_reached ();
+}
+
+private void test_concurrent_poster_loads_fade_accent_once () {
+    var endpoints = new ReleaseEndpoints ();
+    var posters = new PosterEndpoints ();
+    string poster_url = posters.base_url + "/new.png";
+    endpoints.release_json = "{\"id\":42,\"alias\":\"fixture-release\",\"name\":{\"main\":\"Poster\"},\"poster\":{\"src\":\"%s\"}}".printf (poster_url);
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = new GLib.Settings ("net.armatik.Kitsune");
+    settings.set_string ("release-page-style", "accent");
+    settings.set_boolean ("accent-mobile-enabled", true);
+    settings.set_int ("accent-fade-duration", 3000);
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data (endpoints.release_json, -1);
+        library.search_index.index_release (42, parser.get_root ());
+        var indexed = new GLib.GenericArray<Kitsune.IndexedColor> ();
+        var color = new Kitsune.IndexedColor ();
+        color.channels = { 200, 20, 30 };
+        indexed.add (color);
+        library.search_index.update_colors (42, indexed);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+    var view = new Kitsune.ReleaseView (release_from_json (endpoints.release_json), client,
+        poster_image_loader (), library, settings);
+    var gradient = find_gradient (view);
+    double previous_opacity = 0;
+    int visible_activations = 0;
+    gradient.notify["opacity"].connect (() => {
+        if (previous_opacity > 0.0 && gradient.opacity <= 0.001) {
+            visible_activations++;
+        }
+        previous_opacity = gradient.opacity;
+    });
+    var window = show_view (view);
+    assert (spin_until (() => gradient.opacity > 0));
+    view.refresh ();
+    spin_for (500);
+    assert (gradient.opacity > 0);
+    assert (visible_activations == 0);
+    settings.set_int ("accent-fade-duration", 100);
+    settings.set_string ("release-page-style", "classic");
+    settings.set_string ("release-page-style", "accent");
+    assert (spin_until (() => gradient.opacity >= 0.29));
+    spin_for (200);
+    // GTK quantizes the animated opacity to 77/255 for Python's 0.3 target.
+    assert (GLib.Math.round (gradient.opacity * 255.0) == 77.0);
+    window.destroy ();
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 private void test_stale_poster_result_is_ignored () {
     var endpoints = new ReleaseEndpoints ();
     var posters = new PosterEndpoints ();
@@ -1080,5 +1168,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/zero-id-positions-refresh", test_zero_id_positions_refreshes_progress_and_blur);
     Test.add_func ("/release-view/zero-id-tags-refresh", test_zero_id_tags_refreshes_favorite_and_pills);
     Test.add_func ("/release-view/gradient-css-locale-safe", test_gradient_css_parses_under_ru_locale);
+    Test.add_func ("/release-view/gradient-css-python-parity", test_gradient_css_matches_python_stops_and_noise_order);
+    Test.add_func ("/release-view/concurrent-accent-fade", test_concurrent_poster_loads_fade_accent_once);
     return Test.run ();
 }

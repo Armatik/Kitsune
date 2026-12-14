@@ -1038,7 +1038,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             accent_colors = colors_from_indexed (meta.colors);
             if (accent_colors.length > 0) {
                 accent_colors_ready = true;
-                apply_accent ();
+                apply_accent (true);
                 return;
             }
         }
@@ -1066,14 +1066,17 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void extract_accent () {
-        uint generation = accent_generation;
-        var cancellable = new GLib.Cancellable ();
-        accent_cancellable = cancellable;
-        int points = accent_points ();
+        if (accent_cancellable != null) {
+            return;
+        }
         var texture = bg_poster.paintable as Gdk.Texture;
         if (texture == null) {
             return;
         }
+        uint generation = accent_generation;
+        var cancellable = new GLib.Cancellable ();
+        accent_cancellable = cancellable;
+        int points = accent_points ();
         new AccentColorExtractor ().extract.begin (texture, points, cancellable,
             (source, result) => {
                 if (disposed || generation != accent_generation) {
@@ -1085,7 +1088,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                     accent_colors = colors;
                     accent_colors_ready = true;
                     store_accent_colors (colors);
-                    apply_accent ();
+                    apply_accent (true);
                 } catch (GLib.Error error) {
                     // Failure leaves the classic page usable.
                 }
@@ -1108,7 +1111,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
     }
 
-    private void apply_accent () {
+    private void apply_accent (bool animate = false) {
         bool glass = settings.get_boolean ("accent-glass-effect");
         gradient_bg.remove_css_class ("accent-glass");
         gradient_bg.paintable = null;
@@ -1130,8 +1133,13 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             if (glass) {
                 gradient_bg.add_css_class ("accent-glass");
             }
+            if (animate && !accent_applied) {
+                start_accent_fade ();
+            } else if (accent_fade_anim == null ||
+                       accent_fade_anim.state != Adw.AnimationState.PLAYING) {
+                gradient_bg.opacity = 0.3;
+            }
             accent_applied = true;
-            start_accent_fade ();
         } else {
             accent_applied = false;
             gradient_bg.opacity = 0;
