@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+private void test_application_profile () {
+    assert (Kitsune.ApplicationProfile.ID == "@APPLICATION_ID@");
+    assert (Kitsune.ApplicationProfile.STORAGE == "@STORAGE_PROFILE@");
+    assert (Kitsune.ApplicationProfile.STORAGE != (Kitsune.ApplicationProfile.ID == "net.armatik.Kitsune"
+        ? "kitsune-devel" : "kitsune"));
+}
+
+public int main (string[] args) {
+    Test.init (ref args);
+    Test.add_func ("/application/profile", test_application_profile);
+    return Test.run ();
+}

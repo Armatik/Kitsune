@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist gettext-domain="kitsune">
-  <schema id="net.armatik.Kitsune" path="/net/armatik/Kitsune/">
+  <schema id="@APPLICATION_ID@" path="@APPLICATION_PATH@">
     <key name="preferred-quality" type="s">
       <default>'1080'</default>
       <summary>Preferred video quality</summary>

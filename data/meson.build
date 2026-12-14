@@ -1,6 +1,12 @@
-desktop_file = i18n.merge_file(
+desktop_template = configure_file(
   input: 'net.armatik.Kitsune.desktop.in',
-  output: 'net.armatik.Kitsune.desktop',
+  output: 'application.desktop.in',
+  configuration: conf,
+)
+
+desktop_file = i18n.merge_file(
+  input: desktop_template,
+  output: APPLICATION_ID + '.desktop',
   type: 'desktop',
   po_dir: '../po',
   install: true,
@@ -12,9 +18,15 @@ if desktop_utils.found()
   test('Validate desktop file', desktop_utils, args: [desktop_file])
 endif
 
-appstream_file = i18n.merge_file(
+metainfo_template = configure_file(
   input: 'net.armatik.Kitsune.metainfo.xml.in',
-  output: 'net.armatik.Kitsune.metainfo.xml',
+  output: 'application.metainfo.xml.in',
+  configuration: conf,
+)
+
+appstream_file = i18n.merge_file(
+  input: metainfo_template,
+  output: APPLICATION_ID + '.metainfo.xml',
   po_dir: '../po',
   install: true,
   install_dir: join_paths(get_option('datadir'), 'metainfo'),
@@ -27,8 +39,14 @@ if appstreamcli.found()
   )
 endif
 
+application_schema = configure_file(
+  input: 'net.armatik.Kitsune.gschema.xml',
+  output: APPLICATION_ID + '.gschema.xml',
+  configuration: conf,
+)
+
 install_data(
-  'net.armatik.Kitsune.gschema.xml',
+  application_schema,
   install_dir: join_paths(get_option('datadir'), 'glib-2.0', 'schemas'),
 )
 
@@ -36,7 +54,7 @@ compile_schemas = find_program('glib-compile-schemas', required: false)
 if compile_schemas.found()
   test('Validate schema file',
     compile_schemas,
-    args: ['--strict', '--dry-run', meson.current_source_dir()],
+    args: ['--strict', '--dry-run', fs.parent(application_schema.full_path())],
   )
 endif
 

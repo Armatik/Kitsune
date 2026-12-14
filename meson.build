@@ -7,15 +7,21 @@ project('kitsune',
 i18n = import('i18n')
 gnome = import('gnome')
 python = import('python')
+fs = import('fs')
 
 py_installation = python.find_installation('python3')
 
-APPLICATION_ID = 'net.armatik.Kitsune'
+development_profile = get_option('profile') == 'development'
+APPLICATION_ID = development_profile ? 'net.armatik.Kitsune.Devel' : 'net.armatik.Kitsune'
+STORAGE_PROFILE = development_profile ? 'kitsune-devel' : 'kitsune'
+APPLICATION_PATH = development_profile ? '/net/armatik/Kitsune/Devel/' : '/net/armatik/Kitsune/'
 
-pkgdatadir = join_paths(get_option('prefix'), get_option('datadir'), 'kitsune')
+pkgdatadir = join_paths(get_option('prefix'), get_option('datadir'), STORAGE_PROFILE)
 
 conf = configuration_data()
 conf.set('APPLICATION_ID', APPLICATION_ID)
+conf.set('STORAGE_PROFILE', STORAGE_PROFILE)
+conf.set('APPLICATION_PATH', APPLICATION_PATH)
 conf.set('VERSION', meson.project_version())
 conf.set('PKGDATADIR', pkgdatadir)
 conf.set('LOCALEDIR', join_paths(get_option('prefix'), get_option('localedir')))

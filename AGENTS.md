@@ -12,7 +12,7 @@ meson setup _build -Dprefix=$HOME/.local
 meson compile -C _build
 meson install -C _build
 
-# Tests: 62 native tests plus available metadata/schema validation
+# Tests: 63 native tests plus available metadata/schema validation
 meson test -C _build
 
 # Routine GUI tests use isolated headless Mutter
@@ -86,7 +86,7 @@ Bidirectional synchronization covers favorites, five built-in collections and wa
 
 ## Testing
 
-- **Native**: 62 tests total: 57 non-X11 and 5 X11 (`vala_preview_smoke`, `vala_slice_smoke`, `vala_library_smoke`, `vala_auth_sync_smoke`, `vala_player_smoke`). The non-X11 set includes core/api/storage/auth/sync/platform/player tests, UI tests, four frozen rollback drivers and `vala-version` (exact stdout `2.0.0`).
+- **Native**: 63 tests total: 58 non-X11 and 5 X11 (`vala_preview_smoke`, `vala_slice_smoke`, `vala_library_smoke`, `vala_auth_sync_smoke`, `vala_player_smoke`). The non-X11 set includes core/api/storage/auth/sync/platform/player tests, UI tests, four frozen rollback drivers and `vala-version` (exact stdout `2.0.0`).
 - **Validation**: desktop, AppStream and schema tests are registered when their validation tools are installed.
 - The four rollback drivers in `tests/test_vala_rollback*.py` run pytest with `--noconftest` and use frozen fixtures/subprocess contracts, not production Python modules.
 - Python harness scripts under `tests/vala/` are test-only and are not installed.

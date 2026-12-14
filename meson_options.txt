@@ -1,0 +1,6 @@
+option('profile',
+  type: 'combo',
+  choices: ['stable', 'development'],
+  value: 'stable',
+  description: 'Application identity and local storage profile',
+)

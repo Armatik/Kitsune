@@ -4,6 +4,12 @@ vala_main = configure_file(
   configuration: conf,
 )
 
+vala_application_profile = configure_file(
+  input: 'application-profile.vala.in',
+  output: 'application-profile.vala',
+  configuration: conf,
+)
+
 vala_dependencies = [
   dependency('glib-2.0'),
   dependency('gobject-2.0'),
@@ -61,6 +67,7 @@ kitsune_vala_resources = gnome.compile_resources(
 kitsune_vala_c_args = ['-DGETTEXT_PACKAGE="kitsune"']
 
 kitsune_vala_lib = static_library('kitsune-vala-lib',
+  vala_application_profile,
   'application.vala',
   'window.vala',
   'ui/card-ambilight.vala',

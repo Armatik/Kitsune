@@ -4,10 +4,8 @@ vala_test_env.set('KITSUNE_CONTRACT_FIXTURES',
 vala_test_env.set('KITSUNE_TEST_MEDIA_DIR',
   meson.project_source_root() / 'tests' / 'fixtures' / 'media')
 
-fs = import('fs')
-
 vala_test_schemas = custom_target('vala-test-schemas',
-  input: meson.project_source_root() / 'data' / 'net.armatik.Kitsune.gschema.xml',
+  input: application_schema,
   output: 'gschemas.compiled',
   command: [find_program('sh'), '-c',
     'cp "$1" "$2/" && glib-compile-schemas "$2"', 'sh', '@INPUT@', '@OUTDIR@'],
@@ -17,6 +15,20 @@ vala_test_env.set('GSETTINGS_SCHEMA_DIR', fs.parent(vala_test_schemas.full_path(
 vala_test_env.set('GSETTINGS_BACKEND', 'memory')
 vala_test_env.set('LC_ALL', 'C')
 vala_test_env.set('LANGUAGE', 'C')
+
+vala_application_profile_test_source = configure_file(
+  input: 'test_application_profile.vala.in',
+  output: 'test_application_profile.vala',
+  configuration: conf,
+)
+
+vala_application_profile_tests = executable('vala-application-profile-tests',
+  vala_application_profile,
+  vala_application_profile_test_source,
+  dependencies: dependency('glib-2.0'),
+)
+
+test('vala_application_profile', vala_application_profile_tests)
 
 subdir('storage')
 subdir('auth')

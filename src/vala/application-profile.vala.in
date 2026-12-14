@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace Kitsune.ApplicationProfile {
+    public const string ID = "@APPLICATION_ID@";
+    public const string STORAGE = "@STORAGE_PROFILE@";
+}

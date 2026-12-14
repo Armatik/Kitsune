@@ -35,7 +35,7 @@ public class Kitsune.ValaApplication : Adw.Application {
     private Adw.AboutDialog? active_about_dialog = null;
 
     public ValaApplication () {
-        Object (application_id: "net.armatik.Kitsune");
+        Object (application_id: Kitsune.ApplicationProfile.ID);
     }
 
     // Idempotent so native tests can register the embedded templates without
@@ -88,7 +88,7 @@ public class Kitsune.ValaApplication : Adw.Application {
         }
         var dialog = new Adw.AboutDialog () {
             application_name = "Kitsune",
-            application_icon = "net.armatik.Kitsune",
+            application_icon = Kitsune.ApplicationProfile.ID,
             version = "2.0.0",
             developer_name = "Armatik",
             license_type = Gtk.License.GPL_3_0,
@@ -121,16 +121,16 @@ public class Kitsune.ValaApplication : Adw.Application {
             var transport = new Kitsune.ApiTransport (base_url, "2.0.0");
             var client = new Kitsune.ApiClient (transport);
             var cache_base = GLib.File.new_build_filename (
-                GLib.Environment.get_user_cache_dir (), "kitsune"
+                GLib.Environment.get_user_cache_dir (), Kitsune.ApplicationProfile.STORAGE
             );
             GLib.Settings? preferences = null;
             Kitsune.Library? library = null;
             try {
-                preferences = new GLib.Settings ("net.armatik.Kitsune");
+                preferences = new GLib.Settings (Kitsune.ApplicationProfile.ID);
                 var paths = Kitsune.StoragePaths.for_profile (
                     GLib.Environment.get_user_data_dir (),
                     GLib.Environment.get_user_cache_dir (),
-                    "kitsune");
+                    Kitsune.ApplicationProfile.STORAGE);
                 library = new Kitsune.Library (paths, null, preferences);
             } catch (GLib.Error error) {
                 GLib.warning ("Local library unavailable: %s", error.message);
@@ -142,11 +142,10 @@ public class Kitsune.ValaApplication : Adw.Application {
                     library.paths.data_dir.get_child ("pending_ops.json"));
                 sync = new Kitsune.SyncEngine (client, library, queue);
                 library.writer = sync;
-                // Stable libsecret contract shared with the Python client.
 #if !macos
-                var tokens = new Kitsune.SecretTokenStore ("net.armatik.Kitsune", "session");
+                var tokens = new Kitsune.SecretTokenStore (Kitsune.ApplicationProfile.ID, "session");
 #else
-                var tokens = new Kitsune.KeychainTokenStore ("net.armatik.Kitsune", "session");
+                var tokens = new Kitsune.KeychainTokenStore (Kitsune.ApplicationProfile.ID, "session");
 #endif
                 session = new Kitsune.SessionManager (client, tokens,
                     library.paths.data_dir.get_child ("device_id"), preferences, sync);

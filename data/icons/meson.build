@@ -1,10 +1,12 @@
 install_data(
   join_paths('hicolor', 'scalable', 'apps', 'net.armatik.Kitsune.svg'),
+  rename: APPLICATION_ID + '.svg',
   install_dir: join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'apps'),
 )
 
 install_data(
   join_paths('hicolor', 'symbolic', 'apps', 'net.armatik.Kitsune-symbolic.svg'),
+  rename: APPLICATION_ID + '-symbolic.svg',
   install_dir: join_paths(get_option('datadir'), 'icons', 'hicolor', 'symbolic', 'apps'),
 )
 
@@ -48,7 +50,7 @@ action_icons = [
 
 foreach icon : action_icons
   install_data(
-    join_paths('hicolor', 'scalable', 'actions', APPLICATION_ID + '.' + icon + '.svg'),
+    join_paths('hicolor', 'scalable', 'actions', 'net.armatik.Kitsune.' + icon + '.svg'),
     install_dir: join_paths(get_option('datadir'), 'icons', 'hicolor', 'scalable', 'actions'),
   )
 endforeach
