@@ -128,6 +128,29 @@ namespace Kitsune {
             }
         }
 
+        public async CommentPage get_release_comments (int release_id, int limit = 5,
+                                                        string? cursor = null,
+                                                        GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/releases/%d/comments?limit=%d".printf (release_id, limit);
+            if (cursor != null) {
+                path += "&cursor=%s".printf (GLib.Uri.escape_string (cursor, null, false));
+            }
+            var response = yield transport.request_json ("GET", path, null, cancellable);
+            return decode_comment_page (response.body);
+        }
+
+        public async CommentPage get_comment_replies (int release_id, string comment_id,
+                                                       int limit = 50, string? cursor = null,
+                                                       GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/releases/%d/comments/%s/replies?limit=%d".printf (
+                release_id, GLib.Uri.escape_string (comment_id, null, false), limit);
+            if (cursor != null) {
+                path += "&cursor=%s".printf (GLib.Uri.escape_string (cursor, null, false));
+            }
+            var response = yield transport.request_json ("GET", path, null, cancellable);
+            return decode_comment_page (response.body);
+        }
+
         public async OwnRating get_own_rating (int release_id,
                                                GLib.Object? cancellable = null) throws ApiError {
             var path = "/anime/releases/%d/rating".printf (release_id);
@@ -365,6 +388,14 @@ namespace Kitsune {
         private static OwnRating decode_own_rating (Json.Node? body) throws ApiError {
             try {
                 return new OwnRating.from_json (require_body (body));
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
+        }
+
+        private static CommentPage decode_comment_page (Json.Node? body) throws ApiError {
+            try {
+                return new CommentPage.from_json (require_body (body));
             } catch (CoreError error) {
                 throw new ApiError.DECODE (error.message);
             }

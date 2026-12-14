@@ -121,6 +121,16 @@ test('vala_media_url', vala_media_url_tests,
   env: vala_test_env,
 )
 
+vala_comments_tests = executable('vala-comments-tests',
+  'test_comments.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_comments', vala_comments_tests,
+  env: vala_test_env,
+  timeout: 60,
+)
+
 search_store_test_utils = configure_file(
   input: 'storage/store-test-utils.vala',
   output: 'store-test-utils.vala',

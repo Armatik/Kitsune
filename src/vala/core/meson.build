@@ -1,6 +1,7 @@
 kitsune_core_sources = files(
   'json-utils.vala',
   'media-url.vala',
+  'comment.vala',
   'release-rating.vala',
   'release.vala',
   'catalog.vala',
