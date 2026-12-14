@@ -58,6 +58,9 @@ public class Kitsune.ProfileView : Gtk.Box {
     private SessionManager session;
     private SyncEngine sync;
     private Library library;
+    private ImageLoader image_loader;
+    private uint avatar_generation = 0;
+    private GLib.Cancellable? avatar_cancellable = null;
     private HashTable<string, Gtk.Label> count_labels;
     private Gtk.Label total_label;
     private Gtk.Label episodes_label;
@@ -66,7 +69,7 @@ public class Kitsune.ProfileView : Gtk.Box {
     private ulong complete_handler = 0;
     private ulong logout_handler = 0;
 
-    public ProfileView (SessionManager session, SyncEngine sync, Library library) {
+    public ProfileView (SessionManager session, SyncEngine sync, Library library, ImageLoader image_loader) {
         if (!template_callbacks_bound) {
             profile_bind_template_callback (typeof (ProfileView).class_ref (),
                 "on_sync_clicked", (GLib.Callback) on_sync_clicked_cb);
@@ -84,6 +87,7 @@ public class Kitsune.ProfileView : Gtk.Box {
         this.session = session;
         this.sync = sync;
         this.library = library;
+        this.image_loader = image_loader;
 
         if (!css_registered) {
             var provider = new Gtk.CssProvider ();
@@ -113,6 +117,11 @@ public class Kitsune.ProfileView : Gtk.Box {
     }
 
     public override void dispose () {
+        avatar_generation++;
+        if (avatar_cancellable != null) {
+            avatar_cancellable.cancel ();
+            avatar_cancellable = null;
+        }
         if (queue_handler != 0) {
             GLib.SignalHandler.disconnect (sync, queue_handler);
             queue_handler = 0;
@@ -218,6 +227,12 @@ public class Kitsune.ProfileView : Gtk.Box {
     }
 
     public void update_profile (User? user) {
+        uint generation = ++avatar_generation;
+        if (avatar_cancellable != null) {
+            avatar_cancellable.cancel ();
+        }
+        avatar_cancellable = null;
+        avatar.custom_image = null;
         if (user == null) {
             nickname_label.label = "";
             email_label.label = "";
@@ -226,8 +241,20 @@ public class Kitsune.ProfileView : Gtk.Box {
             return;
         }
         nickname_label.label = user.nickname;
-        // Initials only: the native preview never fetches the avatar URL.
         avatar.set_text (user.nickname);
+        if (user.avatar != null && user.avatar.length > 0) {
+            var cancellable = new GLib.Cancellable ();
+            avatar_cancellable = cancellable;
+            var self_ref = GLib.WeakRef (this);
+            image_loader.load_with.begin (user.avatar, cancellable, (source, result) => {
+                var texture = image_loader.load_with.end (result);
+                var target = self_ref.get () as ProfileView;
+                if (texture != null && target != null && generation == target.avatar_generation &&
+                    !cancellable.is_cancelled ()) {
+                    target.avatar.custom_image = texture;
+                }
+            });
+        }
         email_label.label = user.email;
         member_since_label.label = "";
         if (user.created_at.length > 0) {

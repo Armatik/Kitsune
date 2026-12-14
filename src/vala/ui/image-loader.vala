@@ -113,6 +113,7 @@ namespace Kitsune {
                     }
                     raw.append (buffer[0:(int) count]);
                 }
+                close_stream (stream);
                 return new GLib.Bytes (raw.data);
             } catch (GLib.Error error) {
                 return null;

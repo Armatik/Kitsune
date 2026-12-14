@@ -21,6 +21,10 @@ private class FakeTokenStore : Object, Kitsune.TokenStore {
     }
 }
 
+private uint8[] avatar_png_bytes () {
+    return GLib.Base64.decode ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==");
+}
+
 private class ProfileEndpoints : Object {
     internal Soup.Server server;
     internal string base_url;
@@ -31,6 +35,8 @@ private class ProfileEndpoints : Object {
         "{\"id\":7,\"login\":\"fox\",\"nickname\":\"Fox\",\"email\":\"fox@example.com\",\"created_at\":\"2020-05-15T10:00:00Z\"}";
     internal bool fail_mutations = false;
     internal bool fail_gets = false;
+    internal bool hold_avatar = false;
+    private Soup.ServerMessage? pending_avatar = null;
 
     internal ProfileEndpoints () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Profile-Test");
@@ -41,6 +47,16 @@ private class ProfileEndpoints : Object {
 
     ~ProfileEndpoints () {
         server.disconnect ();
+    }
+
+    internal void release_avatar () {
+        if (pending_avatar != null) {
+            var message = pending_avatar;
+            pending_avatar = null;
+            message.set_status (200, null);
+            message.set_response ("image/png", Soup.MemoryUse.COPY, avatar_png_bytes ());
+            server.unpause_message (message);
+        }
     }
 
     internal int count_path (string method, string path) {
@@ -71,6 +87,16 @@ private class ProfileEndpoints : Object {
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
         var method = message.get_method ();
         requests += "%s %s".printf (method, path);
+        if (path == "/avatar.png" || path == "/slow-avatar.png") {
+            if (hold_avatar) {
+                server.pause_message (message);
+                pending_avatar = message;
+                return;
+            }
+            message.set_status (200, null);
+            message.set_response ("image/png", Soup.MemoryUse.COPY, avatar_png_bytes ());
+            return;
+        }
         if (method != "GET" && fail_mutations) {
             message.set_status (500, null);
             message.set_response (null, Soup.MemoryUse.COPY, null);
@@ -129,6 +155,7 @@ private class ProfileFixture : Object {
     public Kitsune.PendingQueue queue;
     public Kitsune.SyncEngine engine;
     public Kitsune.SessionManager session;
+    public Kitsune.ImageLoader image_loader;
     public FakeTokenStore store;
     public GLib.Settings settings;
 
@@ -151,6 +178,7 @@ private class ProfileFixture : Object {
             library = new Kitsune.Library (paths, null, settings);
             queue = new Kitsune.PendingQueue (paths.data_dir.get_child ("pending_ops.json"));
             engine = new Kitsune.SyncEngine (client, library, queue);
+            image_loader = new Kitsune.ImageLoader (paths.cache_dir.get_child ("images"));
             library.writer = engine;
             store = new FakeTokenStore ();
             session = new Kitsune.SessionManager (client, store,
@@ -363,7 +391,7 @@ private Kitsune.User fixture_user () {
 private void test_template_binds_and_user_labels () {
     critical_count = 0;
     var f = new ProfileFixture ();
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
     assert (spin_until (() => view.get_realized ()));
 
@@ -381,6 +409,49 @@ private void test_template_binds_and_user_labels () {
     window.destroy ();
 }
 
+private void test_profile_avatar_loads_and_ignores_late_results () {
+    critical_count = 0;
+    var f = new ProfileFixture ();
+    GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", f.endpoints.base_url, true);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
+    var window = host_view (view);
+    var avatar = find_descendant (view, typeof (Adw.Avatar)) as Adw.Avatar;
+    assert (avatar != null);
+
+    var first = fixture_user ();
+    first.avatar = f.endpoints.base_url + "/avatar.png";
+    view.update_profile (first);
+    assert (spin_until (() => avatar.custom_image != null));
+    assert (avatar.text == "Fox");
+
+    f.endpoints.hold_avatar = true;
+    first.avatar = f.endpoints.base_url + "/slow-avatar.png";
+    view.update_profile (first);
+    assert (avatar.custom_image == null);
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/slow-avatar.png") == 1));
+    var second = fixture_user ();
+    second.nickname = "Raccoon";
+    view.update_profile (second);
+    f.endpoints.hold_avatar = false;
+    f.endpoints.release_avatar ();
+    spin_until (() => false, 100);
+    assert (avatar.custom_image == null);
+    assert (avatar.text == "Raccoon");
+
+    f.endpoints.hold_avatar = true;
+    first.avatar = f.endpoints.base_url + "/slow-avatar.png";
+    view.update_profile (first);
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/slow-avatar.png") == 2));
+    window.child = null;
+    view.dispose ();
+    f.endpoints.hold_avatar = false;
+    f.endpoints.release_avatar ();
+    spin_until (() => false, 100);
+    GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_collection_counts_total_and_completed () {
     critical_count = 0;
     var f = new ProfileFixture ();
@@ -391,7 +462,7 @@ private void test_collection_counts_total_and_completed () {
     assert (f.library.set_membership ("watched", 5, true));
     assert (f.library.set_membership ("watched", 6, true));
     assert (f.library.mark_completed (7, 1.0, "episode-7"));
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
     view.refresh_counts ();
 
@@ -422,7 +493,7 @@ private void test_collection_counts_total_and_completed () {
 private void test_collection_click_emits_navigate_tag () {
     critical_count = 0;
     var f = new ProfileFixture ();
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
     Kitsune.Tag? navigated = null;
     view.navigate_tag.connect ((tag) => { navigated = tag; });
@@ -446,7 +517,7 @@ private void test_pending_error_retry_visibility_and_attempts () {
     var f = new ProfileFixture ();
     f.login ();
     f.endpoints.fail_mutations = true;
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
 
     assert (f.engine.favorite_added (101));
@@ -496,7 +567,7 @@ private void test_sync_spinner_restores_on_success_and_failure () {
     critical_count = 0;
     var f = new ProfileFixture ();
     f.login ();
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
     var sync_button = button_by_tooltip (view, "Sync now");
     assert (sync_button != null);
@@ -528,7 +599,7 @@ private void test_reset_confirmation_wipes_and_pulls_server () {
     f.login ();
     assert (f.library.set_membership ("favorites", 1, true));
     f.endpoints.favorites_json = "[2]";
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
 
     var clear_button = button_by_tooltip (view, "Clear local data");
@@ -560,7 +631,7 @@ private void test_logout_confirmation_clears_session_and_data () {
     assert (f.library.set_membership ("favorites", 1, true));
     f.endpoints.fail_mutations = true;
     assert (f.engine.favorite_added (101));
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
     view.update_profile (f.session.user);
     bool logged_out_emitted = false;
@@ -592,7 +663,7 @@ private void test_logout_confirmation_clears_session_and_data () {
 private void test_narrow_mode_layout_at_360 () {
     critical_count = 0;
     var f = new ProfileFixture ();
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     // Gtk.Fixed allocates the child at its natural/requested width, immune
     // to the toplevel's WM-less natural sizing under Xwayland.
     var window = new Gtk.Window () { default_width = 400, default_height = 720 };
@@ -650,7 +721,7 @@ private void test_dispose_disconnects_sync_handlers () {
     critical_count = 0;
     var f = new ProfileFixture ();
     f.login ();
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
     assert (spin_until (() => view.get_realized ()));
     // Explicit dispose requires an unparented widget (parents hold a ref).
@@ -672,7 +743,7 @@ private void test_manual_sync_drains_merge_intent () {
     var f = new ProfileFixture ();
     assert (f.library.set_membership ("favorites", 1, true));
     f.login ();
-    var view = new Kitsune.ProfileView (f.session, f.engine, f.library);
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
     var window = host_view (view);
     var sync_button = button_by_tooltip (view, "Sync now");
     assert (sync_button != null);
@@ -696,6 +767,7 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
 
     Test.add_func ("/profile/template-user-labels", test_template_binds_and_user_labels);
+    Test.add_func ("/profile/avatar-generation-dispose", test_profile_avatar_loads_and_ignores_late_results);
     Test.add_func ("/profile/counts-total-completed", test_collection_counts_total_and_completed);
     Test.add_func ("/profile/navigate-tag", test_collection_click_emits_navigate_tag);
     Test.add_func ("/profile/pending-error-retry", test_pending_error_retry_visibility_and_attempts);

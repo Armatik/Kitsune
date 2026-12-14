@@ -10,9 +10,14 @@ namespace Kitsune {
         public Adw.Avatar narrow_grid_avatar { get; private set; }
         public Gtk.Label narrow_grid_label { get; private set; }
 
+        private ImageLoader image_loader;
+        private uint avatar_generation = 0;
+        private GLib.Cancellable? avatar_cancellable = null;
+
         public signal void activated ();
 
-        public AuthRows () {
+        public AuthRows (ImageLoader image_loader) {
+            this.image_loader = image_loader;
             wide_avatar = new Adw.Avatar (28, "", true);
             wide_row = new Adw.ActionRow () { activatable = true };
             wide_row.add_css_class ("auth-row-bold");
@@ -59,12 +64,51 @@ namespace Kitsune {
             string subtitle = user != null ? sync_text : "";
             wide_row.title = nick;
             wide_row.subtitle = subtitle;
-            wide_avatar.set_text (user != null ? nick : "");
             narrow_row.title = nick;
             narrow_row.subtitle = subtitle;
-            narrow_avatar.set_text (user != null ? nick : "");
-            narrow_grid_avatar.set_text (user != null ? nick : "");
             narrow_grid_label.label = nick;
+
+            uint generation = ++avatar_generation;
+            if (avatar_cancellable != null) {
+                avatar_cancellable.cancel ();
+            }
+            avatar_cancellable = null;
+            Adw.Avatar[] avatars = { wide_avatar, narrow_avatar, narrow_grid_avatar };
+            foreach (var avatar in avatars) {
+                avatar.set_text (user != null ? nick : "");
+                avatar.custom_image = null;
+            }
+            if (user != null && user.avatar != null && user.avatar.length > 0) {
+                var cancellable = new GLib.Cancellable ();
+                avatar_cancellable = cancellable;
+                foreach (var avatar in avatars) {
+                    load_avatar (image_loader, user.avatar, cancellable, avatar, generation, this);
+                }
+            }
+        }
+
+        private static void load_avatar (ImageLoader loader, string url, GLib.Cancellable cancellable,
+                                         Adw.Avatar avatar, uint generation, AuthRows owner) {
+            var owner_ref = GLib.WeakRef (owner);
+            var avatar_ref = GLib.WeakRef (avatar);
+            loader.load_with.begin (url, cancellable, (source, result) => {
+                var texture = loader.load_with.end (result);
+                var current_owner = owner_ref.get () as AuthRows;
+                var target = avatar_ref.get () as Adw.Avatar;
+                if (texture != null && current_owner != null && target != null &&
+                    generation == current_owner.avatar_generation && !cancellable.is_cancelled ()) {
+                    target.custom_image = texture;
+                }
+            });
+        }
+
+        public override void dispose () {
+            avatar_generation++;
+            if (avatar_cancellable != null) {
+                avatar_cancellable.cancel ();
+                avatar_cancellable = null;
+            }
+            base.dispose ();
         }
     }
 }

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+private uint8[] avatar_png_bytes () {
+    return GLib.Base64.decode ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==");
+}
+
 private class WindowEndpoints : Object {
     internal Soup.Server server;
     internal string base_url;
@@ -7,6 +11,9 @@ private class WindowEndpoints : Object {
     internal bool fail_catalog_transport = false;
     internal bool fail_profile_transport = false;
     internal bool hold_profile = false;
+    internal bool hold_avatar = false;
+    internal string? avatar_authorization = null;
+    private Soup.ServerMessage? pending_avatar = null;
     private Soup.ServerMessage[] pending_profiles = {};
     internal string[] requests = {};
     internal string favorites_json = "[]";
@@ -48,6 +55,16 @@ private class WindowEndpoints : Object {
         return count;
     }
 
+    internal void release_avatar () {
+        if (pending_avatar != null) {
+            var message = pending_avatar;
+            pending_avatar = null;
+            message.set_status (200, null);
+            message.set_response ("image/png", Soup.MemoryUse.COPY, avatar_png_bytes ());
+            server.unpause_message (message);
+        }
+    }
+
     internal void release_profiles () {
         foreach (var message in pending_profiles) {
             message.set_status (200, null);
@@ -60,6 +77,17 @@ private class WindowEndpoints : Object {
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
         var method = message.get_method ();
         requests += "%s %s".printf (method, path);
+        if (path == "/avatar.png" || path == "/slow-avatar.png") {
+            avatar_authorization = message.get_request_headers ().get_one ("Authorization");
+            if (hold_avatar) {
+                server.pause_message (message);
+                pending_avatar = message;
+                return;
+            }
+            message.set_status (200, null);
+            message.set_response ("image/png", Soup.MemoryUse.COPY, avatar_png_bytes ());
+            return;
+        }
         if (path == "/clip.ogg") {
             try {
                 uint8[] contents;
@@ -1522,7 +1550,8 @@ private Gtk.Image? image_by_tooltip (Gtk.Widget root, string tooltip) {
 }
 
 private void test_auth_rows_keep_presentations_in_sync () {
-    var rows = new Kitsune.AuthRows ();
+    var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-auth-rows-XXXXXX"));
+    var rows = new Kitsune.AuthRows (new Kitsune.ImageLoader (cache));
     rows.update (null, "ignored");
     assert (rows.wide_row.title == "Login");
     assert (rows.narrow_row.title == "Login");
@@ -1546,6 +1575,55 @@ private void test_auth_rows_keep_presentations_in_sync () {
     assert (activations == 1);
     GLib.Signal.emit_by_name (rows.narrow_row, "activated");
     assert (activations == 2);
+}
+
+private void test_auth_rows_load_avatar_and_ignore_late_previous_account () {
+    critical_count = 0;
+    var endpoints = new WindowEndpoints ();
+    string? previous_media_base = GLib.Environment.get_variable ("KITSUNE_MEDIA_BASE_URL");
+    GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", endpoints.base_url, true);
+    var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-auth-avatar-XXXXXX"));
+    var rows = new Kitsune.AuthRows (new Kitsune.ImageLoader (cache));
+    var first = new Kitsune.User () {
+        nickname = "Fox",
+        avatar = endpoints.base_url + "/avatar.png"
+    };
+    rows.update (first, "Synced now");
+    assert (spin_until (() => rows.wide_avatar.custom_image != null
+        && rows.narrow_avatar.custom_image != null
+        && rows.narrow_grid_avatar.custom_image != null));
+    assert (endpoints.avatar_authorization == null);
+
+    endpoints.hold_avatar = true;
+    var previous = new Kitsune.User () {
+        nickname = "Previous",
+        avatar = endpoints.base_url + "/slow-avatar.png"
+    };
+    rows.update (previous, "Synced again");
+    assert (rows.wide_avatar.custom_image == null);
+    assert (rows.narrow_avatar.custom_image == null);
+    assert (rows.narrow_grid_avatar.custom_image == null);
+    assert (spin_until (() => endpoints.count_path ("GET", "/slow-avatar.png") >= 1));
+
+    var second = new Kitsune.User () { nickname = "Raccoon" };
+    rows.update (second, "Synced now");
+    endpoints.hold_avatar = false;
+    endpoints.release_avatar ();
+    spin_until (() => false, 100);
+    assert (rows.wide_avatar.custom_image == null);
+    assert (rows.narrow_avatar.custom_image == null);
+    assert (rows.narrow_grid_avatar.custom_image == null);
+    assert (rows.wide_avatar.text == "Raccoon");
+
+    rows.update (null, "");
+    assert (rows.wide_avatar.custom_image == null);
+    assert (rows.wide_avatar.text == "");
+    if (previous_media_base == null) {
+        GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+    } else {
+        GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", previous_media_base, true);
+    }
+    assert (critical_count == 0);
 }
 
 private void test_auth_row_opens_fresh_dialog_per_open () {
@@ -3044,6 +3122,7 @@ public int main (string[] args) {
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
     Test.add_func ("/window/sync-error-toast-throttled", test_sync_error_toast_throttled);
     Test.add_func ("/window/auth-rows-sync", test_auth_rows_keep_presentations_in_sync);
+    Test.add_func ("/window/auth-avatar-generation", test_auth_rows_load_avatar_and_ignore_late_previous_account);
     Test.add_func ("/window/auth-row-fresh-dialog", test_auth_row_opens_fresh_dialog_per_open);
     Test.add_func ("/window/login-merge-choice", test_login_merge_choice_waits_then_merges);
     Test.add_func ("/window/login-keep-local", test_login_keep_local_uses_prefer_local);

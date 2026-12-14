@@ -365,7 +365,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         // will fire for it.
         TagCard.synced = session.is_logged_in;
         auth_sidebar_list.visible = true;
-        auth_rows = new AuthRows ();
+        auth_rows = new AuthRows (image_loader);
         auth_row = auth_rows.wide_row;
         narrow_auth_row = auth_rows.narrow_row;
         auth_sidebar_list.append (auth_row);
@@ -698,7 +698,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (profile_view != null || session == null || sync == null || library == null) {
             return;
         }
-        profile_view = new ProfileView (session, sync, library);
+        profile_view = new ProfileView (session, sync, library, image_loader);
         profile_view.navigate_tag.connect (navigate_profile_tag);
         content_stack.add_named (profile_view, "profile");
         profile_view.set_narrow (narrow);
