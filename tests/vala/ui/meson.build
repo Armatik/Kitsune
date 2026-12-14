@@ -43,6 +43,17 @@ test('vala_comments_section', vala_comments_section_tests,
   is_parallel: false,
 )
 
+vala_watching_indicator_tests = executable('vala-watching-indicator-tests',
+  'test_watching_indicator.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_watching_indicator', vala_watching_indicator_tests,
+  env: vala_test_env,
+  timeout: 120,
+  is_parallel: false,
+)
+
 vala_release_view_tests = executable('vala-release-view-tests',
   'test_release_view.vala',
   store_test_utils_mirror,

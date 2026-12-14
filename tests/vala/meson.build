@@ -131,6 +131,15 @@ test('vala_comments', vala_comments_tests,
   timeout: 60,
 )
 
+vala_watching_counts_tests = executable('vala-watching-counts-tests',
+  'test_watching_counts.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_watching_counts', vala_watching_counts_tests,
+  env: vala_test_env,
+)
+
 search_store_test_utils = configure_file(
   input: 'storage/store-test-utils.vala',
   output: 'store-test-utils.vala',

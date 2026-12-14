@@ -9,4 +9,5 @@ kitsune_core_sources = files(
   'franchise.vala',
   'user.vala',
   'collection.vala',
+  'watching-counts.vala',
 )

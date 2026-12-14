@@ -38,4 +38,5 @@ kitsune_ui_sources = files(
   'tag-style.vala',
   'tags-view.vala',
   'torrent-actions.vala',
+  'watching-indicator.vala',
 )
