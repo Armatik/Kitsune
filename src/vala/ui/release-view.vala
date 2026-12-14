@@ -834,14 +834,34 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 row.activated.connect (() => related_activated (related));
             }
             if (related.poster != null && related.poster.length > 0) {
-                image_loader.load_with.begin (related.poster, null, (source, result) => {
-                    var texture = image_loader.load_with.end (result);
-                    if (texture != null) {
-                        picture.paintable = texture;
-                    }
-                });
+                var spinner = new Adw.Spinner () {
+                    halign = Gtk.Align.CENTER,
+                    valign = Gtk.Align.CENTER,
+                    width_request = 32,
+                    height_request = 32,
+                    visible = true
+                };
+                overlay.add_overlay (spinner);
+                load_related_poster (image_loader, related.poster, picture, spinner);
             }
         }
+    }
+
+    private static void load_related_poster (ImageLoader image_loader, string url,
+            Gtk.Picture picture, Adw.Spinner spinner) {
+        var picture_ref = GLib.WeakRef (picture);
+        var spinner_ref = GLib.WeakRef (spinner);
+        image_loader.load_with.begin (url, null, (source, result) => {
+            var texture = image_loader.load_with.end (result);
+            var target_spinner = spinner_ref.get () as Adw.Spinner;
+            if (target_spinner != null) {
+                target_spinner.visible = false;
+            }
+            var target_picture = picture_ref.get () as Gtk.Picture;
+            if (texture != null && target_picture != null) {
+                target_picture.paintable = texture;
+            }
+        });
     }
 
     private static string related_subtitle (Release related) {

@@ -119,10 +119,13 @@ private class ReleaseEndpoints : Object {
     internal bool fail_release = false;
     internal bool with_franchise = false;
     internal bool delay_first_related = false;
+    internal bool delay_related_poster = false;
     internal int release_requests = 0;
     internal int related_requests = 0;
+    internal int related_poster_requests = 0;
     internal string release_json = FULL_RELEASE_JSON;
     private Soup.ServerMessage? delayed_related_message = null;
+    private Soup.ServerMessage? delayed_related_poster_message = null;
 
     internal void release_related () {
         if (delayed_related_message != null) {
@@ -132,10 +135,26 @@ private class ReleaseEndpoints : Object {
         }
     }
 
+    internal void release_related_poster (bool success) {
+        assert (delayed_related_poster_message != null);
+        if (success) {
+            delayed_related_poster_message.set_status (200, null);
+            delayed_related_poster_message.set_response ("image/png", Soup.MemoryUse.COPY,
+                GLib.Base64.decode (PNG_RED));
+        } else {
+            delayed_related_poster_message.set_status (404, null);
+        }
+        delayed_related_poster_message.unpause ();
+        delayed_related_poster_message = null;
+    }
+
     private void respond_franchise (Soup.ServerMessage message) {
         message.set_status (200, null);
+        string poster_json = delay_related_poster
+            ? ",\"poster\":{\"src\":\"%s/related.png\"}".printf (base_url)
+            : "";
         string body = with_franchise
-            ? "[{\"id\":\"franchise\",\"name\":\"Fixture franchise\",\"franchise_releases\":[{\"release\":{\"id\":42,\"name\":{\"main\":\"Fixture title\"}}},{\"release\":{\"id\":44,\"name\":{\"main\":\"Related title\"}}}]}]"
+            ? "[{\"id\":\"franchise\",\"name\":\"Fixture franchise\",\"franchise_releases\":[{\"release\":{\"id\":42,\"name\":{\"main\":\"Fixture title\"}}},{\"release\":{\"id\":44,\"name\":{\"main\":\"Related title\"}%s}}]}]".printf (poster_json)
             : "[]";
         message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
     }
@@ -167,6 +186,12 @@ private class ReleaseEndpoints : Object {
                 return;
             }
             respond_franchise (message);
+            return;
+        }
+        if (path == "/related.png") {
+            related_poster_requests++;
+            delayed_related_poster_message = message;
+            message.pause ();
             return;
         }
         if (path == "/old.png" || path == "/new.png") {
@@ -537,7 +562,43 @@ private void test_related_loads_and_activates () {
     GLib.Signal.emit_by_name (row, "activated");
     assert (activated != null);
     assert (activated.id == 44);
+    var spinner = find_descendant (row, typeof (Adw.Spinner)) as Adw.Spinner;
+    assert (spinner == null || !spinner.visible);
     window.destroy ();
+}
+
+private void exercise_related_poster_spinner (bool success) {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.with_franchise = true;
+    endpoints.delay_related_poster = true;
+    GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", endpoints.base_url, true);
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view);
+
+    assert (spin_until (() => endpoints.related_poster_requests == 1));
+    var row = find_action_row (view, "Related title");
+    assert (row != null);
+    var spinner = find_descendant (row, typeof (Adw.Spinner)) as Adw.Spinner;
+    assert (spinner != null);
+    assert (spinner.visible);
+
+    endpoints.release_related_poster (success);
+    if (success) {
+        var picture = find_descendant (row, typeof (Gtk.Picture)) as Gtk.Picture;
+        assert (picture != null);
+        assert (spin_until (() => picture.paintable != null));
+    }
+    assert (spin_until (() => !spinner.visible));
+    window.destroy ();
+}
+
+private void test_related_poster_spinner_hidden_after_success () {
+    exercise_related_poster_spinner (true);
+}
+
+private void test_related_poster_spinner_hidden_after_failure () {
+    exercise_related_poster_spinner (false);
 }
 
 private void test_background_poster_becomes_visible () {
@@ -1154,6 +1215,8 @@ public int main (string[] args) {
     Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);
+    Test.add_func ("/release-view/related-poster-spinner-success", test_related_poster_spinner_hidden_after_success);
+    Test.add_func ("/release-view/related-poster-spinner-failure", test_related_poster_spinner_hidden_after_failure);
     Test.add_func ("/release-view/background-poster", test_background_poster_becomes_visible);
     Test.add_func ("/release-view/stale-poster", test_stale_poster_result_is_ignored);
     Test.add_func ("/release-view/narrow-breakpoint", test_narrow_breakpoint);
