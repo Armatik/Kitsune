@@ -134,6 +134,12 @@ jobs:
           path: release-assets/*.flatpak
           retention-days: 14
 
+      - name: Verify nightly source is current main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+
       - name: Publish nightly prerelease
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/forgejo-release@v2
