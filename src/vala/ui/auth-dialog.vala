@@ -12,7 +12,7 @@ private extern void auth_bind_template_callback (
 public class Kitsune.AuthDialog : Adw.Dialog {
     private const string AUTH_HERO_URL = "https://cdn.anilibria.top/static/login.BNUp9-nA.webp";
     private const string AUTH_CSS = """
-        .auth-hero-gradient { background: linear-gradient(to bottom, alpha(@window_bg_color, 0), @window_bg_color); }
+        .auth-hero-gradient { background: linear-gradient(to bottom, alpha(@window_bg_color, 0) 80%, @window_bg_color 100%); }
         .auth-form { margin-top: -200px; }
         .auth-error-field { border-color: @error_color; }
         .monospace { font-family: monospace; letter-spacing: 4px; }

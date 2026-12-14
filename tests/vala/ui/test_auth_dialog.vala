@@ -296,6 +296,40 @@ private Gtk.Widget? find_css_widget (Gtk.Widget root, string css_class) {
     return null;
 }
 
+private Gsk.LinearGradientNode? find_linear_gradient (Gsk.RenderNode? node) {
+    if (node == null) {
+        return null;
+    }
+    if (node is Gsk.LinearGradientNode) {
+        return node as Gsk.LinearGradientNode;
+    }
+    if (node is Gsk.ContainerNode) {
+        var container = node as Gsk.ContainerNode;
+        for (uint i = 0; i < container.get_n_children (); i++) {
+            var gradient = find_linear_gradient (container.get_child (i));
+            if (gradient != null) {
+                return gradient;
+            }
+        }
+        return null;
+    }
+    Gsk.RenderNode? child = null;
+    if (node is Gsk.TransformNode) {
+        child = (node as Gsk.TransformNode).get_child ();
+    } else if (node is Gsk.ClipNode) {
+        child = (node as Gsk.ClipNode).get_child ();
+    } else if (node is Gsk.OpacityNode) {
+        child = (node as Gsk.OpacityNode).get_child ();
+    } else if (node is Gsk.DebugNode) {
+        child = (node as Gsk.DebugNode).get_child ();
+    } else if (node is Gsk.RoundedClipNode) {
+        child = (node as Gsk.RoundedClipNode).get_child ();
+    } else if (node is Gsk.RepeatNode) {
+        child = (node as Gsk.RepeatNode).get_child ();
+    }
+    return find_linear_gradient (child);
+}
+
 private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         if (child.get_type () == type) {
@@ -482,6 +516,36 @@ private void test_remote_hero_loads_through_injected_image_loader () {
     assert (find_css_widget (dialog, "auth-hero-gradient") != null);
     assert (find_label (dialog, "AniLiberty") == null);
     assert (f.request_count_is (0));
+    dialog.close ();
+    window.destroy ();
+}
+
+private void test_gradient_fades_only_in_bottom_fifth () {
+    var f = make_fixture ();
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var gradient_widget = find_css_widget (dialog, "auth-hero-gradient");
+    assert (gradient_widget != null);
+    spin_for (100);
+
+    var paintable = new Gtk.WidgetPaintable (gradient_widget);
+    var snapshot = new Gtk.Snapshot ();
+    paintable.snapshot (snapshot, gradient_widget.get_width (), gradient_widget.get_height ());
+    var gradient = find_linear_gradient (snapshot.free_to_node ());
+    assert (gradient != null);
+    var stops = gradient.get_color_stops ();
+    assert (stops.length == 2);
+
+    Gdk.RGBA window_background;
+    assert (gradient_widget.get_style_context ().lookup_color ("window_bg_color", out window_background));
+    assert (Math.fabsf (stops[0].offset - 0.8f) < 0.0001f);
+    assert (stops[0].color.red == window_background.red);
+    assert (stops[0].color.green == window_background.green);
+    assert (stops[0].color.blue == window_background.blue);
+    assert (stops[0].color.alpha == 0.0f);
+    assert (stops[1].offset == 1.0f);
+    assert (stops[1].color.equal (window_background));
+
     dialog.close ();
     window.destroy ();
 }
@@ -908,6 +972,7 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/auth-dialog/template-children", test_template_children);
     Test.add_func ("/auth-dialog/remote-hero-loads", test_remote_hero_loads_through_injected_image_loader);
+    Test.add_func ("/auth-dialog/gradient-bottom-fifth", test_gradient_fades_only_in_bottom_fifth);
     Test.add_func ("/auth-dialog/remote-hero-failure", test_remote_hero_failure_keeps_gradient);
     Test.add_func ("/auth-dialog/close-cancels-hero", test_close_cancels_remote_hero_completion);
     Test.add_func ("/auth-dialog/empty-fields-toast-no-http", test_empty_fields_show_toast_and_no_http);
