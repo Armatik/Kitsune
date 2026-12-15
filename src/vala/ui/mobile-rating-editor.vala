@@ -60,7 +60,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     private Gtk.Button confirm;
     private GLib.Cancellable poster_cancellable = new GLib.Cancellable ();
     private bool disposed = false;
-    private bool rendering_scale = false;
 
     public MobileRatingEditor (Release release, ImageLoader image_loader, int? own_score) {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8,
@@ -240,10 +239,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     }
 
     private void render_scale () {
-        if (rendering_scale) {
-            return;
-        }
-        rendering_scale = true;
         for (int index = 0; index < score_buttons.length; index++) {
             double closeness = 1.0 - double.min (GLib.Math.fabs (carousel.position - index), 1.0);
             int diameter = (int) GLib.Math.lround (56.0 + 48.0 * closeness);
@@ -258,7 +253,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             attributes.insert (new Pango.AttrSize (font_size * Pango.SCALE));
             label.attributes = attributes;
         }
-        rendering_scale = false;
     }
 
     private static void add_score_style (Gtk.Widget widget, int score) {

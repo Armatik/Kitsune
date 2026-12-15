@@ -43,6 +43,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
         community_icon = new Gtk.Image.from_resource ("/net/armatik/Kitsune/rating-community-symbolic.svg");
         summary.append (community_icon);
+        summary.append (new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg"));
         summary.append (average_label);
         summary.append (votes_label);
         aggregate_button = new Gtk.Button () {
@@ -62,21 +63,21 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             close_distribution ();
             return;
         }
-        community_icon.remove_css_class ("rating-summary-low");
-        community_icon.remove_css_class ("rating-summary-neutral");
-        community_icon.remove_css_class ("rating-summary-high");
-        community_icon.remove_css_class ("rating-summary-perfect");
+        aggregate_button.remove_css_class ("rating-summary-low");
+        aggregate_button.remove_css_class ("rating-summary-neutral");
+        aggregate_button.remove_css_class ("rating-summary-high");
+        aggregate_button.remove_css_class ("rating-summary-perfect");
         if (rating.votes == 0 || rating.average == null) {
             average_label.label = _("No ratings yet");
-            community_icon.add_css_class ("rating-summary-neutral");
+            aggregate_button.add_css_class ("rating-summary-neutral");
             votes_label.visible = false;
             return;
         }
-        community_icon.add_css_class (rating.average <= 4.0 ? "rating-summary-low"
+        aggregate_button.add_css_class (rating.average <= 4.0 ? "rating-summary-low"
             : rating.average <= 6.0 ? "rating-summary-neutral"
             : rating.average <= 9.0 ? "rating-summary-high"
             : "rating-summary-perfect");
-        average_label.label = "★ %.1f".printf (rating.average);
+        average_label.label = "%.1f".printf (rating.average);
         votes_label.label = GLib.ngettext ("%d vote", "%d votes", rating.votes).printf (rating.votes);
         votes_label.visible = true;
     }

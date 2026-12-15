@@ -172,7 +172,7 @@ private void test_zero_votes_has_no_average () {
 private void test_compact_summary_is_background_free () {
     var section = new Kitsune.ReleaseRatingSection ();
     section.set_rating (rating_with_average (8.5, 6));
-    assert (has_label (section, "★ 8.5"));
+    assert (has_label (section, "8.5"));
     assert (has_label (section, "6 votes"));
     var button = find_rating_button (section);
     assert (button != null);
@@ -181,7 +181,9 @@ private void test_compact_summary_is_background_free () {
     assert (!button.has_css_class ("card"));
     assert (button.has_css_class ("rating-summary-button"));
     var icon = find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg");
-    assert (icon != null && icon.has_css_class ("rating-summary-high"));
+    assert (icon != null);
+    assert (button.has_css_class ("rating-summary-high"));
+    assert (find_icon (section, "/net/armatik/Kitsune/starred-symbolic.svg") != null);
     assert (section.margin_top == 0 && section.margin_bottom == 0);
     assert (section.margin_start == 0 && section.margin_end == 0);
     assert (button.margin_top == 0 && button.margin_bottom == 0);
@@ -191,13 +193,13 @@ private void test_compact_summary_is_background_free () {
 private void test_summary_palette_ranges () {
     var section = new Kitsune.ReleaseRatingSection ();
     section.set_rating (rating_with_average (3.5, 10));
-    assert (find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg").has_css_class ("rating-summary-low"));
+    assert (find_rating_button (section).has_css_class ("rating-summary-low"));
     section.set_rating (rating_with_average (5.5, 10));
-    assert (find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg").has_css_class ("rating-summary-neutral"));
+    assert (find_rating_button (section).has_css_class ("rating-summary-neutral"));
     section.set_rating (rating_with_average (8.5, 10));
-    assert (find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg").has_css_class ("rating-summary-high"));
+    assert (find_rating_button (section).has_css_class ("rating-summary-high"));
     section.set_rating (rating_with_average (10.0, 10));
-    assert (find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg").has_css_class ("rating-summary-perfect"));
+    assert (find_rating_button (section).has_css_class ("rating-summary-perfect"));
 }
 
 private void test_desktop_popover_contains_distribution () {

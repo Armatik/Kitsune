@@ -224,9 +224,10 @@ private void test_anonymous_click_requests_login_toast_without_get () {
     control.toast_requested.connect ((value) => { toast = value; });
     own_spin_for (50);
     assert (endpoints.get_requests == 0);
-    assert (own_has_label (control, "★ —"));
+    assert (own_has_label (control, "—"));
     var icon = own_find_icon (control, "/net/armatik/Kitsune/rating-own-symbolic.svg");
-    assert (icon != null && icon.has_css_class ("rating-summary-neutral"));
+    assert (icon != null);
+    assert (own_summary_button (control).has_css_class ("rating-summary-neutral"));
     assert (!own_has_label (control, "Sign in to rate releases"));
     assert (own_summary_button (control).sensitive);
     own_summary_button (control).clicked ();
@@ -242,7 +243,7 @@ private void test_anonymous_click_requests_login_toast_without_get () {
 private void test_authenticated_initial_get_and_flat_score_style () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
-    assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "★ 7")));
+    assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "7")));
     var summary = own_summary_button (control);
     assert (summary.has_css_class ("flat"));
     assert (summary.has_css_class ("rating-summary-button"));
@@ -251,8 +252,10 @@ private void test_authenticated_initial_get_and_flat_score_style () {
     assert (!summary.has_css_class ("card"));
     assert (!summary.has_css_class ("pill"));
     var icon = own_find_icon (summary, "/net/armatik/Kitsune/rating-own-symbolic.svg");
-    assert (icon != null && icon.has_css_class ("rating-summary-high"));
-    assert (!own_has_label (control, "Your rating: ★ 7"));
+    assert (icon != null);
+    assert (summary.has_css_class ("rating-summary-high"));
+    assert (own_find_icon (summary, "/net/armatik/Kitsune/starred-symbolic.svg") != null);
+    assert (!own_has_label (control, "Your rating: 7"));
 }
 
 private void test_selecting_score_posts_and_keeps_optimistic_value () {
@@ -264,12 +267,12 @@ private void test_selecting_score_posts_and_keeps_optimistic_value () {
     assert (own_spin_until (() => endpoints.get_requests == 1));
     own_open_editor (control);
     own_score_button (own_editor_dialog (), 7).clicked ();
-    assert (own_has_label (control, "★ 7"));
+    assert (own_has_label (control, "7"));
     assert (own_spin_until (() => endpoints.post_requests == 1));
     assert (endpoints.request_body == "{\"score\":7}");
     endpoints.release_delayed (200);
     own_spin_for (50);
-    assert (own_has_label (control, "★ 7"));
+    assert (own_has_label (control, "7"));
     window.destroy ();
 }
 
@@ -277,11 +280,11 @@ private void test_selecting_current_score_deletes () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
     var window = own_show (control);
-    assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "★ 7")));
+    assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "7")));
     own_open_editor (control);
     own_score_button (own_editor_dialog (), 7).clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
-    assert (own_has_label (control, "★ —"));
+    assert (own_has_label (control, "—"));
     assert (endpoints.post_requests == 0);
     window.destroy ();
 }
@@ -294,11 +297,11 @@ private void test_failed_optimistic_update_rolls_back () {
     var window = own_show (control);
     Adw.Toast? toast = null;
     control.toast_requested.connect ((value) => { toast = value; });
-    assert (own_spin_until (() => own_has_label (control, "★ 4")));
+    assert (own_spin_until (() => own_has_label (control, "4")));
     own_open_editor (control);
     own_score_button (own_editor_dialog (), 7).clicked ();
-    assert (own_has_label (control, "★ 7"));
-    assert (own_spin_until (() => own_has_label (control, "★ 4") && toast != null));
+    assert (own_has_label (control, "7"));
+    assert (own_spin_until (() => own_has_label (control, "4") && toast != null));
     assert (toast.title == "Failed to save rating");
     window.destroy ();
 }
@@ -311,10 +314,10 @@ private void test_authorization_failure_restores_score_and_requests_login () {
     var window = own_show (control);
     Adw.Toast? toast = null;
     control.toast_requested.connect ((value) => { toast = value; });
-    assert (own_spin_until (() => own_has_label (control, "★ 4")));
+    assert (own_spin_until (() => own_has_label (control, "4")));
     own_open_editor (control);
     own_score_button (own_editor_dialog (), 7).clicked ();
-    assert (own_spin_until (() => own_has_label (control, "★ 4") && toast != null));
+    assert (own_spin_until (() => own_has_label (control, "4") && toast != null));
     assert (toast.title == "Sign in to rate releases");
     window.destroy ();
 }
@@ -369,13 +372,13 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     assert (own_score_button (dialog, 0) != null && own_score_button (dialog, 0).label == "—");
     own_score_button (dialog, 8).clicked ();
     assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
-    assert (own_has_label (control, "★ 7"));
+    assert (own_has_label (control, "7"));
     var confirm = own_labeled_button (dialog, "Set rating");
     assert (confirm != null && confirm.has_css_class ("suggested-action"));
     confirm.clicked ();
     assert (own_spin_until (() => endpoints.post_requests == 1));
     assert (endpoints.request_body == "{\"score\":8}");
-    assert (own_has_label (control, "★ 7"));
+    assert (own_has_label (control, "7"));
     endpoints.release_delayed (200);
     own_summary_button (control).clicked ();
     assert (own_spin_until (() => own_editor_dialog () != null));
@@ -384,7 +387,7 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     own_score_button (dialog, 0).clicked ();
     own_labeled_button (dialog, "Do not rate").clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
-    assert (own_has_label (control, "★ —"));
+    assert (own_has_label (control, "—"));
     window.destroy ();
 }
 
@@ -401,7 +404,7 @@ private void test_narrow_placeholder_deletes_existing_rating () {
     own_labeled_button (dialog, "Do not rate").clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
     assert (endpoints.post_requests == 0);
-    assert (own_has_label (control, "★ —"));
+    assert (own_has_label (control, "—"));
     window.destroy ();
 }
 
@@ -473,11 +476,11 @@ private void test_personal_vote_does_not_mutate_aggregate () {
     var aggregate = new Kitsune.ReleaseRatingSection ();
     aggregate.set_rating (rating);
     var window = own_show (control);
-    assert (own_spin_until (() => own_has_label (control, "★ 4")));
+    assert (own_spin_until (() => own_has_label (control, "4")));
     own_open_editor (control);
     own_score_button (own_editor_dialog (), 7).clicked ();
     assert (own_spin_until (() => endpoints.post_requests == 1));
-    assert (own_has_label (aggregate, "★ 8.5"));
+    assert (own_has_label (aggregate, "8.5"));
     assert (own_has_label (aggregate, "6 votes"));
     assert (rating.average == 8.5 && rating.votes == 6);
     window.destroy ();
@@ -492,7 +495,7 @@ private void test_dispose_cancels_and_ignores_delayed_response () {
     control.dispose ();
     endpoints.release_delayed (200);
     own_spin_for (100);
-    assert (!own_has_label (control, "★ 9"));
+    assert (!own_has_label (control, "9"));
 }
 
 public int main (string[] args) {

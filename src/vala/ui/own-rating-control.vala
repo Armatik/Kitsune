@@ -44,6 +44,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         summary_icon = new Gtk.Image.from_resource ("/net/armatik/Kitsune/rating-own-symbolic.svg");
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
         summary.append (summary_icon);
+        summary.append (new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg"));
         summary.append (summary_label);
         summary_button = new Gtk.Button () {
             child = summary,
@@ -179,19 +180,19 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     private void render_score (int? score) {
         own_score = score;
-        summary_label.label = "★ %s".printf (score == null ? "—" : score.to_string ());
-        summary_icon.remove_css_class ("rating-summary-low");
-        summary_icon.remove_css_class ("rating-summary-neutral");
-        summary_icon.remove_css_class ("rating-summary-high");
-        summary_icon.remove_css_class ("rating-summary-perfect");
+        summary_label.label = score == null ? "—" : score.to_string ();
+        summary_button.remove_css_class ("rating-summary-low");
+        summary_button.remove_css_class ("rating-summary-neutral");
+        summary_button.remove_css_class ("rating-summary-high");
+        summary_button.remove_css_class ("rating-summary-perfect");
         if (score == null || score <= 6) {
-            summary_icon.add_css_class (score == null || score >= 5
+            summary_button.add_css_class (score == null || score >= 5
                 ? "rating-summary-neutral"
                 : "rating-summary-low");
         } else if (score <= 9) {
-            summary_icon.add_css_class ("rating-summary-high");
+            summary_button.add_css_class ("rating-summary-high");
         } else {
-            summary_icon.add_css_class ("rating-summary-perfect");
+            summary_button.add_css_class ("rating-summary-perfect");
         }
     }
 
