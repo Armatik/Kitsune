@@ -3,6 +3,10 @@
 public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private const string RATING_CSS = """
         .rating-distribution-star { color: @warning_color; }
+        .rating-summary-low { color: @error_color; }
+        .rating-summary-neutral { color: alpha(@window_fg_color, 0.6); }
+        .rating-summary-high { color: @success_color; }
+        .rating-summary-perfect { color: #ffb21c; }
         .rating-drag-handle {
             background: alpha(@window_fg_color, 0.3);
             border-radius: 999px;
@@ -15,6 +19,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
 
     private ReleaseRating? rating = null;
     private Gtk.Button aggregate_button;
+    private Gtk.Image community_icon;
     private Gtk.Label average_label;
     private Gtk.Label votes_label;
     private Gtk.Popover? popover = null;
@@ -36,6 +41,8 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             css_classes = { "dim-label", "caption" }
         };
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+        community_icon = new Gtk.Image.from_icon_name ("people-symbolic");
+        summary.append (community_icon);
         summary.append (average_label);
         summary.append (votes_label);
         aggregate_button = new Gtk.Button () {
@@ -55,11 +62,20 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             close_distribution ();
             return;
         }
+        community_icon.remove_css_class ("rating-summary-low");
+        community_icon.remove_css_class ("rating-summary-neutral");
+        community_icon.remove_css_class ("rating-summary-high");
+        community_icon.remove_css_class ("rating-summary-perfect");
         if (rating.votes == 0 || rating.average == null) {
             average_label.label = _("No ratings yet");
+            community_icon.add_css_class ("rating-summary-neutral");
             votes_label.visible = false;
             return;
         }
+        community_icon.add_css_class (rating.average <= 4.0 ? "rating-summary-low"
+            : rating.average <= 6.0 ? "rating-summary-neutral"
+            : rating.average <= 9.0 ? "rating-summary-high"
+            : "rating-summary-perfect");
         average_label.label = "★ %.1f".printf (rating.average);
         votes_label.label = GLib.ngettext ("%d vote", "%d votes", rating.votes).printf (rating.votes);
         votes_label.visible = true;

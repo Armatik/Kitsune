@@ -2,9 +2,10 @@
 
 public class Kitsune.OwnRatingControl : Gtk.Box {
     private const string RATING_CSS = """
-        .own-rating-low { color: @error_color; }
-        .own-rating-medium { color: @warning_color; }
-        .own-rating-high { color: @accent_color; text-shadow: 0 0 8px alpha(@accent_color, 0.45); }
+        .rating-summary-low { color: @error_color; }
+        .rating-summary-neutral { color: alpha(@window_fg_color, 0.6); }
+        .rating-summary-high { color: @success_color; }
+        .rating-summary-perfect { color: #ffb21c; }
         .rating-summary-button { padding: 0; min-height: 0; min-width: 0; }
     """;
     private static bool css_registered = false;
@@ -22,6 +23,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private uint request_generation = 0;
     private GLib.Cancellable? request_cancellable = null;
     private Gtk.Button summary_button;
+    private Gtk.Image summary_icon;
     private Gtk.Label summary_label;
     private Adw.Dialog? editor_dialog = null;
 
@@ -39,8 +41,12 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             css_registered = true;
         }
         summary_label = new Gtk.Label ("") { xalign = 0 };
+        summary_icon = new Gtk.Image.from_icon_name ("person-symbolic");
+        var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+        summary.append (summary_icon);
+        summary.append (summary_label);
         summary_button = new Gtk.Button () {
-            child = summary_label,
+            child = summary,
             tooltip_text = _("Your rating"),
             css_classes = { "flat", "rating-summary-button" }
         };
@@ -173,19 +179,19 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     private void render_score (int? score) {
         own_score = score;
-        summary_label.label = _("Your rating: ★ %s").printf (score == null ? "—" : score.to_string ());
-        summary_button.remove_css_class ("own-rating-low");
-        summary_button.remove_css_class ("own-rating-medium");
-        summary_button.remove_css_class ("own-rating-high");
-        if (score == null) {
-            return;
-        }
-        if (score <= 3) {
-            summary_button.add_css_class ("own-rating-low");
-        } else if (score <= 6) {
-            summary_button.add_css_class ("own-rating-medium");
+        summary_label.label = "★ %s".printf (score == null ? "—" : score.to_string ());
+        summary_icon.remove_css_class ("rating-summary-low");
+        summary_icon.remove_css_class ("rating-summary-neutral");
+        summary_icon.remove_css_class ("rating-summary-high");
+        summary_icon.remove_css_class ("rating-summary-perfect");
+        if (score == null || score <= 6) {
+            summary_icon.add_css_class (score == null || score >= 5
+                ? "rating-summary-neutral"
+                : "rating-summary-low");
+        } else if (score <= 9) {
+            summary_icon.add_css_class ("rating-summary-high");
         } else {
-            summary_button.add_css_class ("own-rating-high");
+            summary_icon.add_css_class ("rating-summary-perfect");
         }
     }
 

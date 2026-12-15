@@ -23,6 +23,20 @@ private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
     return null;
 }
 
+private Gtk.Image? find_icon (Gtk.Widget root, string icon_name) {
+    var image = root as Gtk.Image;
+    if (image != null && image.icon_name == icon_name) {
+        return image;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_icon (child, icon_name);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private Gtk.Button? find_rating_button (Gtk.Widget root) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var button = child as Gtk.Button;
@@ -166,10 +180,24 @@ private void test_compact_summary_is_background_free () {
     assert (!button.has_css_class ("pill"));
     assert (!button.has_css_class ("card"));
     assert (button.has_css_class ("rating-summary-button"));
+    var icon = find_icon (section, "people-symbolic");
+    assert (icon != null && icon.has_css_class ("rating-summary-high"));
     assert (section.margin_top == 0 && section.margin_bottom == 0);
     assert (section.margin_start == 0 && section.margin_end == 0);
     assert (button.margin_top == 0 && button.margin_bottom == 0);
     assert (button.margin_start == 0 && button.margin_end == 0);
+}
+
+private void test_summary_palette_ranges () {
+    var section = new Kitsune.ReleaseRatingSection ();
+    section.set_rating (rating_with_average (3.5, 10));
+    assert (find_icon (section, "people-symbolic").has_css_class ("rating-summary-low"));
+    section.set_rating (rating_with_average (5.5, 10));
+    assert (find_icon (section, "people-symbolic").has_css_class ("rating-summary-neutral"));
+    section.set_rating (rating_with_average (8.5, 10));
+    assert (find_icon (section, "people-symbolic").has_css_class ("rating-summary-high"));
+    section.set_rating (rating_with_average (10.0, 10));
+    assert (find_icon (section, "people-symbolic").has_css_class ("rating-summary-perfect"));
 }
 
 private void test_desktop_popover_contains_distribution () {
@@ -318,6 +346,7 @@ public int main (string[] args) {
     Test.add_func ("/release-rating/null", test_null_hides_section);
     Test.add_func ("/release-rating/zero-votes", test_zero_votes_has_no_average);
     Test.add_func ("/release-rating/compact-summary", test_compact_summary_is_background_free);
+    Test.add_func ("/release-rating/summary-palette", test_summary_palette_ranges);
     Test.add_func ("/release-rating/desktop-popover", test_desktop_popover_contains_distribution);
     Test.add_func ("/release-rating/desktop-reopen", test_desktop_popover_reopens_after_external_dismissal);
     Test.add_func ("/release-rating/narrow-bottom-sheet", test_narrow_bottom_sheet_is_modal);
