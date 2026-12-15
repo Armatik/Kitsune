@@ -91,7 +91,7 @@ private Gtk.Widget? own_find_descendant (Gtk.Widget root, GLib.Type type) {
 
 private Gtk.Image? own_find_icon (Gtk.Widget root, string resource) {
     var image = root as Gtk.Image;
-    if (image != null && image.resource == resource) {
+    if (image != null && image.name == resource) {
         return image;
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
@@ -227,7 +227,11 @@ private void test_anonymous_click_requests_login_toast_without_get () {
     assert (own_has_label (control, "—"));
     var icon = own_find_icon (control, "/net/armatik/Kitsune/rating-own-symbolic.svg");
     assert (icon == null);
-    assert (own_find_icon (control, "/net/armatik/Kitsune/starred-symbolic.svg").has_css_class ("rating-summary-neutral"));
+    var star = own_find_icon (control, "own-rating-star");
+    assert (star.has_css_class ("rating-summary-neutral"));
+    var paintable = Gtk.IconTheme.get_for_display (Gdk.Display.get_default ()).lookup_icon (
+        "net.armatik.Kitsune.starred-symbolic", null, 16, 1, Gtk.TextDirection.NONE, 0);
+    assert (paintable is Gtk.SymbolicPaintable);
     assert (own_summary_button (control).has_css_class ("rating-summary-neutral"));
     assert (!own_has_label (control, "Sign in to rate releases"));
     assert (own_summary_button (control).sensitive);
@@ -255,7 +259,7 @@ private void test_authenticated_initial_get_and_flat_score_style () {
     var icon = own_find_icon (summary, "/net/armatik/Kitsune/rating-own-symbolic.svg");
     assert (icon == null);
     assert (summary.has_css_class ("rating-summary-high"));
-    assert (own_find_icon (summary, "/net/armatik/Kitsune/starred-symbolic.svg").has_css_class ("rating-summary-high"));
+    assert (own_find_icon (summary, "own-rating-star").has_css_class ("rating-summary-high"));
     assert (!own_has_label (control, "Your rating: 7"));
 }
 

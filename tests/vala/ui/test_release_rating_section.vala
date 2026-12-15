@@ -25,7 +25,7 @@ private Gtk.Widget? find_descendant (Gtk.Widget root, GLib.Type type) {
 
 private Gtk.Image? find_icon (Gtk.Widget root, string resource) {
     var image = root as Gtk.Image;
-    if (image != null && image.resource == resource) {
+    if (image != null && image.name == resource) {
         return image;
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
@@ -167,7 +167,7 @@ private void test_zero_votes_has_no_average () {
     assert (section.visible);
     assert (has_label (section, "No ratings yet"));
     assert (!has_label (section, "0.0"));
-    assert (find_icon (section, "/net/armatik/Kitsune/starred-symbolic.svg").has_css_class ("rating-summary-neutral"));
+    assert (find_icon (section, "community-rating-star").has_css_class ("rating-summary-neutral"));
 }
 
 private void test_compact_summary_is_background_free () {
@@ -184,8 +184,11 @@ private void test_compact_summary_is_background_free () {
     var icon = find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg");
     assert (icon == null);
     assert (button.has_css_class ("rating-summary-high"));
-    var star = find_icon (section, "/net/armatik/Kitsune/starred-symbolic.svg");
+    var star = find_icon (section, "community-rating-star");
     assert (star != null && star.has_css_class ("rating-community-star"));
+    var paintable = Gtk.IconTheme.get_for_display (Gdk.Display.get_default ()).lookup_icon (
+        "net.armatik.Kitsune.starred-symbolic", null, 16, 1, Gtk.TextDirection.NONE, 0);
+    assert (paintable is Gtk.SymbolicPaintable);
     assert (section.margin_top == 0 && section.margin_bottom == 0);
     assert (section.margin_start == 0 && section.margin_end == 0);
     assert (button.margin_top == 0 && button.margin_bottom == 0);

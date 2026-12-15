@@ -48,7 +48,9 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             css_classes = { "dim-label", "caption" }
         };
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-        community_star = new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg");
+        community_star = new Gtk.Image.from_icon_name ("net.armatik.Kitsune.starred-symbolic") {
+            name = "community-rating-star"
+        };
         summary.append (community_star);
         summary.append (average_label);
         summary.append (votes_label);

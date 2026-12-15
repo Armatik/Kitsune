@@ -45,6 +45,8 @@ public class Kitsune.ValaApplication : Adw.Application {
             return;
         }
         kitsune_vala_resources_register_resource ();
+        Gtk.IconTheme.get_for_display (Gdk.Display.get_default ())
+            .add_resource_path ("/net/armatik/Kitsune/icons");
         resources_registered = true;
     }
 
