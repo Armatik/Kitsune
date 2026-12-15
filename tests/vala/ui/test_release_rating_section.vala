@@ -107,32 +107,10 @@ private void assert_ten_vertical_columns (Gtk.Widget container, bool bottom_shee
     assert (bars.get (8).fraction == 1.0);
 }
 
-private Adw.BottomSheet? find_bottom_sheet_in (Gtk.Widget root) {
-    Adw.BottomSheet? found = root as Adw.BottomSheet;
-    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
-        var nested = find_bottom_sheet_in (child);
-        if (nested != null) {
-            found = nested;
-        }
-    }
-    return found;
-}
-
-private Adw.BottomSheet? find_bottom_sheet (Gtk.Widget host) {
-    Adw.BottomSheet? current = null;
-    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
-        var sheet = find_bottom_sheet_in (toplevel);
-        if (sheet != null && sheet.open) {
-            current = sheet;
-        }
-    }
-    return current;
-}
-
 private Adw.Dialog? find_bottom_sheet_dialog (Gtk.Widget host) {
     foreach (var toplevel in Gtk.Window.list_toplevels ()) {
         var dialog = find_descendant (toplevel, typeof (Adw.Dialog)) as Adw.Dialog;
-        if (dialog != null && find_descendant (dialog, typeof (Adw.BottomSheet)) != null) {
+        if (dialog != null && dialog.get_mapped ()) {
             return dialog;
         }
     }
@@ -257,20 +235,14 @@ private void test_narrow_bottom_sheet_is_modal () {
     var button = find_rating_button (section);
     assert (button != null);
     button.clicked ();
-    assert (spin_until (() => {
-        var opened = find_bottom_sheet (window);
-        return opened != null && opened.visible;
-    }));
+    assert (spin_until (() => find_bottom_sheet_dialog (window) != null));
     assert (find_descendant (section, typeof (Gtk.Popover)) == null);
-    var sheet = find_bottom_sheet (window);
-    assert (sheet != null);
-    assert (sheet.visible);
-    assert (sheet.modal);
-    assert (sheet.full_width);
-    assert (sheet.show_drag_handle);
-    assert (has_label (sheet, "ANILIBERTY RATING"));
-    assert (!has_label (sheet, "AniLiberty rating"));
-    var content = sheet.sheet as Gtk.Box;
+    var dialog = find_bottom_sheet_dialog (window);
+    assert (dialog.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
+    assert (!(dialog.child is Adw.BottomSheet));
+    assert (has_label (dialog, "ANILIBERTY RATING"));
+    assert (!has_label (dialog, "AniLiberty rating"));
+    var content = dialog.child as Gtk.Box;
     assert (content != null);
     var heading = content.get_first_child () as Gtk.Label;
     assert (heading != null && heading.label == "ANILIBERTY RATING");
@@ -283,11 +255,11 @@ private void test_narrow_bottom_sheet_is_modal () {
         out minimum_baseline, out natural_baseline);
     GLib.print ("Narrow distribution natural width: %d px\n", natural_width);
     assert (natural_width <= 350);
-    assert_ten_vertical_columns (sheet, true);
+    assert_ten_vertical_columns (dialog, true);
     assert (content.margin_top == 0);
     assert (content.margin_start == 8 && content.margin_end == 8);
     assert (content.margin_bottom == 0);
-    sheet.open = false;
+    dialog.close ();
     assert (spin_until (() => find_bottom_sheet_dialog (window) == null));
     window.destroy ();
 }
@@ -301,24 +273,19 @@ private void test_narrow_bottom_sheet_reopens_after_external_dismissal () {
     window.present ();
     var button = find_rating_button (section);
     button.clicked ();
-    assert (spin_until (() => {
-        var opened = find_bottom_sheet (window);
-        return opened != null && opened.visible;
-    }));
+    assert (spin_until (() => find_bottom_sheet_dialog (window) != null));
     var dialog = find_bottom_sheet_dialog (window);
     assert (dialog != null);
     dialog.close ();
-    assert (spin_until (() => find_bottom_sheet (window) == null));
+    assert (spin_until (() => find_bottom_sheet_dialog (window) == null));
     button.clicked ();
-    assert (spin_until (() => {
-        var reopened = find_bottom_sheet (window);
-        return reopened != null && reopened.visible;
-    }));
-    var sheet = find_bottom_sheet (window);
-    assert_ten_vertical_columns (sheet, true);
+    assert (spin_until (() => find_bottom_sheet_dialog (window) != null));
+    dialog = find_bottom_sheet_dialog (window);
+    assert (!(dialog.child is Adw.BottomSheet));
+    assert_ten_vertical_columns (dialog, true);
     dialog = find_bottom_sheet_dialog (window);
     dialog.close ();
-    assert (spin_until (() => find_bottom_sheet (window) == null));
+    assert (spin_until (() => find_bottom_sheet_dialog (window) == null));
     section.set_narrow (false);
     window.destroy ();
 }
@@ -333,7 +300,7 @@ private void test_mode_switch_cancels_pending_bottom_sheet () {
     find_rating_button (section).clicked ();
     section.set_narrow (false);
     spin_for (100);
-    assert (find_bottom_sheet (window) == null);
+    assert (find_bottom_sheet_dialog (window) == null);
     window.destroy ();
 }
 

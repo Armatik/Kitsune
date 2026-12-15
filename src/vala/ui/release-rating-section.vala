@@ -12,7 +12,6 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private Gtk.Label average_label;
     private Gtk.Label votes_label;
     private Gtk.Popover? popover = null;
-    private Adw.BottomSheet? bottom_sheet = null;
     private Adw.Dialog? bottom_sheet_dialog = null;
     private bool narrow = false;
 
@@ -73,25 +72,15 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             return;
         }
         if (narrow) {
-            if (bottom_sheet != null) {
+            if (bottom_sheet_dialog != null) {
                 return;
             }
-            var sheet = new Adw.BottomSheet () {
-                modal = true,
-                full_width = true,
-                show_drag_handle = true,
-                content = new Gtk.Box (Gtk.Orientation.VERTICAL, 0),
-                sheet = distribution_widget (true)
-            };
             var dialog = new Adw.Dialog () {
-                child = sheet,
+                child = distribution_widget (true),
                 presentation_mode = Adw.DialogPresentationMode.BOTTOM_SHEET
             };
-            bottom_sheet = sheet;
             bottom_sheet_dialog = dialog;
             connect_bottom_sheet_closed (dialog, this);
-            connect_bottom_sheet_state (sheet, dialog, this);
-            sheet.open = true;
             dialog.present (this);
             return;
         }
@@ -135,29 +124,11 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         });
     }
 
-    private static void connect_bottom_sheet_state (Adw.BottomSheet sheet, Adw.Dialog dialog,
-            ReleaseRatingSection section) {
-        var weak_dialog = GLib.WeakRef (dialog);
-        var weak_section = GLib.WeakRef (section);
-        sheet.notify["open"].connect (() => {
-            var target = weak_section.get () as ReleaseRatingSection;
-            var owner = weak_dialog.get () as Adw.Dialog;
-            if (target != null && owner != null && !sheet.open && target.bottom_sheet_dialog == owner) {
-                if (owner.get_mapped ()) {
-                    owner.close ();
-                } else {
-                    cancel_pending_dialog (owner);
-                }
-            }
-        });
-    }
-
     private void on_bottom_sheet_closed (Adw.Dialog closed) {
         if (bottom_sheet_dialog != closed) {
             return;
         }
         bottom_sheet_dialog = null;
-        bottom_sheet = null;
     }
 
     private static void cancel_pending_dialog (Adw.Dialog dialog) {
@@ -236,13 +207,8 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
                 opened_popover.unparent ();
             }
         }
-        var sheet = bottom_sheet;
         var dialog = bottom_sheet_dialog;
-        bottom_sheet = null;
         bottom_sheet_dialog = null;
-        if (sheet != null) {
-            sheet.open = false;
-        }
         if (dialog != null) {
             if (dialog.get_mapped ()) {
                 dialog.close ();

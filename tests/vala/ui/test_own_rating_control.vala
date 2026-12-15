@@ -145,32 +145,10 @@ private void own_collect_score_buttons (Gtk.Widget root, GLib.GenericArray<Gtk.B
     }
 }
 
-private Adw.BottomSheet? own_find_bottom_sheet (Gtk.Widget root) {
-    Adw.BottomSheet? found = root as Adw.BottomSheet;
-    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
-        var nested = own_find_bottom_sheet (child);
-        if (nested != null) {
-            found = nested;
-        }
-    }
-    return found;
-}
-
-private Adw.BottomSheet? own_bottom_sheet () {
-    Adw.BottomSheet? current = null;
-    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
-        var sheet = own_find_bottom_sheet (toplevel);
-        if (sheet != null && sheet.open) {
-            current = sheet;
-        }
-    }
-    return current;
-}
-
-private Adw.Dialog? own_bottom_sheet_dialog () {
+private Adw.Dialog? own_editor_dialog () {
     foreach (var toplevel in Gtk.Window.list_toplevels ()) {
         var dialog = own_find_descendant (toplevel, typeof (Adw.Dialog)) as Adw.Dialog;
-        if (dialog != null && own_find_descendant (dialog, typeof (Adw.BottomSheet)) != null) {
+        if (dialog != null && dialog.get_mapped ()) {
             return dialog;
         }
     }
@@ -222,7 +200,7 @@ private Adw.ApplicationWindow own_show (Kitsune.OwnRatingControl control, int wi
 
 private void own_open_editor (Kitsune.OwnRatingControl control) {
     own_summary_button (control).clicked ();
-    assert (own_spin_until (() => own_score_button (control, 7) != null || own_bottom_sheet () != null));
+    assert (own_spin_until (() => own_score_button (control, 7) != null || own_editor_dialog () != null));
 }
 
 private void test_anonymous_click_requests_login_toast_without_get () {
@@ -267,7 +245,7 @@ private void test_selecting_score_posts_and_keeps_optimistic_value () {
     var window = own_show (control);
     assert (own_spin_until (() => endpoints.get_requests == 1));
     own_open_editor (control);
-    own_score_button (control, 7).clicked ();
+    own_score_button (own_editor_dialog (), 7).clicked ();
     assert (own_has_label (control, "Your rating: ★ 7"));
     assert (own_spin_until (() => endpoints.post_requests == 1));
     assert (endpoints.request_body == "{\"score\":7}");
@@ -283,7 +261,7 @@ private void test_selecting_current_score_deletes () {
     var window = own_show (control);
     assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "Your rating: ★ 7")));
     own_open_editor (control);
-    own_score_button (control, 7).clicked ();
+    own_score_button (own_editor_dialog (), 7).clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
     assert (own_has_label (control, "Your rating: ★ —"));
     assert (endpoints.post_requests == 0);
@@ -300,7 +278,7 @@ private void test_failed_optimistic_update_rolls_back () {
     control.toast_requested.connect ((value) => { toast = value; });
     assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4")));
     own_open_editor (control);
-    own_score_button (control, 7).clicked ();
+    own_score_button (own_editor_dialog (), 7).clicked ();
     assert (own_has_label (control, "Your rating: ★ 7"));
     assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4") && toast != null));
     assert (toast.title == "Failed to save rating");
@@ -317,22 +295,25 @@ private void test_authorization_failure_restores_score_and_requests_login () {
     control.toast_requested.connect ((value) => { toast = value; });
     assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4")));
     own_open_editor (control);
-    own_score_button (control, 7).clicked ();
+    own_score_button (own_editor_dialog (), 7).clicked ();
     assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4") && toast != null));
     assert (toast.title == "Sign in to rate releases");
     window.destroy ();
 }
 
-private void test_desktop_popover_has_one_row_and_focus_preview () {
+private void test_desktop_dialog_has_one_row_and_focus_preview () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
     var window = own_show (control);
     assert (own_spin_until (() => endpoints.get_requests == 1));
     own_open_editor (control);
-    var popover = own_find_descendant (control, typeof (Gtk.Popover)) as Gtk.Popover;
-    assert (popover != null && popover.visible);
+    var dialog = own_editor_dialog ();
+    assert (dialog != null);
+    assert (dialog.presentation_mode == Adw.DialogPresentationMode.FLOATING);
+    assert (own_find_descendant (control, typeof (Gtk.Popover)) == null);
+    assert (!(dialog.child is Adw.BottomSheet));
     var stars = new GLib.GenericArray<Gtk.Button> ();
-    own_collect_score_buttons (popover, stars);
+    own_collect_score_buttons (dialog, stars);
     assert (stars.length == 10);
     var row = stars.get (0).get_parent () as Gtk.Box;
     assert (row != null && row.orientation == Gtk.Orientation.HORIZONTAL);
@@ -346,11 +327,11 @@ private void test_desktop_popover_has_one_row_and_focus_preview () {
             GLib.Signal.emit_by_name (motion, "enter", 0.0, 0.0);
         }
     }
-    assert (own_has_label (popover, "7/10 · Good"));
+    assert (own_has_label (dialog, "7/10 · Good"));
     window.set_focus (stars.get (6));
-    assert (own_has_label (popover, "7/10 · Good"));
+    assert (own_has_label (dialog, "7/10 · Good"));
     window.set_focus (null);
-    popover.popdown ();
+    dialog.close ();
     window.destroy ();
 }
 
@@ -361,18 +342,17 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     var window = own_show (control, 360);
     assert (own_spin_until (() => endpoints.get_requests == 1));
     own_summary_button (control).clicked ();
-    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
-    var sheet = own_bottom_sheet ();
-    assert (sheet.modal);
-    assert (sheet.full_width);
-    assert (sheet.show_drag_handle);
-    assert (!own_has_label (sheet, "Rate release"));
-    assert (own_has_label (sheet, "Fixture release"));
-    assert (own_score_button (sheet, 0) == null);
-    own_score_button (sheet, 8).clicked ();
+    assert (own_spin_until (() => own_editor_dialog () != null));
+    var dialog = own_editor_dialog ();
+    assert (dialog.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
+    assert (!(dialog.child is Adw.BottomSheet));
+    assert (!own_has_label (dialog, "Rate release"));
+    assert (own_has_label (dialog, "Fixture release"));
+    assert (own_score_button (dialog, 0) == null);
+    own_score_button (dialog, 8).clicked ();
     assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
     assert (own_has_label (control, "Your rating: ★ 7"));
-    var confirm = own_labeled_button (sheet, "Set rating");
+    var confirm = own_labeled_button (dialog, "Set rating");
     assert (confirm != null && confirm.has_css_class ("suggested-action"));
     confirm.clicked ();
     assert (own_spin_until (() => endpoints.post_requests == 1));
@@ -380,8 +360,8 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     assert (own_has_label (control, "Your rating: ★ 7"));
     endpoints.release_delayed (200);
     own_summary_button (control).clicked ();
-    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
-    var remove = own_labeled_button (own_bottom_sheet (), "Remove rating");
+    assert (own_spin_until (() => own_editor_dialog () != null));
+    var remove = own_labeled_button (own_editor_dialog (), "Remove rating");
     assert (remove != null && remove.sensitive);
     remove.clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
@@ -389,21 +369,25 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     window.destroy ();
 }
 
-private void test_narrow_sheet_dismissal_closes_dialog_and_reopens () {
+private void test_dialog_dismissal_reopens_and_switches_presentation () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
     control.set_narrow (true);
     var window = own_show (control, 360);
     assert (own_spin_until (() => endpoints.get_requests == 1));
     own_summary_button (control).clicked ();
-    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
-    var sheet = own_bottom_sheet ();
-    sheet.open = false;
-    assert (own_spin_until (() => own_bottom_sheet_dialog () == null));
+    assert (own_spin_until (() => own_editor_dialog () != null));
+    var dialog = own_editor_dialog ();
+    dialog.close ();
+    assert (own_spin_until (() => own_editor_dialog () == null));
+    control.set_narrow (false);
     own_summary_button (control).clicked ();
-    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
-    own_bottom_sheet ().open = false;
-    assert (own_spin_until (() => own_bottom_sheet_dialog () == null));
+    assert (own_spin_until (() => own_editor_dialog () != null));
+    dialog = own_editor_dialog ();
+    assert (dialog.presentation_mode == Adw.DialogPresentationMode.FLOATING);
+    assert (!(dialog.child is Adw.BottomSheet));
+    dialog.close ();
+    assert (own_spin_until (() => own_editor_dialog () == null));
     window.destroy ();
 }
 
@@ -419,7 +403,7 @@ private void test_personal_vote_does_not_mutate_aggregate () {
     var window = own_show (control);
     assert (own_spin_until (() => own_has_label (control, "Your rating: ★ 4")));
     own_open_editor (control);
-    own_score_button (control, 7).clicked ();
+    own_score_button (own_editor_dialog (), 7).clicked ();
     assert (own_spin_until (() => endpoints.post_requests == 1));
     assert (own_has_label (aggregate, "★ 8.5"));
     assert (own_has_label (aggregate, "6 votes"));
@@ -450,9 +434,9 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/delete-current", test_selecting_current_score_deletes);
     Test.add_func ("/own-rating/rollback", test_failed_optimistic_update_rolls_back);
     Test.add_func ("/own-rating/authorization-rollback", test_authorization_failure_restores_score_and_requests_login);
-    Test.add_func ("/own-rating/desktop-one-row-preview", test_desktop_popover_has_one_row_and_focus_preview);
+    Test.add_func ("/own-rating/desktop-one-row-preview", test_desktop_dialog_has_one_row_and_focus_preview);
     Test.add_func ("/own-rating/narrow-preview-confirm-delete", test_narrow_bottom_sheet_previews_then_confirms);
-    Test.add_func ("/own-rating/narrow-dismissal-reopen", test_narrow_sheet_dismissal_closes_dialog_and_reopens);
+    Test.add_func ("/own-rating/dismissal-reopen-mode-switch", test_dialog_dismissal_reopens_and_switches_presentation);
     Test.add_func ("/own-rating/aggregate-independent", test_personal_vote_does_not_mutate_aggregate);
     Test.add_func ("/own-rating/dispose", test_dispose_cancels_and_ignores_delayed_response);
     return Test.run ();

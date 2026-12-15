@@ -23,9 +23,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private GLib.Cancellable? request_cancellable = null;
     private Gtk.Button summary_button;
     private Gtk.Label summary_label;
-    private Gtk.Popover? popover = null;
-    private Adw.BottomSheet? bottom_sheet = null;
-    private Adw.Dialog? bottom_sheet_dialog = null;
+    private Adw.Dialog? editor_dialog = null;
 
     public OwnRatingControl (Kitsune.ApiClient client, Release release, ImageLoader image_loader) {
         Object (orientation: Gtk.Orientation.HORIZONTAL);
@@ -203,39 +201,26 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             toast_requested (toast);
             return;
         }
+        if (editor_dialog != null) {
+            return;
+        }
+        Gtk.Widget editor;
         if (narrow) {
-            if (bottom_sheet != null) {
-                return;
-            }
-            var editor = new MobileRatingEditor (release, image_loader, own_score);
-            connect_mobile_editor (this, editor);
-            var sheet = new Adw.BottomSheet () {
-                modal = true,
-                full_width = true,
-                show_drag_handle = true,
-                content = new Gtk.Box (Gtk.Orientation.VERTICAL, 0),
-                sheet = editor
-            };
-            var dialog = new Adw.Dialog () {
-                child = sheet,
-                presentation_mode = Adw.DialogPresentationMode.BOTTOM_SHEET
-            };
-            bottom_sheet = sheet;
-            bottom_sheet_dialog = dialog;
-            connect_bottom_sheet_closed (dialog, this);
-            connect_bottom_sheet_state (sheet, dialog, this);
-            sheet.open = true;
-            dialog.present (this);
-            return;
+            var mobile_editor = new MobileRatingEditor (release, image_loader, own_score);
+            connect_mobile_editor (this, mobile_editor);
+            editor = mobile_editor;
+        } else {
+            editor = editor_widget ();
         }
-        if (popover != null) {
-            return;
-        }
-        var opened = new Gtk.Popover () { child = editor_widget () };
-        popover = opened;
-        connect_popover_closed (opened, this);
-        opened.set_parent (summary_button);
-        opened.popup ();
+        var dialog = new Adw.Dialog () {
+            child = editor,
+            presentation_mode = narrow
+                ? Adw.DialogPresentationMode.BOTTOM_SHEET
+                : Adw.DialogPresentationMode.FLOATING
+        };
+        editor_dialog = dialog;
+        connect_dialog_closed (dialog, this);
+        dialog.present (this);
     }
 
     private static void connect_mobile_editor (OwnRatingControl control, MobileRatingEditor editor) {
@@ -352,59 +337,14 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         }
     }
 
-    private static void connect_popover_closed (Gtk.Popover popover, OwnRatingControl control) {
-        var weak_control = GLib.WeakRef (control);
-        popover.closed.connect (() => {
-            var target = weak_control.get () as OwnRatingControl;
-            if (target != null) {
-                target.on_popover_closed (popover);
-            }
-        });
-    }
-
-    private void on_popover_closed (Gtk.Popover closed) {
-        if (popover != closed) {
-            return;
-        }
-        popover = null;
-        if (closed.get_parent () != null) {
-            closed.unparent ();
-        }
-    }
-
-    private static void connect_bottom_sheet_closed (Adw.Dialog dialog, OwnRatingControl control) {
+    private static void connect_dialog_closed (Adw.Dialog dialog, OwnRatingControl control) {
         var weak_control = GLib.WeakRef (control);
         dialog.closed.connect (() => {
             var target = weak_control.get () as OwnRatingControl;
-            if (target != null) {
-                target.on_bottom_sheet_closed (dialog);
+            if (target != null && target.editor_dialog == dialog) {
+                target.editor_dialog = null;
             }
         });
-    }
-
-    private static void connect_bottom_sheet_state (Adw.BottomSheet sheet, Adw.Dialog dialog,
-            OwnRatingControl control) {
-        var weak_dialog = GLib.WeakRef (dialog);
-        var weak_control = GLib.WeakRef (control);
-        sheet.notify["open"].connect (() => {
-            var target = weak_control.get () as OwnRatingControl;
-            var owner = weak_dialog.get () as Adw.Dialog;
-            if (target != null && owner != null && !sheet.open && target.bottom_sheet_dialog == owner) {
-                if (owner.get_mapped ()) {
-                    owner.close ();
-                } else {
-                    cancel_pending_dialog (owner);
-                }
-            }
-        });
-    }
-
-    private void on_bottom_sheet_closed (Adw.Dialog closed) {
-        if (bottom_sheet_dialog != closed) {
-            return;
-        }
-        bottom_sheet_dialog = null;
-        bottom_sheet = null;
     }
 
     private static void cancel_pending_dialog (Adw.Dialog dialog) {
@@ -418,21 +358,8 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     }
 
     private void close_editor () {
-        var opened_popover = popover;
-        popover = null;
-        if (opened_popover != null) {
-            opened_popover.popdown ();
-            if (opened_popover.get_parent () != null) {
-                opened_popover.unparent ();
-            }
-        }
-        var sheet = bottom_sheet;
-        var dialog = bottom_sheet_dialog;
-        bottom_sheet = null;
-        bottom_sheet_dialog = null;
-        if (sheet != null) {
-            sheet.open = false;
-        }
+        var dialog = editor_dialog;
+        editor_dialog = null;
         if (dialog != null) {
             if (dialog.get_mapped ()) {
                 dialog.close ();
