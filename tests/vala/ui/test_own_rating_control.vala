@@ -387,6 +387,42 @@ private void test_narrow_placeholder_deletes_existing_rating () {
     window.destroy ();
 }
 
+private void test_narrow_carousel_geometry_in_real_dialog () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints);
+    control.set_narrow (true);
+    var window = own_show (control, 360);
+    assert (own_spin_until (() => endpoints.get_requests == 1));
+    own_summary_button (control).clicked ();
+    assert (own_spin_until (() => own_editor_dialog () != null));
+    own_spin_for (400);
+    var dialog = own_editor_dialog ();
+    var left = own_score_button (dialog, 6);
+    var center = own_score_button (dialog, 7);
+    var right = own_score_button (dialog, 8);
+    double left_x = 0;
+    double left_y = 0;
+    double center_x = 0;
+    double center_y = 0;
+    double right_x = 0;
+    double right_y = 0;
+    left.translate_coordinates (dialog, 0, 0, out left_x, out left_y);
+    center.translate_coordinates (dialog, 0, 0, out center_x, out center_y);
+    right.translate_coordinates (dialog, 0, 0, out right_x, out right_y);
+    double left_center = left_x + left.get_allocated_width () / 2.0;
+    double middle = center_x + center.get_allocated_width () / 2.0;
+    double right_center = right_x + right.get_allocated_width () / 2.0;
+    assert ((middle - left_center) - (right_center - middle) <= 2.0);
+    assert ((right_center - middle) - (middle - left_center) <= 2.0);
+    var label = center.child as Gtk.Label;
+    double label_x = 0;
+    double label_y = 0;
+    label.translate_coordinates (center, 0, 0, out label_x, out label_y);
+    assert (label_y >= 0);
+    assert (label_y + label.get_allocated_height () <= center.get_allocated_height ());
+    window.destroy ();
+}
+
 private void test_dialog_dismissal_reopens_and_switches_presentation () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
@@ -455,6 +491,7 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/desktop-one-row-preview", test_desktop_dialog_has_one_row_and_focus_preview);
     Test.add_func ("/own-rating/narrow-preview-confirm-delete", test_narrow_bottom_sheet_previews_then_confirms);
     Test.add_func ("/own-rating/narrow-placeholder-delete", test_narrow_placeholder_deletes_existing_rating);
+    Test.add_func ("/own-rating/narrow-dialog-geometry", test_narrow_carousel_geometry_in_real_dialog);
     Test.add_func ("/own-rating/dismissal-reopen-mode-switch", test_dialog_dismissal_reopens_and_switches_presentation);
     Test.add_func ("/own-rating/aggregate-independent", test_personal_vote_does_not_mutate_aggregate);
     Test.add_func ("/own-rating/dispose", test_dispose_cancels_and_ignores_delayed_response);

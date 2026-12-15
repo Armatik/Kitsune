@@ -35,7 +35,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         .rating-confirm-neutral { background: @headerbar_bg_color; }
         .own-rating-low { color: @error_color; }
         .own-rating-neutral { color: alpha(@window_fg_color, 0.6); }
-        .own-rating-high { color: @success_color; }
+        .own-rating-high { color: @success_color; text-shadow: none; }
         .rating-number-glow-8 { text-shadow: 0 0 8px alpha(@success_color, 0.22); }
         .rating-number-glow-9 {
             text-shadow: 0 0 16px alpha(@success_color, 0.8), 0 0 30px alpha(@success_color, 0.4);
@@ -119,14 +119,14 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             add_score_style (button, score);
             connect_score (this, button, score);
             score_buttons.add (button);
-            var page = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
-                width_request = 112,
-                height_request = 112,
-                css_classes = { "rating-score-page" }
-            };
             button.halign = Gtk.Align.CENTER;
             button.valign = Gtk.Align.CENTER;
-            page.append (button);
+            var page = new Gtk.CenterBox () {
+                width_request = 112,
+                height_request = 128,
+                center_widget = button,
+                css_classes = { "rating-score-page" }
+            };
             carousel.append (page);
         }
         connect_carousel (this, carousel);
@@ -168,6 +168,8 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             width_request = poster.width_request,
             height_request = poster.height_request,
             content_fit = poster.content_fit,
+            overflow = Gtk.Overflow.HIDDEN,
+            css_classes = { "rating-poster" },
             can_target = false
         };
         overlay.set_child (glow);

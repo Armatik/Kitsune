@@ -240,6 +240,8 @@ private void test_ambilight_strengthens_for_high_scores () {
     var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 7);
     var glow = mobile_ambilight (editor);
     assert (glow != null && glow.content_fit == Gtk.ContentFit.CONTAIN);
+    assert (glow.overflow == Gtk.Overflow.HIDDEN);
+    assert (glow.has_css_class ("rating-poster"));
     assert (!glow.has_css_class ("rating-ambilight-8"));
     assert (!glow.has_css_class ("rating-ambilight-9"));
     assert (!glow.has_css_class ("rating-ambilight-10"));
@@ -342,7 +344,10 @@ private void test_carousel_scales_smoothly_with_position () {
     assert (second.width_request == 104);
     assert (first.width_request == 56);
     assert (second.get_parent ().width_request == 112);
+    assert (second.get_parent ().height_request >= 128);
     assert (first.get_parent ().width_request == 112);
+    assert (second.get_parent () is Gtk.CenterBox);
+    assert (first.get_parent () is Gtk.CenterBox);
     window.destroy ();
 }
 
