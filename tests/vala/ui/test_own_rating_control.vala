@@ -227,7 +227,7 @@ private void test_selecting_current_score_deletes () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
     var window = own_show (control);
-    assert (own_spin_until (() => endpoints.get_requests == 1));
+    assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "Your rating: ★ 7")));
     own_open_editor (control);
     own_score_button (control, 7).clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));

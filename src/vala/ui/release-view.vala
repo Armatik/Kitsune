@@ -178,6 +178,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         setup_episodes_controls ();
         comments_page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         comments_section = new Kitsune.CommentsSection (client, release.id, image_loader);
+        comments_section.comments_count_changed.connect ((count) => {
+            release.comments_count = count;
+            rebuild_tabs ();
+        });
         comments_section.set_closed (release.is_comments_closed);
         comments_page.append (comments_section);
         tabs_stack.add_titled (comments_page, "comments", _("Comments"));

@@ -5,15 +5,20 @@ private class CommentsEndpoints : Object {
     internal string base_url;
     internal string first_page = "";
     internal string next_page = "";
+    internal string third_page = "";
     internal string replies_page = "";
+    internal string replies_next_page = "";
     internal bool fail_first = false;
+    internal bool fail_next_once = false;
     internal bool delay_page = false;
     internal bool delay_avatar = false;
     internal bool delay_replies = false;
     internal bool reply_disconnected = false;
     internal int page_requests = 0;
     internal int next_requests = 0;
+    internal int third_requests = 0;
     internal int replies_requests = 0;
+    internal int replies_next_requests = 0;
     internal int create_requests = 0;
     internal int like_requests = 0;
     internal uint create_status = 200;
@@ -136,8 +141,19 @@ private class CommentsEndpoints : Object {
             page_requests++;
             if (query != null && query.lookup ("cursor") == "next-cursor") {
                 next_requests++;
+                if (fail_next_once) {
+                    fail_next_once = false;
+                    message.set_status (500, null);
+                    return;
+                }
                 message.set_status (200, null);
                 message.set_response ("application/json", Soup.MemoryUse.COPY, next_page.data);
+                return;
+            }
+            if (query != null && query.lookup ("cursor") == "third-cursor") {
+                third_requests++;
+                message.set_status (200, null);
+                message.set_response ("application/json", Soup.MemoryUse.COPY, third_page.data);
                 return;
             }
             if (delay_page) {
@@ -156,6 +172,12 @@ private class CommentsEndpoints : Object {
             return;
         }
         if (path == "/anime/releases/42/comments/root-uuid/replies") {
+            if (query != null && query.lookup ("cursor") == "replies-cursor") {
+                replies_next_requests++;
+                message.set_status (200, null);
+                message.set_response ("application/json", Soup.MemoryUse.COPY, replies_next_page.data);
+                return;
+            }
             replies_requests++;
             if (delay_replies) {
                 delayed_replies = message;
@@ -763,6 +785,86 @@ private void test_dispose_cancels_delayed_create () {
     assert (weak.get () == null);
 }
 
+private void test_replies_automatically_load_cursor_pages_with_dedup () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = """
+{"data":[{"id":"root-uuid","message":"root","replies_count":4,"author":{"nickname":"Alice"},"replies":[{"id":"embedded","message":"embedded","author":{"nickname":"Bob"},"replies":[]}]}],"meta":{"next":null,"has_more":false,"comments_count":5}}
+""";
+    endpoints.replies_page = """
+{"data":[{"id":"embedded","message":"embedded","author":{"nickname":"Bob"},"replies":[]},{"id":"reply-one","message":"reply one","author":{"nickname":"Bob"},"replies":[]}],"meta":{"next":"replies-cursor","has_more":true,"comments_count":4}}
+""";
+    endpoints.replies_next_page = """
+{"data":[{"id":"reply-one","message":"reply one","author":{"nickname":"Bob"},"replies":[]},{"id":"reply-two","message":"reply two","author":{"nickname":"Bob"},"replies":[]}],"meta":{"next":null,"has_more":false,"comments_count":4}}
+""";
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => find_button_widget (section, "Show replies") != null));
+    find_button_widget (section, "Show replies").clicked ();
+    assert (spin_until (() => endpoints.replies_next_requests == 1 && has_text (section, "reply two")));
+    assert (endpoints.replies_requests == 1);
+    assert (text_occurrences (section, "embedded") == 1);
+    assert (text_occurrences (section, "reply one") == 1);
+    assert (text_occurrences (section, "reply two") == 1);
+    section.dispose ();
+}
+
+private void test_failed_load_more_can_retry_same_cursor () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = one_page ("first", "first root").replace (
+        "\"next\":null,\"has_more\":false", "\"next\":\"next-cursor\",\"has_more\":true");
+    endpoints.next_page = one_page ("second", "second root");
+    endpoints.fail_next_once = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => {
+        var button = find_button_widget (section, "Load more");
+        return button != null && button.visible;
+    }));
+    var more = find_button_widget (section, "Load more");
+    more.clicked ();
+    assert (spin_until (() => endpoints.next_requests == 1 && has_text (section, "Failed to load comments")));
+    assert (more.visible && more.sensitive);
+    more.clicked ();
+    assert (spin_until (() => endpoints.next_requests == 2 && has_text (section, "second root")));
+    section.dispose ();
+}
+
+private void test_reconcile_retains_later_roots_and_next_cursor () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = one_page ("first", "first root").replace (
+        "\"next\":null,\"has_more\":false", "\"next\":\"next-cursor\",\"has_more\":true");
+    endpoints.next_page = one_page ("second", "second root").replace (
+        "\"next\":null,\"has_more\":false", "\"next\":\"third-cursor\",\"has_more\":true");
+    endpoints.third_page = one_page ("third", "third root");
+    endpoints.returned_comment = returned_comment ("created", "created root");
+    endpoints.reconciled_page = "{\"data\":[" +
+        returned_comment ("created", "created root") + "," +
+        returned_comment ("first", "first root") +
+        "],\"meta\":{\"next\":\"next-cursor\",\"has_more\":true,\"comments_count\":4}}";
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "fixture-token";
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => {
+        var button = find_button_widget (section, "Load more");
+        return button != null && button.visible;
+    }));
+    find_button_widget (section, "Load more").clicked ();
+    assert (spin_until (() => endpoints.next_requests == 1 && has_text (section, "second root")));
+    find_entry_row (section, "Write a comment").text = "new root";
+    find_button_widget (section, "Send").clicked ();
+    assert (spin_until (() => endpoints.page_requests == 3 && has_text (section, "created root")));
+    assert (has_text (section, "first root"));
+    assert (has_text (section, "second root"));
+    var more = find_button_widget (section, "Load more");
+    assert (more != null && more.visible && more.sensitive);
+    more.clicked ();
+    assert (spin_until (() => endpoints.third_requests == 1 && has_text (section, "third root")));
+    assert (text_occurrences (section, "first root") == 1);
+    assert (text_occurrences (section, "second root") == 1);
+    assert (text_occurrences (section, "created root") == 1);
+    section.dispose ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -786,5 +888,8 @@ public int main (string[] args) {
     Test.add_func ("/comments/submit-errors", test_submit_errors);
     Test.add_func ("/comments/like-rollback-double-click", test_like_rollback_and_double_click);
     Test.add_func ("/comments/dispose-create", test_dispose_cancels_delayed_create);
+    Test.add_func ("/comments/replies-cursor-pages", test_replies_automatically_load_cursor_pages_with_dedup);
+    Test.add_func ("/comments/load-more-retry", test_failed_load_more_can_retry_same_cursor);
+    Test.add_func ("/comments/reconcile-retains-tail-cursor", test_reconcile_retains_later_roots_and_next_cursor);
     return Test.run ();
 }

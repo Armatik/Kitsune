@@ -179,16 +179,6 @@ namespace Kitsune {
             }
         }
 
-        public async void delete_comment (int release_id, string comment_id,
-                                           GLib.Object? cancellable = null) throws ApiError {
-            if (release_id <= 0) {
-                throw new ApiError.HTTP_CLIENT ("Valid release ID is required");
-            }
-            var path = "/anime/releases/%d/comments/%s".printf (
-                release_id, GLib.Uri.escape_string (comment_id, null, false));
-            yield transport.request_json ("DELETE", path, null, cancellable);
-        }
-
         public async void set_comment_liked (int release_id, string comment_id, bool liked,
                                               GLib.Object? cancellable = null) throws ApiError {
             if (release_id <= 0) {

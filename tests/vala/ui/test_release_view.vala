@@ -124,6 +124,7 @@ private class ReleaseEndpoints : Object {
     internal int related_requests = 0;
     internal int related_poster_requests = 0;
     internal string release_json = FULL_RELEASE_JSON;
+    internal int comments_count = 0;
     private Soup.ServerMessage? delayed_related_message = null;
     private Soup.ServerMessage? delayed_related_poster_message = null;
 
@@ -170,7 +171,7 @@ private class ReleaseEndpoints : Object {
     private void handle_request (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
         if (path.has_suffix ("/comments")) {
             message.set_status (200, null);
-            string body = "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":0}}";
+            string body = "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":%d}}".printf (comments_count);
             message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             return;
         }
@@ -570,6 +571,27 @@ private void test_comments_tab_count_order_and_closed_state () {
     var window = show_view (view, 400);
     assert (spin_until (() => section.has_css_class ("narrow")));
     window.destroy ();
+}
+
+private void test_comments_tab_refreshes_positive_and_zero_counts () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    endpoints.comments_count = 3;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var json = EMPTY_RELEASE_JSON.replace ("\"id\": 43", "\"id\": 42");
+    var view = new Kitsune.ReleaseView (release_from_json (json), client, test_image_loader ());
+    var toggles = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    var section = find_descendant (view, typeof (Kitsune.CommentsSection)) as Kitsune.CommentsSection;
+    assert (spin_until (() => {
+        var comments = toggles.toggles.get_item (1) as Adw.Toggle;
+        return comments.label == "Comments (3)";
+    }));
+    endpoints.comments_count = 0;
+    section.refresh ();
+    assert (spin_until (() => {
+        var comments = toggles.toggles.get_item (1) as Adw.Toggle;
+        return comments.label == "Comments";
+    }));
 }
 
 private void test_related_loads_and_activates () {
@@ -1241,6 +1263,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);
     Test.add_func ("/release-view/comments-tab", test_comments_tab_count_order_and_closed_state);
+    Test.add_func ("/release-view/comments-tab-refresh-count", test_comments_tab_refreshes_positive_and_zero_counts);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);
     Test.add_func ("/release-view/related-poster-spinner-success", test_related_poster_spinner_hidden_after_success);
     Test.add_func ("/release-view/related-poster-spinner-failure", test_related_poster_spinner_hidden_after_failure);

@@ -561,19 +561,6 @@ private CommentWriteOutcome start_create (Kitsune.ApiClient client, int release_
     return outcome;
 }
 
-private CommentWriteOutcome start_delete (Kitsune.ApiClient client, int release_id, string id) {
-    var outcome = new CommentWriteOutcome ();
-    client.delete_comment.begin (release_id, id, null, (source, result) => {
-        try {
-            client.delete_comment.end (result);
-        } catch (Kitsune.ApiError error) {
-            outcome.error = error;
-        }
-        outcome.completions++;
-    });
-    return outcome;
-}
-
 private CommentWriteOutcome start_like (Kitsune.ApiClient client, int release_id,
                                         string id, bool liked) {
     var outcome = new CommentWriteOutcome ();
@@ -631,15 +618,8 @@ private void test_comment_api_create_body_and_returned_id () {
     }
 }
 
-private void test_comment_api_delete_and_like_routes () {
+private void test_comment_api_like_routes () {
     try {
-        var capture = new RawCommentCapture ();
-        var captured_client = new Kitsune.ApiClient (new Kitsune.ApiTransport (capture.base_url));
-        var removed = wait_write (start_delete (captured_client, 42, "comment /+?&#%"));
-        assert (removed.error == null);
-        assert (capture.request_line ==
-            "DELETE /anime/releases/42/comments/comment%20%2F%2B%3F%26%23%25 HTTP/1.1");
-
         var endpoints = new CommentEndpoints ();
         var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
         var liked = wait_write (start_like (client, 42, "comment-1", true));
@@ -664,8 +644,6 @@ private void test_comment_api_write_validation_is_local () {
             new Kitsune.ApiError.HTTP_CLIENT ("expected"));
         assert_write_error (wait_write (start_create (client, 42, " \n\t ", null, false)),
             new Kitsune.ApiError.HTTP_CLIENT ("expected"));
-        assert_write_error (wait_write (start_delete (client, 0, "id")),
-            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
         assert_write_error (wait_write (start_like (client, 0, "id", true)),
             new Kitsune.ApiError.HTTP_CLIENT ("expected"));
     } catch (GLib.Error error) {
@@ -681,8 +659,6 @@ private void test_comment_api_write_errors_and_malformed_comment () {
             new Kitsune.ApiError.AUTHORIZATION ("expected"));
         assert_write_error (wait_write (start_create (client, 403, "message", null, false)),
             new Kitsune.ApiError.AUTHORIZATION ("expected"));
-        assert_write_error (wait_write (start_delete (client, 404, "id")),
-            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
         assert_write_error (wait_write (start_create (client, 422, "message", null, false)),
             new Kitsune.ApiError.HTTP_CLIENT ("expected"));
         assert_write_error (wait_write (start_like (client, 429, "id", true)),
@@ -697,7 +673,6 @@ private void test_comment_api_write_errors_and_malformed_comment () {
             new Kitsune.ApiError.DECODE ("expected"));
         assert_write_error (wait_write (start_create (client, 3, "message", null, false)),
             new Kitsune.ApiError.DECODE ("expected"));
-        assert (wait_write (start_delete (client, 204, "id")).error == null);
         assert (wait_write (start_like (client, 204, "id", true)).error == null);
     } catch (GLib.Error error) {
         assert_not_reached ();
@@ -716,7 +691,7 @@ public int main (string[] args) {
     Test.add_func ("/comments/api-empty-errors", test_comment_api_empty_and_errors);
     Test.add_func ("/comments/api-cancellation", test_comment_api_cancellation);
     Test.add_func ("/comments/api-create-body-returned-id", test_comment_api_create_body_and_returned_id);
-    Test.add_func ("/comments/api-delete-like-routes", test_comment_api_delete_and_like_routes);
+    Test.add_func ("/comments/api-like-routes", test_comment_api_like_routes);
     Test.add_func ("/comments/api-write-validation", test_comment_api_write_validation_is_local);
     Test.add_func ("/comments/api-write-errors", test_comment_api_write_errors_and_malformed_comment);
     return Test.run ();

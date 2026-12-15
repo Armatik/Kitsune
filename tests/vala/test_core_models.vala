@@ -348,6 +348,53 @@ private void test_release_rating_strict_decoding () {
     }
 }
 
+private void test_rating_int64_overflow_is_rejected_before_narrowing () {
+    string[] invalid = {
+        "{\"votes\":2147483648,\"distribution\":{}}",
+        "{\"votes\":4294967296,\"distribution\":{}}",
+        "{\"votes\":4294967297,\"distribution\":{}}",
+        "{\"votes\":1,\"distribution\":{\"1\":2147483648}}",
+        "{\"votes\":1,\"distribution\":{\"1\":4294967296}}",
+        "{\"votes\":1,\"distribution\":{\"1\":4294967297}}"
+    };
+    foreach (var source in invalid) {
+        try {
+            new Kitsune.ReleaseRating.from_json (parse_json (source));
+            GLib.Test.fail_printf ("accepted overflowing aggregate rating: %s", source);
+        } catch (Kitsune.CoreError error) {
+            assert (error.code == Kitsune.CoreError.DECODE);
+        } catch (GLib.Error error) {
+            assert_not_reached ();
+        }
+    }
+
+    foreach (int64 release_id in new int64[] { 0, -1, 2147483648, 4294967296, 4294967297 }) {
+        try {
+            new Kitsune.OwnRating.from_json (parse_json (
+                "{\"release_id\":%s,\"score\":7}".printf (release_id.to_string ())
+            ));
+            GLib.Test.fail_printf ("accepted invalid release ID: %s", release_id.to_string ());
+        } catch (Kitsune.CoreError error) {
+            assert (error.code == Kitsune.CoreError.DECODE);
+        } catch (GLib.Error error) {
+            assert_not_reached ();
+        }
+    }
+
+    foreach (int64 invalid_score in new int64[] { 2147483648, 4294967296, 4294967297 }) {
+        try {
+            new Kitsune.OwnRating.from_json (parse_json (
+                "{\"release_id\":42,\"score\":%s}".printf (invalid_score.to_string ())
+            ));
+            GLib.Test.fail_printf ("accepted overflowing score: %s", invalid_score.to_string ());
+        } catch (Kitsune.CoreError error) {
+            assert (error.code == Kitsune.CoreError.DECODE);
+        } catch (GLib.Error error) {
+            assert_not_reached ();
+        }
+    }
+}
+
 private void test_non_object_roots_are_rejected () {
     try {
         var root = parse_json ("[]");
@@ -381,6 +428,7 @@ public int main (string[] args) {
     Test.add_func ("/core/release-rating-null", test_release_rating_null_and_distribution);
     Test.add_func ("/core/release-rating-round-trip", test_release_rating_round_trip);
     Test.add_func ("/core/release-rating-strict-decoding", test_release_rating_strict_decoding);
+    Test.add_func ("/core/rating-int64-overflow", test_rating_int64_overflow_is_rejected_before_narrowing);
     Test.add_func ("/core-models/non-object-roots", test_non_object_roots_are_rejected);
     return Test.run ();
 }
