@@ -1276,7 +1276,7 @@ private void test_compact_rating_summary_row () {
     assert (summary.spacing == 8);
     assert (summary.margin_top == 0 && summary.margin_bottom == 0);
     assert (!summary.has_css_class ("card"));
-    assert (summary.has_css_class ("rating-summary-bar"));
+    assert (!summary.has_css_class ("rating-summary-bar"));
     endpoints.fail_release = false;
     int requests_before_refresh = endpoints.release_requests;
     view.refresh ();

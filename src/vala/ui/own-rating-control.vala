@@ -6,7 +6,13 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         .rating-summary-neutral { color: alpha(@window_fg_color, 0.6); }
         .rating-summary-high { color: @success_color; }
         .rating-summary-perfect { color: #ffb21c; }
-        .rating-summary-button { padding: 0; min-height: 0; min-width: 0; }
+        .rating-summary-button {
+            padding: 6px 10px;
+            border-radius: 10px;
+            background: alpha(currentColor, 0.06);
+            transition: background 200ms ease;
+        }
+        .rating-summary-button:hover { background: alpha(currentColor, 0.18); }
     """;
     private static bool css_registered = false;
 

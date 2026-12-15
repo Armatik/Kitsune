@@ -181,7 +181,7 @@ private void test_compact_summary_is_background_free () {
     assert (!button.has_css_class ("card"));
     assert (button.has_css_class ("rating-summary-button"));
     var icon = find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg");
-    assert (icon != null);
+    assert (icon == null);
     assert (button.has_css_class ("rating-summary-high"));
     assert (find_icon (section, "/net/armatik/Kitsune/starred-symbolic.svg") != null);
     assert (section.margin_top == 0 && section.margin_bottom == 0);

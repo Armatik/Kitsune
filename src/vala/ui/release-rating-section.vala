@@ -13,13 +13,18 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             min-width: 36px;
             min-height: 4px;
         }
-        .rating-summary-button { padding: 0; min-height: 0; min-width: 0; }
+        .rating-summary-button {
+            padding: 6px 10px;
+            border-radius: 10px;
+            background: alpha(currentColor, 0.06);
+            transition: background 200ms ease;
+        }
+        .rating-summary-button:hover { background: alpha(currentColor, 0.18); }
     """;
     private static bool css_registered = false;
 
     private ReleaseRating? rating = null;
     private Gtk.Button aggregate_button;
-    private Gtk.Image community_icon;
     private Gtk.Label average_label;
     private Gtk.Label votes_label;
     private Gtk.Popover? popover = null;
@@ -41,8 +46,6 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             css_classes = { "dim-label", "caption" }
         };
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-        community_icon = new Gtk.Image.from_resource ("/net/armatik/Kitsune/rating-community-symbolic.svg");
-        summary.append (community_icon);
         summary.append (new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg"));
         summary.append (average_label);
         summary.append (votes_label);
