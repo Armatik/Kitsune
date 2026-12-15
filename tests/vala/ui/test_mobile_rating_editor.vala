@@ -105,7 +105,7 @@ private void test_release_details_and_poster_fallback () {
     assert (summary.get_first_child () == poster);
     var title = poster.get_next_sibling () as Gtk.Label;
     assert (title != null && title.label == "Fixture release");
-    assert (poster.width_request > 0 && poster.height_request > poster.width_request);
+    assert (poster.width_request >= 140 && poster.height_request > poster.width_request);
     var remove = mobile_find_button (editor, "Remove rating");
     assert (remove != null && !remove.sensitive);
 }
@@ -173,8 +173,8 @@ private void test_native_carousel_keyboard_and_clamping () {
     window.present ();
     var carousel = mobile_find_descendant (editor, typeof (Adw.Carousel)) as Adw.Carousel;
     assert (carousel != null && carousel.interactive);
+    assert (carousel.hexpand && carousel.halign == Gtk.Align.FILL);
     assert (carousel.n_pages == 10);
-    assert (mobile_find_controller (editor, typeof (Gtk.GestureSwipe)) == null);
     mobile_score_button (editor, 2).clicked ();
     assert (mobile_wait_for_position (carousel, 1.0));
     assert (mobile_wait_for_label (editor, "Very bad"));
@@ -186,6 +186,33 @@ private void test_native_carousel_keyboard_and_clamping () {
     assert (mobile_emit_key (editor, 0xff53));
     assert (mobile_wait_for_position (carousel, 1.0));
     assert (mobile_wait_for_label (editor, "Very bad"));
+    window.destroy ();
+}
+
+private void test_carousel_scales_smoothly_with_position () {
+    var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 1);
+    var window = new Adw.ApplicationWindow (null) { default_width = 360, default_height = 640 };
+    window.content = editor;
+    window.present ();
+    var carousel = mobile_find_descendant (editor, typeof (Adw.Carousel)) as Adw.Carousel;
+    var first = mobile_score_button (editor, 1);
+    var second = mobile_score_button (editor, 2);
+    bool intermediate_seen = false;
+    carousel.notify["position"].connect (() => {
+        if (carousel.position > 0.4 && carousel.position < 0.6) {
+            intermediate_seen = true;
+            assert (first.width_request > 56 && first.width_request < 104);
+            assert (second.width_request > 56 && second.width_request < 104);
+            assert ((first.width_request - second.width_request).abs () <= 2);
+        }
+    });
+    second.clicked ();
+    assert (mobile_wait_for_position (carousel, 1.0));
+    assert (intermediate_seen);
+    assert (second.width_request == 104);
+    assert (first.width_request == 56);
+    assert (second.get_parent ().width_request == 112);
+    assert (first.get_parent ().width_request == 112);
     window.destroy ();
 }
 
@@ -240,8 +267,12 @@ private void test_360px_layout_and_dispose () {
         out minimum_baseline, out natural_baseline);
     assert (minimum <= 360 && natural <= 360);
     assert (editor.vexpand);
-    assert (editor.height_request >= 560);
-    assert (editor.margin_top == 0 && editor.margin_bottom == 0);
+    assert (editor.height_request == -1);
+    assert (editor.margin_top == 0 && editor.margin_bottom == 16);
+    var handle = editor.get_first_child () as Gtk.Box;
+    assert (handle != null && handle.has_css_class ("rating-drag-handle"));
+    assert (mobile_find_descendant (editor, typeof (Gtk.ScrolledWindow)) != null);
+    assert (mobile_find_descendant (editor, typeof (Adw.Clamp)) != null);
     assert (mobile_find_descendant (editor, typeof (Adw.Carousel)) != null);
     window.destroy ();
     window = null;
@@ -264,6 +295,7 @@ public int main (string[] args) {
     Test.add_func ("/mobile-rating/empty-poster-preview", test_empty_poster_uses_nonempty_preview);
     Test.add_func ("/mobile-rating/preview-confirm", test_neighbor_selection_is_preview_only_until_confirm);
     Test.add_func ("/mobile-rating/native-carousel-keyboard-clamp", test_native_carousel_keyboard_and_clamping);
+    Test.add_func ("/mobile-rating/carousel-continuous-scale", test_carousel_scales_smoothly_with_position);
     Test.add_func ("/mobile-rating/remove", test_remove_is_separate_from_confirmation);
     Test.add_func ("/mobile-rating/poster-cancellation", test_delayed_poster_is_cancelled_on_dispose);
     Test.add_func ("/mobile-rating/360-dispose", test_360px_layout_and_dispose);
