@@ -6,8 +6,9 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             background: @headerbar_bg_color;
             border-radius: 999px;
             font-weight: 700;
+            padding: 0;
         }
-        .rating-score-neighbor { border-radius: 999px; font-weight: 700; }
+        .rating-score-neighbor { border-radius: 999px; font-weight: 700; padding: 0; }
         .rating-score-page { min-width: 112px; min-height: 112px; }
         .rating-drag-handle {
             background: alpha(@window_fg_color, 0.3);
@@ -15,12 +16,27 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             min-width: 36px;
             min-height: 4px;
         }
+        .rating-poster { border-radius: 12px; }
+        .rating-ambilight-8 {
+            opacity: 0.16;
+            filter: blur(16px) saturate(1.4) brightness(1.05);
+            transform: translateY(5px) scale(1.03);
+        }
+        .rating-ambilight-9 {
+            opacity: 0.3;
+            filter: blur(18px) saturate(1.6) brightness(1.1);
+            transform: translateY(6px) scale(1.05);
+        }
+        .rating-ambilight-10 {
+            opacity: 0.58;
+            filter: blur(22px) saturate(2.0) brightness(1.25);
+            transform: translateY(7px) scale(1.09);
+        }
         .rating-confirm-neutral { background: @headerbar_bg_color; }
         .own-rating-low { color: @error_color; }
         .own-rating-neutral { color: alpha(@window_fg_color, 0.6); }
-        .own-rating-medium { color: @warning_color; }
         .own-rating-high { color: @success_color; }
-        .own-rating-perfect { color: #f5a623; text-shadow: 0 0 14px alpha(#f5a623, 0.65); }
+        .own-rating-perfect { color: #ffb21c; text-shadow: 0 0 22px alpha(#ffb21c, 0.9); }
     """;
     private static bool css_registered = false;
 
@@ -34,8 +50,10 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     private int programmatic_target = -1;
     private int? initial_score;
     private Adw.Carousel carousel;
+    private Gtk.Picture poster;
+    private CardAmbilight ambilight;
+    private Adw.TimedAnimation? breathing_animation = null;
     private GLib.GenericArray<Gtk.Button> score_buttons = new GLib.GenericArray<Gtk.Button> ();
-    private Gtk.Label response;
     private Gtk.Button confirm;
     private GLib.Cancellable poster_cancellable = new GLib.Cancellable ();
     private bool disposed = false;
@@ -109,8 +127,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         }
         connect_carousel (this, carousel);
         content.append (carousel);
-        response = new Gtk.Label ("") { halign = Gtk.Align.CENTER };
-        content.append (response);
         confirm = new Gtk.Button.with_label (_("Set rating")) {
             css_classes = { "suggested-action", "pill" },
             hexpand = true,
@@ -125,16 +141,34 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     }
 
     private Gtk.Widget release_summary () {
-        var column = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) { halign = Gtk.Align.CENTER };
-        var poster = new Gtk.Picture () {
+        var column = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
+            halign = Gtk.Align.CENTER,
+            margin_top = 24
+        };
+        poster = new Gtk.Picture () {
             width_request = 144,
             height_request = 204,
-            content_fit = Gtk.ContentFit.COVER,
+            content_fit = Gtk.ContentFit.CONTAIN,
             can_shrink = true,
-            css_classes = { "card" }
+            css_classes = { "rating-poster" }
         };
         poster.name = "mobile-rating-poster";
-        column.append (poster);
+        var overlay = new Gtk.Overlay ();
+        var surface = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
+            overflow = Gtk.Overflow.HIDDEN,
+            css_classes = { "rating-poster" }
+        };
+        surface.append (poster);
+        var glow = new Gtk.Picture () {
+            width_request = poster.width_request,
+            height_request = poster.height_request,
+            content_fit = poster.content_fit,
+            can_target = false
+        };
+        overlay.set_child (glow);
+        overlay.add_overlay (surface);
+        ambilight = new CardAmbilight (overlay, poster, glow);
+        column.append (overlay);
         column.append (new Gtk.Label (release.name.main) {
             xalign = 0.5f,
             justify = Gtk.Justification.CENTER,
@@ -163,24 +197,9 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         if (target == null || target.disposed || poster_cancellable.is_cancelled ()) {
             return;
         }
-        var poster = find_poster (target);
-        if (poster != null && texture != null) {
-            poster.paintable = texture;
+        if (texture != null) {
+            target.ambilight.set_paintable (texture);
         }
-    }
-
-    private static Gtk.Picture? find_poster (Gtk.Widget root) {
-        for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
-            var picture = child as Gtk.Picture;
-            if (picture != null && picture.name == "mobile-rating-poster") {
-                return picture;
-            }
-            var found = find_poster (child);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
     }
 
     private void render_selection () {
@@ -192,7 +211,13 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
                 ? "rating-score-selected"
                 : "rating-score-neighbor");
         }
-        response.label = selected_score == null ? "" : response_for_score (selected_score);
+        ambilight.picture.remove_css_class ("rating-ambilight-8");
+        ambilight.picture.remove_css_class ("rating-ambilight-9");
+        ambilight.picture.remove_css_class ("rating-ambilight-10");
+        if (selected_score != null && selected_score >= 8) {
+            ambilight.picture.add_css_class ("rating-ambilight-%d".printf (selected_score));
+        }
+        update_breathing ();
         confirm.label = selected_score == null ? _("Do not rate") : _("Set rating");
         if (selected_score == null) {
             confirm.remove_css_class ("suggested-action");
@@ -217,6 +242,8 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             button.width_request = diameter;
             button.height_request = diameter;
             var label = button.child as Gtk.Label;
+            label.ellipsize = Pango.EllipsizeMode.END;
+            label.xalign = 0.5f;
             var attributes = new Pango.AttrList ();
             attributes.insert (new Pango.AttrSize (font_size * Pango.SCALE));
             label.attributes = attributes;
@@ -224,13 +251,43 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         rendering_scale = false;
     }
 
+    private void update_breathing () {
+        if (breathing_animation != null) {
+            breathing_animation.pause ();
+            breathing_animation = null;
+        }
+        for (int index = 0; index < score_buttons.length; index++) {
+            score_buttons.get (index).opacity = 1.0;
+        }
+        if (selected_score != 10) {
+            return;
+        }
+        var button = score_buttons.get (10);
+        breathing_animation = new Adw.TimedAnimation (button, 0.78, 1.0, 1200,
+            make_breathing_target (button)) {
+            alternate = true,
+            repeat_count = 0,
+            easing = Adw.Easing.EASE_IN_OUT_SINE
+        };
+        breathing_animation.play ();
+    }
+
+    private static Adw.AnimationTarget make_breathing_target (Gtk.Button button) {
+        var reference = GLib.WeakRef (button);
+        return new Adw.CallbackAnimationTarget ((value) => {
+            var target = reference.get () as Gtk.Button;
+            if (target != null) {
+                target.opacity = value;
+            }
+        });
+    }
+
     private static void add_score_style (Gtk.Widget widget, int score) {
         if (score == 0) {
             return;
         }
-        widget.add_css_class (score <= 3 ? "own-rating-low"
-            : score <= 5 ? "own-rating-neutral"
-            : score <= 7 ? "own-rating-medium"
+        widget.add_css_class (score <= 4 ? "own-rating-low"
+            : score <= 6 ? "own-rating-neutral"
             : score <= 9 ? "own-rating-high"
             : "own-rating-perfect");
     }
@@ -320,26 +377,15 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         add_controller (keys);
     }
 
-    private static string response_for_score (int score) {
-        switch (score) {
-        case 1: return _("Terrible");
-        case 2: return _("Very bad");
-        case 3: return _("Bad");
-        case 4: return _("Poor");
-        case 5: return _("Average");
-        case 6: return _("Fair");
-        case 7: return _("Good");
-        case 8: return _("Very good");
-        case 9: return _("Great");
-        default: return _("Masterpiece");
-        }
-    }
-
     public override void dispose () {
         if (disposed) {
             return;
         }
         disposed = true;
+        if (breathing_animation != null) {
+            breathing_animation.pause ();
+            breathing_animation = null;
+        }
         poster_cancellable.cancel ();
         base.dispose ();
     }

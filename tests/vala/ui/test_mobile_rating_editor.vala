@@ -13,6 +13,34 @@ private Gtk.Widget? mobile_find_descendant (Gtk.Widget root, GLib.Type type) {
     return null;
 }
 
+private Gtk.Picture? mobile_poster (Gtk.Widget root) {
+    var picture = root as Gtk.Picture;
+    if (picture != null && picture.name == "mobile-rating-poster") {
+        return picture;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = mobile_poster (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Gtk.Picture? mobile_ambilight (Gtk.Widget root) {
+    var picture = root as Gtk.Picture;
+    if (picture != null && picture.has_css_class ("card-ambilight")) {
+        return picture;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = mobile_ambilight (child);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private Gtk.Button? mobile_find_button (Gtk.Widget root, string label) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var button = child as Gtk.Button;
@@ -98,14 +126,22 @@ private void test_release_details_and_poster_fallback () {
     assert (!mobile_has_label (editor, "Rate release"));
     assert (mobile_has_label (editor, "Fixture release"));
     assert (mobile_has_label (editor, "2024"));
-    var poster = mobile_find_descendant (editor, typeof (Gtk.Picture)) as Gtk.Picture;
+    var poster = mobile_poster (editor);
     assert (poster != null && poster.paintable == null);
-    var summary = poster.get_parent () as Gtk.Box;
+    assert (poster.content_fit == Gtk.ContentFit.CONTAIN);
+    var surface = poster.get_parent () as Gtk.Box;
+    assert (surface != null && surface.overflow == Gtk.Overflow.HIDDEN);
+    assert (surface.has_css_class ("rating-poster"));
+    var overlay = surface.get_parent () as Gtk.Overlay;
+    assert (overlay != null);
+    var summary = overlay.get_parent () as Gtk.Box;
     assert (summary != null && summary.orientation == Gtk.Orientation.VERTICAL);
-    assert (summary.get_first_child () == poster);
-    var title = poster.get_next_sibling () as Gtk.Label;
+    assert (summary.margin_top == 24);
+    assert (summary.get_first_child () == overlay);
+    var title = overlay.get_next_sibling () as Gtk.Label;
     assert (title != null && title.label == "Fixture release");
     assert (poster.width_request >= 140 && poster.height_request > poster.width_request);
+    assert (!poster.has_css_class ("card"));
     assert (mobile_find_button (editor, "Remove rating") == null);
 }
 
@@ -118,7 +154,7 @@ private void test_empty_poster_uses_nonempty_preview () {
         var loader = new Kitsune.ImageLoader (
             GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-mobile-rating-XXXXXX")), test_session ());
         var editor = new Kitsune.MobileRatingEditor (release, loader, null);
-        var poster = mobile_find_descendant (editor, typeof (Gtk.Picture)) as Gtk.Picture;
+        var poster = mobile_poster (editor);
         var timer = new GLib.Timer ();
         while (poster.paintable == null && timer.elapsed () < 2.0) {
             while (GLib.MainContext.default ().iteration (false)) {}
@@ -140,7 +176,7 @@ private void test_neighbor_selection_is_preview_only_until_confirm () {
     editor.remove_requested.connect (() => { removed++; });
     mobile_score_button (editor, 8).clicked ();
     assert (confirmed == 0 && removed == 0);
-    assert (mobile_has_label (editor, "Very good"));
+    assert (!mobile_has_label (editor, "Very good"));
     assert (!mobile_has_label (editor, "8/10 · Very good"));
     var confirm = mobile_find_button (editor, "Set rating");
     assert (confirm != null && confirm.has_css_class ("suggested-action"));
@@ -187,19 +223,62 @@ private void test_placeholder_removes_existing_rating () {
 
 private void test_score_color_ranges () {
     var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), null);
-    for (int score = 1; score <= 3; score++) {
+    for (int score = 1; score <= 4; score++) {
         assert (mobile_score_button (editor, score).has_css_class ("own-rating-low"));
     }
-    for (int score = 4; score <= 5; score++) {
+    for (int score = 5; score <= 6; score++) {
         assert (mobile_score_button (editor, score).has_css_class ("own-rating-neutral"));
     }
-    for (int score = 6; score <= 7; score++) {
-        assert (mobile_score_button (editor, score).has_css_class ("own-rating-medium"));
-    }
-    for (int score = 8; score <= 9; score++) {
+    for (int score = 7; score <= 9; score++) {
         assert (mobile_score_button (editor, score).has_css_class ("own-rating-high"));
     }
     assert (mobile_score_button (editor, 10).has_css_class ("own-rating-perfect"));
+}
+
+private void test_ambilight_strengthens_for_high_scores () {
+    var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 7);
+    var glow = mobile_ambilight (editor);
+    assert (glow != null && glow.content_fit == Gtk.ContentFit.CONTAIN);
+    assert (!glow.has_css_class ("rating-ambilight-8"));
+    assert (!glow.has_css_class ("rating-ambilight-9"));
+    assert (!glow.has_css_class ("rating-ambilight-10"));
+    mobile_score_button (editor, 8).clicked ();
+    assert (glow.has_css_class ("rating-ambilight-8"));
+    assert (!glow.has_css_class ("rating-ambilight-9"));
+    mobile_score_button (editor, 9).clicked ();
+    assert (!glow.has_css_class ("rating-ambilight-8"));
+    assert (glow.has_css_class ("rating-ambilight-9"));
+    mobile_score_button (editor, 10).clicked ();
+    assert (!glow.has_css_class ("rating-ambilight-9"));
+    assert (glow.has_css_class ("rating-ambilight-10"));
+    mobile_score_button (editor, 4).clicked ();
+    assert (!glow.has_css_class ("rating-ambilight-10"));
+}
+
+private void test_ten_breathes_and_stays_circular () {
+    var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 8);
+    var window = new Adw.ApplicationWindow (null) { default_width = 360, default_height = 640 };
+    window.content = editor;
+    window.present ();
+    mobile_score_button (editor, 10).clicked ();
+    var carousel = mobile_find_descendant (editor, typeof (Adw.Carousel)) as Adw.Carousel;
+    assert (mobile_wait_for_position (carousel, 10.0));
+    var ten = mobile_score_button (editor, 10);
+    assert (ten.get_allocated_width () == ten.get_allocated_height ());
+    double minimum_opacity = 1.0;
+    double maximum_opacity = 0.0;
+    var timer = new GLib.Timer ();
+    while (timer.elapsed () < 1.5) {
+        minimum_opacity = double.min (minimum_opacity, ten.opacity);
+        maximum_opacity = double.max (maximum_opacity, ten.opacity);
+        while (GLib.MainContext.default ().iteration (false)) {}
+        GLib.Thread.usleep (2000);
+    }
+    assert (minimum_opacity < 0.95 && maximum_opacity > 0.95);
+    mobile_score_button (editor, 9).clicked ();
+    assert (mobile_wait_for_position (carousel, 9.0));
+    assert (mobile_score_button (editor, 9).opacity == 1.0);
+    window.destroy ();
 }
 
 private bool mobile_wait_for_position (Adw.Carousel carousel, double position) {
@@ -208,14 +287,6 @@ private bool mobile_wait_for_position (Adw.Carousel carousel, double position) {
         while (GLib.MainContext.default ().iteration (false)) {}
     }
     return GLib.Math.fabs (carousel.position - position) <= 0.01;
-}
-
-private bool mobile_wait_for_label (Gtk.Widget root, string text) {
-    var timer = new GLib.Timer ();
-    while (!mobile_has_label (root, text) && timer.elapsed () < 2.0) {
-        while (GLib.MainContext.default ().iteration (false)) {}
-    }
-    return mobile_has_label (root, text);
 }
 
 private void test_native_carousel_keyboard_and_clamping () {
@@ -229,10 +300,8 @@ private void test_native_carousel_keyboard_and_clamping () {
     assert (carousel.n_pages == 11);
     mobile_score_button (editor, 2).clicked ();
     assert (mobile_wait_for_position (carousel, 2.0));
-    assert (mobile_wait_for_label (editor, "Very bad"));
     assert (mobile_emit_key (editor, 0xff51));
     assert (mobile_wait_for_position (carousel, 1.0));
-    assert (mobile_wait_for_label (editor, "Terrible"));
     assert (mobile_emit_key (editor, 0xff51));
     assert (mobile_wait_for_position (carousel, 0.0));
     assert (mobile_find_button (editor, "Do not rate") != null);
@@ -240,7 +309,6 @@ private void test_native_carousel_keyboard_and_clamping () {
     assert (mobile_wait_for_position (carousel, 0.0));
     assert (mobile_emit_key (editor, 0xff53));
     assert (mobile_wait_for_position (carousel, 1.0));
-    assert (mobile_wait_for_label (editor, "Terrible"));
     window.destroy ();
 }
 
@@ -368,6 +436,8 @@ public int main (string[] args) {
     Test.add_func ("/mobile-rating/unrated-placeholder", test_unrated_placeholder_dismisses_without_mutation);
     Test.add_func ("/mobile-rating/placeholder-removes-existing", test_placeholder_removes_existing_rating);
     Test.add_func ("/mobile-rating/color-ranges", test_score_color_ranges);
+    Test.add_func ("/mobile-rating/ambilight", test_ambilight_strengthens_for_high_scores);
+    Test.add_func ("/mobile-rating/ten-breathing-circle", test_ten_breathes_and_stays_circular);
     Test.add_func ("/mobile-rating/native-carousel-keyboard-clamp", test_native_carousel_keyboard_and_clamping);
     Test.add_func ("/mobile-rating/carousel-continuous-scale", test_carousel_scales_smoothly_with_position);
     Test.add_func ("/mobile-rating/carousel-symmetry", test_carousel_neighbors_are_geometrically_symmetric);
