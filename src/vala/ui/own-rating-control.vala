@@ -5,6 +5,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         .own-rating-low { color: @error_color; }
         .own-rating-medium { color: @warning_color; }
         .own-rating-high { color: @accent_color; text-shadow: 0 0 8px alpha(@accent_color, 0.45); }
+        .rating-summary-button { padding: 0; min-height: 0; min-width: 0; }
     """;
     private static bool css_registered = false;
 
@@ -12,6 +13,8 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     public signal void login_requested ();
 
     private ApiClient client;
+    private Release release;
+    private ImageLoader image_loader;
     private int release_id;
     private int? own_score = null;
     private bool narrow = false;
@@ -24,10 +27,12 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private Adw.BottomSheet? bottom_sheet = null;
     private Adw.Dialog? bottom_sheet_dialog = null;
 
-    public OwnRatingControl (Kitsune.ApiClient client, int release_id) {
+    public OwnRatingControl (Kitsune.ApiClient client, Release release, ImageLoader image_loader) {
         Object (orientation: Gtk.Orientation.HORIZONTAL);
         this.client = client;
-        this.release_id = release_id;
+        this.release = release;
+        this.image_loader = image_loader;
+        this.release_id = release.id;
         if (!css_registered) {
             var provider = new Gtk.CssProvider ();
             provider.load_from_string (RATING_CSS);
@@ -39,7 +44,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         summary_button = new Gtk.Button () {
             child = summary_label,
             tooltip_text = _("Your rating"),
-            css_classes = { "flat" }
+            css_classes = { "flat", "rating-summary-button" }
         };
         summary_button.clicked.connect (show_editor);
         append (summary_button);
@@ -88,10 +93,13 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     }
 
     private void select_score (int score) {
+        save_score (score, own_score != null && own_score == score);
+    }
+
+    private void save_score (int score, bool deleting) {
         if (disposed || client.transport.token == null || client.transport.token.length == 0) {
             return;
         }
-        bool deleting = own_score != null && own_score == score;
         int? previous = own_score;
         close_editor ();
         cancel_request ();
@@ -199,11 +207,14 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             if (bottom_sheet != null) {
                 return;
             }
+            var editor = new MobileRatingEditor (release, image_loader, own_score);
+            connect_mobile_editor (this, editor);
             var sheet = new Adw.BottomSheet () {
                 modal = true,
                 full_width = true,
+                show_drag_handle = true,
                 content = new Gtk.Box (Gtk.Orientation.VERTICAL, 0),
-                sheet = editor_widget ()
+                sheet = editor
             };
             var dialog = new Adw.Dialog () {
                 child = sheet,
@@ -226,6 +237,22 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         opened.popup ();
     }
 
+    private static void connect_mobile_editor (OwnRatingControl control, MobileRatingEditor editor) {
+        var weak_control = GLib.WeakRef (control);
+        editor.score_confirmed.connect ((score) => {
+            var target = weak_control.get () as OwnRatingControl;
+            if (target != null) {
+                target.save_score (score, false);
+            }
+        });
+        editor.remove_requested.connect (() => {
+            var target = weak_control.get () as OwnRatingControl;
+            if (target != null && target.own_score != null) {
+                target.save_score (target.own_score, true);
+            }
+        });
+    }
+
     private static void connect_login_toast (Adw.Toast toast, OwnRatingControl control) {
         var weak_control = GLib.WeakRef (control);
         toast.button_clicked.connect (() => {
@@ -238,10 +265,10 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     private Gtk.Widget editor_widget () {
         var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
-            margin_top = 8,
-            margin_bottom = 8,
-            margin_start = 8,
-            margin_end = 8
+            margin_top = 12,
+            margin_bottom = 12,
+            margin_start = 12,
+            margin_end = 12
         };
         var response = new Gtk.Label ("") { halign = Gtk.Align.CENTER };
         content.append (response);

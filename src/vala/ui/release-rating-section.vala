@@ -3,6 +3,7 @@
 public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private const string RATING_CSS = """
         .rating-distribution-star { color: @warning_color; }
+        .rating-summary-button { padding: 0; min-height: 0; min-width: 0; }
     """;
     private static bool css_registered = false;
 
@@ -35,7 +36,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         aggregate_button = new Gtk.Button () {
             child = summary,
             tooltip_text = _("Rating"),
-            css_classes = { "flat" }
+            css_classes = { "flat", "rating-summary-button" }
         };
         aggregate_button.clicked.connect (show_distribution);
         append (aggregate_button);
@@ -152,8 +153,8 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
     }
 
     private Gtk.Widget distribution_widget (bool bottom_sheet = false) {
-        var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) {
-            margin_top = bottom_sheet ? 48 : 12,
+        var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
+            margin_top = bottom_sheet ? 0 : 12,
             margin_bottom = 12,
             margin_start = 12,
             margin_end = 12
@@ -175,7 +176,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         for (int score = 1; score <= 10; score++) {
             int count = rating.distribution[score - 1];
             var column = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-            column.append (new Gtk.Label (count.to_string ()) { xalign = 0 });
+            column.append (new Gtk.Label (count.to_string ()) { xalign = 0.5f });
             column.append (new Gtk.ProgressBar () {
                 orientation = Gtk.Orientation.VERTICAL,
                 inverted = true,
@@ -184,7 +185,9 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
                 vexpand = true,
                 halign = Gtk.Align.CENTER
             });
-            var footer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2);
+            var footer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) {
+                halign = Gtk.Align.CENTER
+            };
             footer.append (new Gtk.Label (score.to_string ()) { xalign = 0 });
             footer.append (new Gtk.Label ("★") {
                 css_classes = { "rating-distribution-star" }

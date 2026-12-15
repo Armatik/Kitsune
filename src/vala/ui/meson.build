@@ -19,6 +19,7 @@ kitsune_ui_sources = files(
   'genres-view.vala',
   'image-loader.vala',
   'items-grid-view.vala',
+  'mobile-rating-editor.vala',
   'navbar-registry.vala',
   'own-rating-control.vala',
   'player-view.vala',

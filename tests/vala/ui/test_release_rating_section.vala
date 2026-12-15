@@ -83,13 +83,14 @@ private void assert_ten_vertical_columns (Gtk.Widget container) {
         assert (column.get_parent () == columns);
         var count = column.get_first_child () as Gtk.Label;
         assert (count != null && count.label == expected_counts[index].to_string ());
-        assert (count.xalign == 0.0f);
+        assert (count.xalign == 0.5f);
         assert (count.get_next_sibling () == bar);
         var footer = bar.get_next_sibling () as Gtk.Box;
         assert (footer != null && footer.orientation == Gtk.Orientation.HORIZONTAL);
         var score = footer.get_first_child () as Gtk.Label;
         assert (score != null && score.label == (index + 1).to_string ());
         assert (score.xalign == 0.0f);
+        assert (footer.halign == Gtk.Align.CENTER);
         var star = score.get_next_sibling () as Gtk.Label;
         assert (star != null && star.label == "★");
         assert (star.has_css_class ("rating-distribution-star"));
@@ -182,6 +183,11 @@ private void test_compact_summary_is_background_free () {
     assert (button.has_css_class ("flat"));
     assert (!button.has_css_class ("pill"));
     assert (!button.has_css_class ("card"));
+    assert (button.has_css_class ("rating-summary-button"));
+    assert (section.margin_top == 0 && section.margin_bottom == 0);
+    assert (section.margin_start == 0 && section.margin_end == 0);
+    assert (button.margin_top == 0 && button.margin_bottom == 0);
+    assert (button.margin_start == 0 && button.margin_end == 0);
 }
 
 private void test_desktop_popover_contains_distribution () {
@@ -203,6 +209,10 @@ private void test_desktop_popover_contains_distribution () {
     assert (has_label (popover, "AniLiberty rating"));
     assert (!has_label (popover, "Rating distribution"));
     assert_ten_vertical_columns (popover);
+    var desktop_content = popover.child as Gtk.Box;
+    assert (desktop_content != null);
+    assert (desktop_content.margin_top == 12 && desktop_content.margin_bottom == 12);
+    assert (desktop_content.margin_start == 12 && desktop_content.margin_end == 12);
     popover.popdown ();
     window.destroy ();
 }
@@ -257,7 +267,10 @@ private void test_narrow_bottom_sheet_is_modal () {
     assert (has_label (sheet, "AniLiberty rating"));
     assert_ten_vertical_columns (sheet);
     var content = sheet.sheet as Gtk.Box;
-    assert (content != null && content.margin_top >= 40);
+    assert (content != null);
+    assert (content.margin_top >= 0 && content.margin_top <= 16);
+    assert (content.margin_start >= 12 && content.margin_end >= 12);
+    assert (content.margin_bottom >= 12 && content.margin_bottom <= 16);
     sheet.open = false;
     window.destroy ();
 }

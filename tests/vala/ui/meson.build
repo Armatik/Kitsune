@@ -117,6 +117,27 @@ else
   )
 endif
 
+vala_mobile_rating_editor_tests = executable('vala-mobile-rating-editor-tests',
+  'test_mobile_rating_editor.vala',
+  'image-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+if xvfb_run.found()
+  test('vala_mobile_rating_editor', xvfb_run,
+    args: ['-a', vala_mobile_rating_editor_tests.full_path()],
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_mobile_rating_editor', vala_mobile_rating_editor_tests,
+    env: vala_test_env,
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
+
 vala_catalog_test_server = configure_file(
   input: '../api_test_server.vala',
   output: 'api_test_server.vala',

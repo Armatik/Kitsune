@@ -203,7 +203,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             }
         }
         setup_tabs ();
-        own_rating_control = new OwnRatingControl (client, release.id);
+        own_rating_control = new OwnRatingControl (client, release, image_loader);
         connect_own_rating_toast (own_rating_control, this);
         connect_own_rating_login (own_rating_control, this);
         rating_summary.append (rating_section);

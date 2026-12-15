@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 10:41+0300\n"
+"POT-Creation-Date: 2026-12-15 13:29+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -31,7 +31,7 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
-#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:192
+#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:200
 msgid "Sign in"
 msgstr ""
 
@@ -1204,71 +1204,94 @@ msgstr ""
 msgid "No items"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:41
-msgid "Your rating"
+#: src/vala/ui/mobile-rating-editor.vala:53
+msgid "Rate release"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:85
-msgid "Failed to load rating"
+#: src/vala/ui/mobile-rating-editor.vala:66
+msgid "Set rating"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:155
-#: src/vala/ui/own-rating-control.vala:191
-msgid "Sign in to rate releases"
+#: src/vala/ui/mobile-rating-editor.vala:73
+msgid "Remove rating"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:156
-msgid "Failed to save rating"
-msgstr ""
-
-#: src/vala/ui/own-rating-control.vala:170
-#, c-format
-msgid "Your rating: ★ %s"
-msgstr ""
-
-#: src/vala/ui/own-rating-control.vala:255
+#: src/vala/ui/mobile-rating-editor.vala:155
+#: src/vala/ui/own-rating-control.vala:282
 #, c-format
 msgid "Rate %d"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:314
+#: src/vala/ui/mobile-rating-editor.vala:230
+#: src/vala/ui/own-rating-control.vala:341
 msgid "Terrible"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:315
+#: src/vala/ui/mobile-rating-editor.vala:231
+#: src/vala/ui/own-rating-control.vala:342
 msgid "Very bad"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:316
+#: src/vala/ui/mobile-rating-editor.vala:232
+#: src/vala/ui/own-rating-control.vala:343
 msgid "Bad"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:317
+#: src/vala/ui/mobile-rating-editor.vala:233
+#: src/vala/ui/own-rating-control.vala:344
 msgid "Poor"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:318
+#: src/vala/ui/mobile-rating-editor.vala:234
+#: src/vala/ui/own-rating-control.vala:345
 msgid "Average"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:319
+#: src/vala/ui/mobile-rating-editor.vala:235
+#: src/vala/ui/own-rating-control.vala:346
 msgid "Fair"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:320
+#: src/vala/ui/mobile-rating-editor.vala:236
+#: src/vala/ui/own-rating-control.vala:347
 msgid "Good"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:321
+#: src/vala/ui/mobile-rating-editor.vala:237
+#: src/vala/ui/own-rating-control.vala:348
 msgid "Very good"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:322
+#: src/vala/ui/mobile-rating-editor.vala:238
+#: src/vala/ui/own-rating-control.vala:349
 msgid "Great"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:323
+#: src/vala/ui/mobile-rating-editor.vala:239
+#: src/vala/ui/own-rating-control.vala:350
 msgid "Masterpiece"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:46
+msgid "Your rating"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:90
+msgid "Failed to load rating"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:163
+#: src/vala/ui/own-rating-control.vala:199
+msgid "Sign in to rate releases"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:164
+msgid "Failed to save rating"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:178
+#, c-format
+msgid "Your rating: ★ %s"
 msgstr ""
 
 #: src/vala/ui/player-view.vala:151
@@ -1382,22 +1405,22 @@ msgstr ""
 msgid "Failed to clear tags and favorites"
 msgstr ""
 
-#: src/vala/ui/release-rating-section.vala:37
+#: src/vala/ui/release-rating-section.vala:38
 msgid "Rating"
 msgstr ""
 
-#: src/vala/ui/release-rating-section.vala:53
+#: src/vala/ui/release-rating-section.vala:54
 msgid "No ratings yet"
 msgstr ""
 
-#: src/vala/ui/release-rating-section.vala:58
+#: src/vala/ui/release-rating-section.vala:59
 #, c-format
 msgid "%d vote"
 msgid_plural "%d votes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/release-rating-section.vala:161
+#: src/vala/ui/release-rating-section.vala:162
 msgid "AniLiberty rating"
 msgstr ""
 

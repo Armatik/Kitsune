@@ -121,6 +121,20 @@ private Gtk.Button? own_score_button (Gtk.Widget root, int score) {
     return null;
 }
 
+private Gtk.Button? own_labeled_button (Gtk.Widget root, string label) {
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var button = child as Gtk.Button;
+        if (button != null && button.label == label) {
+            return button;
+        }
+        var found = own_labeled_button (child, label);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private void own_collect_score_buttons (Gtk.Widget root, GLib.GenericArray<Gtk.Button> buttons) {
     var button = root as Gtk.Button;
     if (button != null && button.tooltip_text != null && button.tooltip_text.has_prefix ("Rate ")) {
@@ -180,7 +194,12 @@ private Kitsune.OwnRatingControl own_control (OwnRatingControlEndpoints endpoint
     if (authenticated) {
         transport.token = "fixture-token";
     }
-    return new Kitsune.OwnRatingControl (new Kitsune.ApiClient (transport), 42);
+    var release = new Kitsune.Release ();
+    release.id = 42;
+    release.name.main = "Fixture release";
+    release.year = 2024;
+    var loader = new Kitsune.ImageLoader (GLib.File.new_for_path ("/tmp/kitsune-own-rating-test"));
+    return new Kitsune.OwnRatingControl (new Kitsune.ApiClient (transport), release, loader);
 }
 
 private Adw.ApplicationWindow own_show (Kitsune.OwnRatingControl control, int width = 600) {
@@ -222,6 +241,9 @@ private void test_authenticated_initial_get_and_flat_score_style () {
     assert (own_spin_until (() => endpoints.get_requests == 1 && own_has_label (control, "Your rating: ★ 7")));
     var summary = own_summary_button (control);
     assert (summary.has_css_class ("flat"));
+    assert (summary.has_css_class ("rating-summary-button"));
+    assert (summary.margin_top == 0 && summary.margin_bottom == 0);
+    assert (summary.margin_start == 0 && summary.margin_end == 0);
     assert (!summary.has_css_class ("card"));
     assert (!summary.has_css_class ("pill"));
     assert (summary.has_css_class ("own-rating-high"));
@@ -322,26 +344,38 @@ private void test_desktop_popover_has_one_row_and_focus_preview () {
     window.destroy ();
 }
 
-private void test_narrow_bottom_sheet_keeps_single_star_row () {
+private void test_narrow_bottom_sheet_previews_then_confirms () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
     control.set_narrow (true);
-    var window = own_show (control);
+    var window = own_show (control, 360);
     assert (own_spin_until (() => endpoints.get_requests == 1));
     own_summary_button (control).clicked ();
     assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
     var sheet = own_bottom_sheet ();
     assert (sheet.modal);
     assert (sheet.full_width);
-    var stars = new GLib.GenericArray<Gtk.Button> ();
-    own_collect_score_buttons (sheet, stars);
-    assert (stars.length == 10);
-    var row = stars.get (0).get_parent () as Gtk.Box;
-    assert (row != null && row.orientation == Gtk.Orientation.HORIZONTAL);
-    for (int index = 0; index < 10; index++) {
-        assert (stars.get (index).get_parent () == row);
-    }
-    sheet.open = false;
+    assert (sheet.show_drag_handle);
+    assert (own_has_label (sheet, "Rate release"));
+    assert (own_has_label (sheet, "Fixture release"));
+    assert (own_score_button (sheet, 0) == null);
+    own_score_button (sheet, 8).clicked ();
+    assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+    assert (own_has_label (control, "Your rating: ★ 7"));
+    var confirm = own_labeled_button (sheet, "Set rating");
+    assert (confirm != null && confirm.has_css_class ("suggested-action"));
+    confirm.clicked ();
+    assert (own_spin_until (() => endpoints.post_requests == 1));
+    assert (endpoints.request_body == "{\"score\":8}");
+    assert (own_has_label (control, "Your rating: ★ 7"));
+    endpoints.release_delayed (200);
+    own_summary_button (control).clicked ();
+    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
+    var remove = own_labeled_button (own_bottom_sheet (), "Remove rating");
+    assert (remove != null && remove.sensitive);
+    remove.clicked ();
+    assert (own_spin_until (() => endpoints.delete_requests == 1));
+    assert (own_has_label (control, "Your rating: ★ —"));
     window.destroy ();
 }
 
@@ -389,7 +423,7 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/rollback", test_failed_optimistic_update_rolls_back);
     Test.add_func ("/own-rating/authorization-rollback", test_authorization_failure_restores_score_and_requests_login);
     Test.add_func ("/own-rating/desktop-one-row-preview", test_desktop_popover_has_one_row_and_focus_preview);
-    Test.add_func ("/own-rating/narrow-one-row", test_narrow_bottom_sheet_keeps_single_star_row);
+    Test.add_func ("/own-rating/narrow-preview-confirm-delete", test_narrow_bottom_sheet_previews_then_confirms);
     Test.add_func ("/own-rating/aggregate-independent", test_personal_vote_does_not_mutate_aggregate);
     Test.add_func ("/own-rating/dispose", test_dispose_cancels_and_ignores_delayed_response);
     return Test.run ();
