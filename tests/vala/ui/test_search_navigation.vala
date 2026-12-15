@@ -62,6 +62,7 @@ private class NavigationEndpoints : Object {
     internal NavigationEndpoints () throws GLib.Error {
         api = new ApiTestServer ();
         api.server.add_handler ("/anime/releases/42", handle_full_release);
+        api.server.add_handler ("/anime/releases/42/comments", handle_comments);
     }
 
     ~NavigationEndpoints () {
@@ -91,6 +92,13 @@ private class NavigationEndpoints : Object {
         pending.message.set_status (status, null);
         pending.message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
         pending.message.unpause ();
+    }
+
+    private void handle_comments (Soup.Server server, Soup.ServerMessage message,
+                                  string path, GLib.HashTable? query) {
+        message.set_status (200, null);
+        string body = "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":0}}";
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
     }
 
     private void handle_full_release (Soup.Server server, Soup.ServerMessage message,
