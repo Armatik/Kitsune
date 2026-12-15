@@ -4,6 +4,7 @@ private class NavigationEndpoints : Object {
     internal Soup.Server server;
     internal string base_url;
     internal string[] queries = {};
+    internal int tag_release_requests = 0;
     internal string catalog_json =
         "{\"data\":[{\"id\":1,\"alias\":\"release-1\",\"name\":{\"main\":\"Release 1\"}}],\"meta\":{\"pagination\":{\"current_page\":1,\"total_pages\":1,\"total\":1}}}";
     internal bool pause_catalog = false;
@@ -74,6 +75,9 @@ private class NavigationEndpoints : Object {
         string method = message.get_method ();
         string query_string = message.get_uri ().get_query () ?? "";
         queries += "%s %s".printf (method, query_string);
+        if (method == "GET" && path == "/anime/releases/1") {
+            tag_release_requests++;
+        }
         if (path == "/anime/catalog/releases") {
             if (query_string.contains ("YEAR_ASC")) {
                 if (pause_year) {
@@ -94,6 +98,10 @@ private class NavigationEndpoints : Object {
             } else {
                 respond (message, catalog_json);
             }
+            return;
+        }
+        if (path == "/anime/releases/1/comments") {
+            respond (message, "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":0}}");
             return;
         }
         if (path == "/anime/genres") {
@@ -792,13 +800,14 @@ private void test_pushed_tag_refresh_and_retry_stay_on_page () {
     assert (pill != null);
     pill.clicked ();
     assert (spin_until (() => find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null));
-    int initial_requests = endpoints.queries.length;
+    assert (spin_until (() => endpoints.tag_release_requests == 1));
+    int initial_requests = endpoints.tag_release_requests;
     button_by_tooltip (window, "Refresh").clicked ();
-    assert (spin_until (() => endpoints.queries.length == initial_requests + 1));
+    assert (spin_until (() => endpoints.tag_release_requests == initial_requests + 1));
     assert (endpoints.queries[endpoints.queries.length - 1].has_prefix ("GET "));
-    int after_refresh = endpoints.queries.length;
+    int after_refresh = endpoints.tag_release_requests;
     button_by_label (window, "Retry").clicked ();
-    assert (spin_until (() => endpoints.queries.length == after_refresh + 1));
+    assert (spin_until (() => endpoints.tag_release_requests == after_refresh + 1));
     assert (find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null);
     assert (critical_count == 0);
     window.destroy ();
