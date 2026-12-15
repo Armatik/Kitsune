@@ -7,6 +7,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         .list-progress { margin-top: 4px; }
         .list-progress trough { min-height: 4px; }
         .list-progress progress { min-height: 4px; background: @accent_bg_color; }
+        .rating-summary-bar {
+            background: alpha(currentColor, 0.06);
+            border-radius: 10px;
+            padding: 6px 10px;
+        }
     """;
     private static bool list_progress_css_registered = false;
 
@@ -80,7 +85,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private ReleaseRatingSection rating_section = new ReleaseRatingSection ();
     private OwnRatingControl? own_rating_control = null;
     private Gtk.Box rating_summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) {
-        halign = Gtk.Align.START
+        halign = Gtk.Align.START,
+        css_classes = { "rating-summary-bar" }
     };
     private Adw.WrapBox? tag_pills_wrap = null;
     private Adw.ToggleGroup? episodes_filter = null;
