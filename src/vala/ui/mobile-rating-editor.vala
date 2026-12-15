@@ -56,7 +56,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     private Adw.Carousel carousel;
     private Gtk.Picture poster;
     private CardAmbilight ambilight;
-    private Adw.TimedAnimation? breathing_animation = null;
     private GLib.GenericArray<Gtk.Button> score_buttons = new GLib.GenericArray<Gtk.Button> ();
     private Gtk.Button confirm;
     private GLib.Cancellable poster_cancellable = new GLib.Cancellable ();
@@ -229,7 +228,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         if (selected_score != null && selected_score >= 8) {
             ambilight.picture.add_css_class ("rating-ambilight-%d".printf (selected_score));
         }
-        update_breathing ();
         confirm.label = selected_score == null ? _("Do not rate") : _("Set rating");
         if (selected_score == null) {
             confirm.remove_css_class ("suggested-action");
@@ -261,37 +259,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             label.attributes = attributes;
         }
         rendering_scale = false;
-    }
-
-    private void update_breathing () {
-        if (breathing_animation != null) {
-            breathing_animation.pause ();
-            breathing_animation = null;
-        }
-        for (int index = 0; index < score_buttons.length; index++) {
-            score_buttons.get (index).opacity = 1.0;
-        }
-        if (selected_score != 10) {
-            return;
-        }
-        var button = score_buttons.get (10);
-        breathing_animation = new Adw.TimedAnimation (button, 0.68, 1.0, 1200,
-            make_breathing_target (button)) {
-            alternate = true,
-            repeat_count = 0,
-            easing = Adw.Easing.EASE_IN_OUT_SINE
-        };
-        breathing_animation.play ();
-    }
-
-    private static Adw.AnimationTarget make_breathing_target (Gtk.Button button) {
-        var reference = GLib.WeakRef (button);
-        return new Adw.CallbackAnimationTarget ((value) => {
-            var target = reference.get () as Gtk.Button;
-            if (target != null) {
-                target.opacity = value;
-            }
-        });
     }
 
     private static void add_score_style (Gtk.Widget widget, int score) {
@@ -394,10 +361,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             return;
         }
         disposed = true;
-        if (breathing_animation != null) {
-            breathing_animation.pause ();
-            breathing_animation = null;
-        }
         poster_cancellable.cancel ();
         base.dispose ();
     }

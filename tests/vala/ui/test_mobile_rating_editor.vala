@@ -264,7 +264,7 @@ private void test_ambilight_strengthens_for_high_scores () {
     assert (!glow.has_css_class ("rating-ambilight-10"));
 }
 
-private void test_ten_breathes_and_stays_circular () {
+private void test_ten_glows_without_flashing_and_stays_circular () {
     var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 8);
     var window = new Adw.ApplicationWindow (null) { default_width = 360, default_height = 640 };
     window.content = editor;
@@ -283,7 +283,8 @@ private void test_ten_breathes_and_stays_circular () {
         while (GLib.MainContext.default ().iteration (false)) {}
         GLib.Thread.usleep (2000);
     }
-    assert (minimum_opacity < 0.72 && maximum_opacity > 0.95);
+    assert (minimum_opacity == 1.0 && maximum_opacity == 1.0);
+    assert (ten.has_css_class ("own-rating-perfect"));
     mobile_score_button (editor, 9).clicked ();
     assert (mobile_wait_for_position (carousel, 9.0));
     assert (mobile_score_button (editor, 9).opacity == 1.0);
@@ -449,7 +450,7 @@ public int main (string[] args) {
     Test.add_func ("/mobile-rating/placeholder-removes-existing", test_placeholder_removes_existing_rating);
     Test.add_func ("/mobile-rating/color-ranges", test_score_color_ranges);
     Test.add_func ("/mobile-rating/ambilight", test_ambilight_strengthens_for_high_scores);
-    Test.add_func ("/mobile-rating/ten-breathing-circle", test_ten_breathes_and_stays_circular);
+    Test.add_func ("/mobile-rating/ten-static-glow-circle", test_ten_glows_without_flashing_and_stays_circular);
     Test.add_func ("/mobile-rating/native-carousel-keyboard-clamp", test_native_carousel_keyboard_and_clamping);
     Test.add_func ("/mobile-rating/carousel-continuous-scale", test_carousel_scales_smoothly_with_position);
     Test.add_func ("/mobile-rating/carousel-symmetry", test_carousel_neighbors_are_geometrically_symmetric);
