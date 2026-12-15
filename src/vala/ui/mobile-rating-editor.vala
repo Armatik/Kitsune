@@ -36,7 +36,11 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         .own-rating-low { color: @error_color; }
         .own-rating-neutral { color: alpha(@window_fg_color, 0.6); }
         .own-rating-high { color: @success_color; }
-        .own-rating-perfect { color: #ffb21c; text-shadow: 0 0 22px alpha(#ffb21c, 0.9); }
+        .rating-number-glow-8 { text-shadow: 0 0 8px alpha(@success_color, 0.22); }
+        .rating-number-glow-9 {
+            text-shadow: 0 0 16px alpha(@success_color, 0.8), 0 0 30px alpha(@success_color, 0.4);
+        }
+        .own-rating-perfect { color: #ffb21c; text-shadow: 0 0 26px alpha(#ffb21c, 0.95); }
     """;
     private static bool css_registered = false;
 
@@ -143,13 +147,14 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     private Gtk.Widget release_summary () {
         var column = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
             halign = Gtk.Align.CENTER,
-            margin_top = 24
+            margin_top = 48
         };
         poster = new Gtk.Picture () {
             width_request = 144,
             height_request = 204,
             content_fit = Gtk.ContentFit.CONTAIN,
             can_shrink = true,
+            overflow = Gtk.Overflow.HIDDEN,
             css_classes = { "rating-poster" }
         };
         poster.name = "mobile-rating-poster";
@@ -207,6 +212,11 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             var button = score_buttons.get (index);
             button.remove_css_class ("rating-score-selected");
             button.remove_css_class ("rating-score-neighbor");
+            button.remove_css_class ("rating-number-glow-8");
+            button.remove_css_class ("rating-number-glow-9");
+            if (index == selected_score && index >= 8 && index <= 9) {
+                button.add_css_class ("rating-number-glow-%d".printf (index));
+            }
             button.add_css_class (index == (selected_score ?? 0)
                 ? "rating-score-selected"
                 : "rating-score-neighbor");
@@ -263,7 +273,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             return;
         }
         var button = score_buttons.get (10);
-        breathing_animation = new Adw.TimedAnimation (button, 0.78, 1.0, 1200,
+        breathing_animation = new Adw.TimedAnimation (button, 0.68, 1.0, 1200,
             make_breathing_target (button)) {
             alternate = true,
             repeat_count = 0,

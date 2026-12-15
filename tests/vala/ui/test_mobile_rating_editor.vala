@@ -129,6 +129,7 @@ private void test_release_details_and_poster_fallback () {
     var poster = mobile_poster (editor);
     assert (poster != null && poster.paintable == null);
     assert (poster.content_fit == Gtk.ContentFit.CONTAIN);
+    assert (poster.overflow == Gtk.Overflow.HIDDEN);
     var surface = poster.get_parent () as Gtk.Box;
     assert (surface != null && surface.overflow == Gtk.Overflow.HIDDEN);
     assert (surface.has_css_class ("rating-poster"));
@@ -136,7 +137,7 @@ private void test_release_details_and_poster_fallback () {
     assert (overlay != null);
     var summary = overlay.get_parent () as Gtk.Box;
     assert (summary != null && summary.orientation == Gtk.Orientation.VERTICAL);
-    assert (summary.margin_top == 24);
+    assert (summary.margin_top == 48);
     assert (summary.get_first_child () == overlay);
     var title = overlay.get_next_sibling () as Gtk.Label;
     assert (title != null && title.label == "Fixture release");
@@ -242,10 +243,16 @@ private void test_ambilight_strengthens_for_high_scores () {
     assert (!glow.has_css_class ("rating-ambilight-8"));
     assert (!glow.has_css_class ("rating-ambilight-9"));
     assert (!glow.has_css_class ("rating-ambilight-10"));
+    assert (!mobile_score_button (editor, 7).has_css_class ("rating-number-glow-7"));
+    assert (!mobile_score_button (editor, 7).has_css_class ("rating-number-glow-8"));
     mobile_score_button (editor, 8).clicked ();
+    assert (mobile_score_button (editor, 8).has_css_class ("rating-number-glow-8"));
+    assert (!mobile_score_button (editor, 7).has_css_class ("rating-number-glow-8"));
     assert (glow.has_css_class ("rating-ambilight-8"));
     assert (!glow.has_css_class ("rating-ambilight-9"));
     mobile_score_button (editor, 9).clicked ();
+    assert (mobile_score_button (editor, 9).has_css_class ("rating-number-glow-9"));
+    assert (!mobile_score_button (editor, 8).has_css_class ("rating-number-glow-8"));
     assert (!glow.has_css_class ("rating-ambilight-8"));
     assert (glow.has_css_class ("rating-ambilight-9"));
     mobile_score_button (editor, 10).clicked ();
@@ -274,7 +281,7 @@ private void test_ten_breathes_and_stays_circular () {
         while (GLib.MainContext.default ().iteration (false)) {}
         GLib.Thread.usleep (2000);
     }
-    assert (minimum_opacity < 0.95 && maximum_opacity > 0.95);
+    assert (minimum_opacity < 0.72 && maximum_opacity > 0.95);
     mobile_score_button (editor, 9).clicked ();
     assert (mobile_wait_for_position (carousel, 9.0));
     assert (mobile_score_button (editor, 9).opacity == 1.0);
