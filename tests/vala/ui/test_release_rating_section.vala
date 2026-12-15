@@ -60,7 +60,7 @@ private void collect_progress_bars (Gtk.Widget root, GLib.GenericArray<Gtk.Progr
     }
 }
 
-private void assert_ten_vertical_columns (Gtk.Widget container) {
+private void assert_ten_vertical_columns (Gtk.Widget container, bool bottom_sheet = false) {
     var bars = new GLib.GenericArray<Gtk.ProgressBar> ();
     collect_progress_bars (container, bars);
     assert (bars.length == 10);
@@ -84,18 +84,18 @@ private void assert_ten_vertical_columns (Gtk.Widget container) {
         var count = column.get_first_child () as Gtk.Label;
         assert (count != null && count.label == expected_counts[index].to_string ());
         assert (count.xalign == 0.5f);
-        assert (count.has_css_class ("caption"));
+        assert (count.has_css_class ("caption") == bottom_sheet);
         assert (count.get_next_sibling () == bar);
         var footer = bar.get_next_sibling () as Gtk.Box;
         assert (footer != null && footer.orientation == Gtk.Orientation.HORIZONTAL);
         var score = footer.get_first_child () as Gtk.Label;
         assert (score != null && score.label == (index + 1).to_string ());
-        assert (score.has_css_class ("caption"));
+        assert (score.has_css_class ("caption") == bottom_sheet);
         assert (score.xalign == 0.0f);
         assert (footer.halign == Gtk.Align.CENTER);
         var star = score.get_next_sibling () as Gtk.Label;
         assert (star != null && star.label == "★");
-        assert (star.has_css_class ("caption"));
+        assert (star.has_css_class ("caption") == bottom_sheet);
         assert (star.has_css_class ("rating-distribution-star"));
         assert (star.get_next_sibling () == null);
         assert (footer.get_next_sibling () == null);
@@ -278,7 +278,7 @@ private void test_narrow_bottom_sheet_is_modal () {
         out minimum_baseline, out natural_baseline);
     GLib.print ("Narrow distribution natural width: %d px\n", natural_width);
     assert (natural_width <= 350);
-    assert_ten_vertical_columns (sheet);
+    assert_ten_vertical_columns (sheet, true);
     assert (content.margin_top >= 0 && content.margin_top <= 16);
     assert (content.margin_start == 8 && content.margin_end == 8);
     assert (content.margin_bottom >= 12 && content.margin_bottom <= 16);
@@ -309,7 +309,7 @@ private void test_narrow_bottom_sheet_reopens_after_external_dismissal () {
         return reopened != null && reopened.visible;
     }));
     var sheet = find_bottom_sheet (window);
-    assert_ten_vertical_columns (sheet);
+    assert_ten_vertical_columns (sheet, true);
     dialog = find_bottom_sheet_dialog (window);
     dialog.close ();
     assert (spin_until (() => find_bottom_sheet (window) == null));

@@ -176,10 +176,11 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         for (int score = 1; score <= 10; score++) {
             int count = rating.distribution[score - 1];
             var column = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-            column.append (new Gtk.Label (count.to_string ()) {
-                xalign = 0.5f,
-                css_classes = { "caption" }
-            });
+            var count_label = new Gtk.Label (count.to_string ()) { xalign = 0.5f };
+            if (bottom_sheet) {
+                count_label.add_css_class ("caption");
+            }
+            column.append (count_label);
             column.append (new Gtk.ProgressBar () {
                 orientation = Gtk.Orientation.VERTICAL,
                 inverted = true,
@@ -191,13 +192,16 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             var footer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) {
                 halign = Gtk.Align.CENTER
             };
-            footer.append (new Gtk.Label (score.to_string ()) {
-                xalign = 0,
-                css_classes = { "caption" }
-            });
-            footer.append (new Gtk.Label ("★") {
-                css_classes = { "caption", "rating-distribution-star" }
-            });
+            var score_label = new Gtk.Label (score.to_string ()) { xalign = 0 };
+            var star_label = new Gtk.Label ("★") {
+                css_classes = { "rating-distribution-star" }
+            };
+            if (bottom_sheet) {
+                score_label.add_css_class ("caption");
+                star_label.add_css_class ("caption");
+            }
+            footer.append (score_label);
+            footer.append (star_label);
             column.append (footer);
             columns.append (column);
         }
