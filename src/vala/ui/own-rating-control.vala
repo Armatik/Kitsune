@@ -29,7 +29,6 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private uint request_generation = 0;
     private GLib.Cancellable? request_cancellable = null;
     private Gtk.Button summary_button;
-    private Gtk.Image summary_icon;
     private Gtk.Label summary_label;
     private Adw.Dialog? editor_dialog = null;
 
@@ -47,9 +46,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             css_registered = true;
         }
         summary_label = new Gtk.Label ("") { xalign = 0 };
-        summary_icon = new Gtk.Image.from_resource ("/net/armatik/Kitsune/rating-own-symbolic.svg");
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-        summary.append (summary_icon);
         summary.append (new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg"));
         summary.append (summary_label);
         summary_button = new Gtk.Button () {
