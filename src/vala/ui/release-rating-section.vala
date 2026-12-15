@@ -90,6 +90,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             bottom_sheet = sheet;
             bottom_sheet_dialog = dialog;
             connect_bottom_sheet_closed (dialog, this);
+            connect_bottom_sheet_state (sheet, dialog, this);
             sheet.open = true;
             dialog.present (this);
             return;
@@ -134,6 +135,23 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         });
     }
 
+    private static void connect_bottom_sheet_state (Adw.BottomSheet sheet, Adw.Dialog dialog,
+            ReleaseRatingSection section) {
+        var weak_dialog = GLib.WeakRef (dialog);
+        var weak_section = GLib.WeakRef (section);
+        sheet.notify["open"].connect (() => {
+            var target = weak_section.get () as ReleaseRatingSection;
+            var owner = weak_dialog.get () as Adw.Dialog;
+            if (target != null && owner != null && !sheet.open && target.bottom_sheet_dialog == owner) {
+                if (owner.get_mapped ()) {
+                    owner.close ();
+                } else {
+                    cancel_pending_dialog (owner);
+                }
+            }
+        });
+    }
+
     private void on_bottom_sheet_closed (Adw.Dialog closed) {
         if (bottom_sheet_dialog != closed) {
             return;
@@ -155,12 +173,13 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private Gtk.Widget distribution_widget (bool bottom_sheet = false) {
         var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
             margin_top = bottom_sheet ? 0 : 12,
-            margin_bottom = 12,
+            margin_bottom = bottom_sheet ? 0 : 12,
             margin_start = bottom_sheet ? 8 : 12,
             margin_end = bottom_sheet ? 8 : 12
         };
-        content.append (new Gtk.Label (_("AniLiberty rating")) {
-            xalign = 0,
+        content.append (new Gtk.Label (bottom_sheet ? _("AniLiberty rating").up () : _("AniLiberty rating")) {
+            xalign = bottom_sheet ? 0.5f : 0.0f,
+            halign = bottom_sheet ? Gtk.Align.CENTER : Gtk.Align.FILL,
             css_classes = { "heading" }
         });
         int maximum = 0;
@@ -185,7 +204,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
                 orientation = Gtk.Orientation.VERTICAL,
                 inverted = true,
                 fraction = maximum > 0 ? (double) count / maximum : 0.0,
-                height_request = 96,
+                height_request = bottom_sheet ? 112 : 96,
                 vexpand = true,
                 halign = Gtk.Align.CENTER
             });

@@ -78,6 +78,7 @@ private void assert_ten_vertical_columns (Gtk.Widget container, bool bottom_shee
         assert (bar.orientation == Gtk.Orientation.VERTICAL);
         assert (bar.inverted);
         assert (bar.vexpand);
+        assert (!bottom_sheet || bar.height_request >= 112);
         var column = bar.get_parent () as Gtk.Box;
         assert (column != null && column.orientation == Gtk.Orientation.VERTICAL);
         assert (column.get_parent () == columns);
@@ -267,9 +268,13 @@ private void test_narrow_bottom_sheet_is_modal () {
     assert (sheet.modal);
     assert (sheet.full_width);
     assert (sheet.show_drag_handle);
-    assert (has_label (sheet, "AniLiberty rating"));
+    assert (has_label (sheet, "ANILIBERTY RATING"));
+    assert (!has_label (sheet, "AniLiberty rating"));
     var content = sheet.sheet as Gtk.Box;
     assert (content != null);
+    var heading = content.get_first_child () as Gtk.Label;
+    assert (heading != null && heading.label == "ANILIBERTY RATING");
+    assert (heading.halign == Gtk.Align.CENTER && heading.xalign == 0.5f);
     int minimum_width = 0;
     int natural_width = 0;
     int minimum_baseline = 0;
@@ -279,10 +284,11 @@ private void test_narrow_bottom_sheet_is_modal () {
     GLib.print ("Narrow distribution natural width: %d px\n", natural_width);
     assert (natural_width <= 350);
     assert_ten_vertical_columns (sheet, true);
-    assert (content.margin_top >= 0 && content.margin_top <= 16);
+    assert (content.margin_top == 0);
     assert (content.margin_start == 8 && content.margin_end == 8);
-    assert (content.margin_bottom >= 12 && content.margin_bottom <= 16);
+    assert (content.margin_bottom == 0);
     sheet.open = false;
+    assert (spin_until (() => find_bottom_sheet_dialog (window) == null));
     window.destroy ();
 }
 

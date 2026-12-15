@@ -223,6 +223,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             bottom_sheet = sheet;
             bottom_sheet_dialog = dialog;
             connect_bottom_sheet_closed (dialog, this);
+            connect_bottom_sheet_state (sheet, dialog, this);
             sheet.open = true;
             dialog.present (this);
             return;
@@ -377,6 +378,23 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             var target = weak_control.get () as OwnRatingControl;
             if (target != null) {
                 target.on_bottom_sheet_closed (dialog);
+            }
+        });
+    }
+
+    private static void connect_bottom_sheet_state (Adw.BottomSheet sheet, Adw.Dialog dialog,
+            OwnRatingControl control) {
+        var weak_dialog = GLib.WeakRef (dialog);
+        var weak_control = GLib.WeakRef (control);
+        sheet.notify["open"].connect (() => {
+            var target = weak_control.get () as OwnRatingControl;
+            var owner = weak_dialog.get () as Adw.Dialog;
+            if (target != null && owner != null && !sheet.open && target.bottom_sheet_dialog == owner) {
+                if (owner.get_mapped ()) {
+                    owner.close ();
+                } else {
+                    cancel_pending_dialog (owner);
+                }
             }
         });
     }

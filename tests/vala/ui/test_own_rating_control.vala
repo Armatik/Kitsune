@@ -167,6 +167,16 @@ private Adw.BottomSheet? own_bottom_sheet () {
     return current;
 }
 
+private Adw.Dialog? own_bottom_sheet_dialog () {
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        var dialog = own_find_descendant (toplevel, typeof (Adw.Dialog)) as Adw.Dialog;
+        if (dialog != null && own_find_descendant (dialog, typeof (Adw.BottomSheet)) != null) {
+            return dialog;
+        }
+    }
+    return null;
+}
+
 private bool own_spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
     var timer = new GLib.Timer ();
     timer.start ();
@@ -356,7 +366,7 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     assert (sheet.modal);
     assert (sheet.full_width);
     assert (sheet.show_drag_handle);
-    assert (own_has_label (sheet, "Rate release"));
+    assert (!own_has_label (sheet, "Rate release"));
     assert (own_has_label (sheet, "Fixture release"));
     assert (own_score_button (sheet, 0) == null);
     own_score_button (sheet, 8).clicked ();
@@ -376,6 +386,24 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     remove.clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
     assert (own_has_label (control, "Your rating: ★ —"));
+    window.destroy ();
+}
+
+private void test_narrow_sheet_dismissal_closes_dialog_and_reopens () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints);
+    control.set_narrow (true);
+    var window = own_show (control, 360);
+    assert (own_spin_until (() => endpoints.get_requests == 1));
+    own_summary_button (control).clicked ();
+    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
+    var sheet = own_bottom_sheet ();
+    sheet.open = false;
+    assert (own_spin_until (() => own_bottom_sheet_dialog () == null));
+    own_summary_button (control).clicked ();
+    assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
+    own_bottom_sheet ().open = false;
+    assert (own_spin_until (() => own_bottom_sheet_dialog () == null));
     window.destroy ();
 }
 
@@ -424,6 +452,7 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/authorization-rollback", test_authorization_failure_restores_score_and_requests_login);
     Test.add_func ("/own-rating/desktop-one-row-preview", test_desktop_popover_has_one_row_and_focus_preview);
     Test.add_func ("/own-rating/narrow-preview-confirm-delete", test_narrow_bottom_sheet_previews_then_confirms);
+    Test.add_func ("/own-rating/narrow-dismissal-reopen", test_narrow_sheet_dismissal_closes_dialog_and_reopens);
     Test.add_func ("/own-rating/aggregate-independent", test_personal_vote_does_not_mutate_aggregate);
     Test.add_func ("/own-rating/dispose", test_dispose_cancels_and_ignores_delayed_response);
     return Test.run ();

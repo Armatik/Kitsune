@@ -84,12 +84,6 @@ private Gtk.EventController? mobile_find_controller (Gtk.Widget root, GLib.Type 
     return null;
 }
 
-private void mobile_emit_swipe (Gtk.Widget root, double velocity_x) {
-    var gesture = mobile_find_controller (root, typeof (Gtk.GestureSwipe)) as Gtk.GestureSwipe;
-    assert (gesture != null);
-    GLib.Signal.emit_by_name (gesture, "swipe", velocity_x, 0.0);
-}
-
 private bool mobile_emit_key (Gtk.Widget root, uint keyval) {
     var controller = mobile_find_controller (root, typeof (Gtk.EventControllerKey)) as Gtk.EventControllerKey;
     assert (controller != null);
@@ -101,11 +95,16 @@ private bool mobile_emit_key (Gtk.Widget root, uint keyval) {
 private void test_release_details_and_poster_fallback () {
     var release = mobile_release ();
     var editor = new Kitsune.MobileRatingEditor (release, mobile_image_loader (), null);
-    assert (mobile_has_label (editor, "Rate release"));
+    assert (!mobile_has_label (editor, "Rate release"));
     assert (mobile_has_label (editor, "Fixture release"));
     assert (mobile_has_label (editor, "2024"));
     var poster = mobile_find_descendant (editor, typeof (Gtk.Picture)) as Gtk.Picture;
     assert (poster != null && poster.paintable == null);
+    var summary = poster.get_parent () as Gtk.Box;
+    assert (summary != null && summary.orientation == Gtk.Orientation.VERTICAL);
+    assert (summary.get_first_child () == poster);
+    var title = poster.get_next_sibling () as Gtk.Label;
+    assert (title != null && title.label == "Fixture release");
     assert (poster.width_request > 0 && poster.height_request > poster.width_request);
     var remove = mobile_find_button (editor, "Remove rating");
     assert (remove != null && !remove.sensitive);
@@ -142,7 +141,8 @@ private void test_neighbor_selection_is_preview_only_until_confirm () {
     editor.remove_requested.connect (() => { removed++; });
     mobile_score_button (editor, 8).clicked ();
     assert (confirmed == 0 && removed == 0);
-    assert (mobile_has_label (editor, "8/10 · Very good"));
+    assert (mobile_has_label (editor, "Very good"));
+    assert (!mobile_has_label (editor, "8/10 · Very good"));
     var confirm = mobile_find_button (editor, "Set rating");
     assert (confirm != null && confirm.has_css_class ("suggested-action"));
     assert (confirm.hexpand);
@@ -150,18 +150,43 @@ private void test_neighbor_selection_is_preview_only_until_confirm () {
     assert (confirmed == 8 && removed == 0);
 }
 
-private void test_swipe_keyboard_and_clamping () {
+private bool mobile_wait_for_position (Adw.Carousel carousel, double position) {
+    var timer = new GLib.Timer ();
+    while (GLib.Math.fabs (carousel.position - position) > 0.01 && timer.elapsed () < 2.0) {
+        while (GLib.MainContext.default ().iteration (false)) {}
+    }
+    return GLib.Math.fabs (carousel.position - position) <= 0.01;
+}
+
+private bool mobile_wait_for_label (Gtk.Widget root, string text) {
+    var timer = new GLib.Timer ();
+    while (!mobile_has_label (root, text) && timer.elapsed () < 2.0) {
+        while (GLib.MainContext.default ().iteration (false)) {}
+    }
+    return mobile_has_label (root, text);
+}
+
+private void test_native_carousel_keyboard_and_clamping () {
     var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 1);
-    assert (mobile_score_button (editor, 0) == null);
-    assert (mobile_score_button (editor, 2) != null);
-    mobile_emit_swipe (editor, -100.0);
-    assert (mobile_has_label (editor, "2/10 · Very bad"));
+    var window = new Adw.ApplicationWindow (null) { default_width = 360, default_height = 640 };
+    window.content = editor;
+    window.present ();
+    var carousel = mobile_find_descendant (editor, typeof (Adw.Carousel)) as Adw.Carousel;
+    assert (carousel != null && carousel.interactive);
+    assert (carousel.n_pages == 10);
+    assert (mobile_find_controller (editor, typeof (Gtk.GestureSwipe)) == null);
+    mobile_score_button (editor, 2).clicked ();
+    assert (mobile_wait_for_position (carousel, 1.0));
+    assert (mobile_wait_for_label (editor, "Very bad"));
     assert (mobile_emit_key (editor, 0xff51));
-    assert (mobile_has_label (editor, "1/10 · Terrible"));
-    mobile_emit_swipe (editor, 100.0);
-    assert (mobile_has_label (editor, "1/10 · Terrible"));
+    assert (mobile_wait_for_position (carousel, 0.0));
+    assert (mobile_wait_for_label (editor, "Terrible"));
+    assert (mobile_emit_key (editor, 0xff51));
+    assert (mobile_wait_for_position (carousel, 0.0));
     assert (mobile_emit_key (editor, 0xff53));
-    assert (mobile_has_label (editor, "2/10 · Very bad"));
+    assert (mobile_wait_for_position (carousel, 1.0));
+    assert (mobile_wait_for_label (editor, "Very bad"));
+    window.destroy ();
 }
 
 private void test_remove_is_separate_from_confirmation () {
@@ -215,8 +240,9 @@ private void test_360px_layout_and_dispose () {
         out minimum_baseline, out natural_baseline);
     assert (minimum <= 360 && natural <= 360);
     assert (editor.vexpand);
-    assert (editor.height_request >= 480);
-    assert (mobile_find_controller (editor, typeof (Gtk.GestureSwipe)) != null);
+    assert (editor.height_request >= 560);
+    assert (editor.margin_top == 0 && editor.margin_bottom == 0);
+    assert (mobile_find_descendant (editor, typeof (Adw.Carousel)) != null);
     window.destroy ();
     window = null;
     var weak_editor = GLib.WeakRef (editor);
@@ -237,7 +263,7 @@ public int main (string[] args) {
     Test.add_func ("/mobile-rating/details-fallback", test_release_details_and_poster_fallback);
     Test.add_func ("/mobile-rating/empty-poster-preview", test_empty_poster_uses_nonempty_preview);
     Test.add_func ("/mobile-rating/preview-confirm", test_neighbor_selection_is_preview_only_until_confirm);
-    Test.add_func ("/mobile-rating/swipe-keyboard-clamp", test_swipe_keyboard_and_clamping);
+    Test.add_func ("/mobile-rating/native-carousel-keyboard-clamp", test_native_carousel_keyboard_and_clamping);
     Test.add_func ("/mobile-rating/remove", test_remove_is_separate_from_confirmation);
     Test.add_func ("/mobile-rating/poster-cancellation", test_delayed_poster_is_cancelled_on_dispose);
     Test.add_func ("/mobile-rating/360-dispose", test_360px_layout_and_dispose);
