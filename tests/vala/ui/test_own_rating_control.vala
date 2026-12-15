@@ -361,9 +361,10 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     endpoints.release_delayed (200);
     own_summary_button (control).clicked ();
     assert (own_spin_until (() => own_editor_dialog () != null));
-    var remove = own_labeled_button (own_editor_dialog (), "Remove rating");
-    assert (remove != null && remove.sensitive);
-    remove.clicked ();
+    dialog = own_editor_dialog ();
+    assert (own_labeled_button (dialog, "Remove rating") == null);
+    own_score_button (dialog, 0).clicked ();
+    own_labeled_button (dialog, "Do not rate").clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
     assert (own_has_label (control, "Your rating: ★ —"));
     window.destroy ();

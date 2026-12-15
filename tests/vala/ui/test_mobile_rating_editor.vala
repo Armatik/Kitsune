@@ -106,8 +106,7 @@ private void test_release_details_and_poster_fallback () {
     var title = poster.get_next_sibling () as Gtk.Label;
     assert (title != null && title.label == "Fixture release");
     assert (poster.width_request >= 140 && poster.height_request > poster.width_request);
-    var remove = mobile_find_button (editor, "Remove rating");
-    assert (remove != null && !remove.sensitive);
+    assert (mobile_find_button (editor, "Remove rating") == null);
 }
 
 private void test_empty_poster_uses_nonempty_preview () {
@@ -299,18 +298,6 @@ private void test_carousel_neighbors_are_geometrically_symmetric () {
     window.destroy ();
 }
 
-private void test_remove_is_separate_from_confirmation () {
-    var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 7);
-    int confirmed = 0;
-    int removed = 0;
-    editor.score_confirmed.connect ((score) => { confirmed = score; });
-    editor.remove_requested.connect (() => { removed++; });
-    var remove = mobile_find_button (editor, "Remove rating");
-    assert (remove != null && remove.sensitive);
-    remove.clicked ();
-    assert (removed == 1 && confirmed == 0);
-}
-
 private void test_delayed_poster_is_cancelled_on_dispose () {
     try {
         var fixture = new ImageTestServer ();
@@ -384,7 +371,6 @@ public int main (string[] args) {
     Test.add_func ("/mobile-rating/native-carousel-keyboard-clamp", test_native_carousel_keyboard_and_clamping);
     Test.add_func ("/mobile-rating/carousel-continuous-scale", test_carousel_scales_smoothly_with_position);
     Test.add_func ("/mobile-rating/carousel-symmetry", test_carousel_neighbors_are_geometrically_symmetric);
-    Test.add_func ("/mobile-rating/remove", test_remove_is_separate_from_confirmation);
     Test.add_func ("/mobile-rating/poster-cancellation", test_delayed_poster_is_cancelled_on_dispose);
     Test.add_func ("/mobile-rating/360-dispose", test_360px_layout_and_dispose);
     int result = Test.run ();

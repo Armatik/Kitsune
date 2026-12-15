@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 16:41+0300\n"
+"POT-Creation-Date: 2026-12-15 16:59+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -1227,72 +1227,68 @@ msgstr "В этой франшизе пока нет релизов"
 msgid "No items"
 msgstr "Нет элементов"
 
-#: src/vala/ui/mobile-rating-editor.vala:94
-#: src/vala/ui/mobile-rating-editor.vala:203
+#: src/vala/ui/mobile-rating-editor.vala:93
+#: src/vala/ui/mobile-rating-editor.vala:196
 msgid "Do not rate"
 msgstr "Не оценивать"
 
-#: src/vala/ui/mobile-rating-editor.vala:94
+#: src/vala/ui/mobile-rating-editor.vala:93
 #: src/vala/ui/own-rating-control.vala:274
 #, c-format
 msgid "Rate %d"
 msgstr "Оценить на %d"
 
-#: src/vala/ui/mobile-rating-editor.vala:115
-#: src/vala/ui/mobile-rating-editor.vala:203
+#: src/vala/ui/mobile-rating-editor.vala:114
+#: src/vala/ui/mobile-rating-editor.vala:196
 msgid "Set rating"
 msgstr "Поставить оценку"
 
-#: src/vala/ui/mobile-rating-editor.vala:122
-msgid "Remove rating"
-msgstr "Убрать оценку"
-
-#: src/vala/ui/mobile-rating-editor.vala:342
+#: src/vala/ui/mobile-rating-editor.vala:325
 #: src/vala/ui/own-rating-control.vala:333
 msgid "Terrible"
 msgstr "Ужасно"
 
-#: src/vala/ui/mobile-rating-editor.vala:343
+#: src/vala/ui/mobile-rating-editor.vala:326
 #: src/vala/ui/own-rating-control.vala:334
 msgid "Very bad"
 msgstr "Очень плохо"
 
-#: src/vala/ui/mobile-rating-editor.vala:344
+#: src/vala/ui/mobile-rating-editor.vala:327
 #: src/vala/ui/own-rating-control.vala:335
 msgid "Bad"
 msgstr "Плохо"
 
-#: src/vala/ui/mobile-rating-editor.vala:345
+#: src/vala/ui/mobile-rating-editor.vala:328
 #: src/vala/ui/own-rating-control.vala:336
 msgid "Poor"
 msgstr "Слабо"
 
-#: src/vala/ui/mobile-rating-editor.vala:346
+#: src/vala/ui/mobile-rating-editor.vala:329
 #: src/vala/ui/own-rating-control.vala:337
 msgid "Average"
 msgstr "Средне"
 
-#: src/vala/ui/mobile-rating-editor.vala:347
+#: src/vala/ui/mobile-rating-editor.vala:330
 #: src/vala/ui/own-rating-control.vala:338
 msgid "Fair"
 msgstr "Неплохо"
 
-#: src/vala/ui/mobile-rating-editor.vala:348
+#: src/vala/ui/mobile-rating-editor.vala:331
 #: src/vala/ui/own-rating-control.vala:339
 msgid "Good"
 msgstr "Хорошо"
 
-#: src/vala/ui/mobile-rating-editor.vala:349
+#: src/vala/ui/mobile-rating-editor.vala:332
 #: src/vala/ui/own-rating-control.vala:340
 msgid "Very good"
 msgstr "Очень хорошо"
 
-#: src/vala/ui/mobile-rating-editor.vala:350
+#: src/vala/ui/mobile-rating-editor.vala:333
 #: src/vala/ui/own-rating-control.vala:341
 msgid "Great"
 msgstr "Отлично"
 
-#: src/vala/ui/mobile-rating-editor.vala:351
+#: src/vala/ui/mobile-rating-editor.vala:334
 #: src/vala/ui/own-rating-control.vala:342
 msgid "Masterpiece"
 msgstr "Шедевр"
@@ -1805,6 +1801,9 @@ msgstr "Страница профиля на мобильном"
 #: data/net.armatik.Kitsune.metainfo.xml.in:115
 msgid "Navigation sheet on mobile"
 msgstr "Панель навигации на мобильном"
+
+#~ msgid "Remove rating"
+#~ msgstr "Убрать оценку"
 
 #~ msgid "Rate release"
 #~ msgstr "Оценить"

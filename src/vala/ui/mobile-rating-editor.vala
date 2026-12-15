@@ -37,7 +37,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     private GLib.GenericArray<Gtk.Button> score_buttons = new GLib.GenericArray<Gtk.Button> ();
     private Gtk.Label response;
     private Gtk.Button confirm;
-    private Gtk.Button remove_button;
     private GLib.Cancellable poster_cancellable = new GLib.Cancellable ();
     private bool disposed = false;
     private bool rendering_scale = false;
@@ -119,12 +118,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         };
         connect_confirm (this, confirm);
         content.append (confirm);
-        remove_button = new Gtk.Button.with_label (_("Remove rating")) {
-            css_classes = { "flat" },
-            sensitive = own_score != null
-        };
-        connect_remove (this, remove_button);
-        content.append (remove_button);
         render_selection ();
         carousel.scroll_to (score_buttons.get (selected_score ?? 0).get_parent (), false);
         install_input ();
@@ -305,16 +298,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
                 } else {
                     target.score_confirmed (target.selected_score);
                 }
-            }
-        });
-    }
-
-    private static void connect_remove (MobileRatingEditor editor, Gtk.Button button) {
-        var weak_editor = GLib.WeakRef (editor);
-        button.clicked.connect (() => {
-            var target = weak_editor.get () as MobileRatingEditor;
-            if (target != null && !target.disposed && target.initial_score != null) {
-                target.remove_requested ();
             }
         });
     }
