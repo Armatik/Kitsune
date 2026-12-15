@@ -111,6 +111,29 @@ private void test_release_details_and_poster_fallback () {
     assert (remove != null && !remove.sensitive);
 }
 
+private void test_empty_poster_uses_nonempty_preview () {
+    try {
+        var fixture = new ImageTestServer ();
+        var release = mobile_release ();
+        release.poster = "";
+        release.poster_preview = fixture.base_url + "/preview.png";
+        var loader = new Kitsune.ImageLoader (
+            GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-mobile-rating-XXXXXX")), test_session ());
+        var editor = new Kitsune.MobileRatingEditor (release, loader, null);
+        var poster = mobile_find_descendant (editor, typeof (Gtk.Picture)) as Gtk.Picture;
+        var timer = new GLib.Timer ();
+        while (poster.paintable == null && timer.elapsed () < 2.0) {
+            while (GLib.MainContext.default ().iteration (false)) {}
+        }
+        assert (fixture.hits_for ("/preview.png") == 1);
+        assert (poster.paintable != null);
+        fixture.server.disconnect ();
+        remove_tree (loader.cache_root);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_neighbor_selection_is_preview_only_until_confirm () {
     var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 7);
     int confirmed = 0;
@@ -212,6 +235,7 @@ public int main (string[] args) {
         GLib.error ("Unable to prepare test TLS: %s", error.message);
     }
     Test.add_func ("/mobile-rating/details-fallback", test_release_details_and_poster_fallback);
+    Test.add_func ("/mobile-rating/empty-poster-preview", test_empty_poster_uses_nonempty_preview);
     Test.add_func ("/mobile-rating/preview-confirm", test_neighbor_selection_is_preview_only_until_confirm);
     Test.add_func ("/mobile-rating/swipe-keyboard-clamp", test_swipe_keyboard_and_clamping);
     Test.add_func ("/mobile-rating/remove", test_remove_is_separate_from_confirmation);

@@ -112,7 +112,9 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     }
 
     private async void load_poster () {
-        string? url = release.poster ?? release.poster_preview;
+        string? url = release.poster != null && release.poster.length > 0
+            ? release.poster
+            : release.poster_preview;
         if (url == null || url.length == 0) {
             return;
         }

@@ -156,8 +156,8 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
             margin_top = bottom_sheet ? 0 : 12,
             margin_bottom = 12,
-            margin_start = 12,
-            margin_end = 12
+            margin_start = bottom_sheet ? 8 : 12,
+            margin_end = bottom_sheet ? 8 : 12
         };
         content.append (new Gtk.Label (_("AniLiberty rating")) {
             xalign = 0,
@@ -167,7 +167,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         foreach (int count in rating.distribution) {
             maximum = int.max (maximum, count);
         }
-        var columns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
+        var columns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, bottom_sheet ? 2 : 4) {
             homogeneous = true,
             hexpand = true,
             vexpand = true
@@ -176,7 +176,10 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         for (int score = 1; score <= 10; score++) {
             int count = rating.distribution[score - 1];
             var column = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-            column.append (new Gtk.Label (count.to_string ()) { xalign = 0.5f });
+            column.append (new Gtk.Label (count.to_string ()) {
+                xalign = 0.5f,
+                css_classes = { "caption" }
+            });
             column.append (new Gtk.ProgressBar () {
                 orientation = Gtk.Orientation.VERTICAL,
                 inverted = true,
@@ -188,9 +191,12 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             var footer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) {
                 halign = Gtk.Align.CENTER
             };
-            footer.append (new Gtk.Label (score.to_string ()) { xalign = 0 });
+            footer.append (new Gtk.Label (score.to_string ()) {
+                xalign = 0,
+                css_classes = { "caption" }
+            });
             footer.append (new Gtk.Label ("★") {
-                css_classes = { "rating-distribution-star" }
+                css_classes = { "caption", "rating-distribution-star" }
             });
             column.append (footer);
             columns.append (column);
