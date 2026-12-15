@@ -332,15 +332,17 @@ private void test_carousel_scales_smoothly_with_position () {
     var second = mobile_score_button (editor, 2);
     bool intermediate_seen = false;
     carousel.notify["position"].connect (() => {
-        if (carousel.position > 1.0 && carousel.position < 2.0 &&
-                first.width_request < 112 && second.width_request > 56) {
+        if (carousel.position > 1.4 && carousel.position < 1.6) {
             intermediate_seen = true;
+            assert (first.width_request > 56 && first.width_request < 104);
+            assert (second.width_request > 56 && second.width_request < 104);
+            assert ((first.width_request - second.width_request).abs () <= 2);
         }
     });
     second.clicked ();
     assert (mobile_wait_for_position (carousel, 2.0));
     assert (intermediate_seen);
-    assert (second.width_request == 112);
+    assert (second.width_request == 104);
     assert (first.width_request == 56);
     assert (second.get_parent ().width_request == 112);
     assert (second.get_parent ().height_request >= 128);
