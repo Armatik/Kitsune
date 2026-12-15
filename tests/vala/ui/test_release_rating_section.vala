@@ -240,8 +240,8 @@ private void test_narrow_bottom_sheet_is_modal () {
     var dialog = find_bottom_sheet_dialog (window);
     assert (dialog.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
     assert (!(dialog.child is Adw.BottomSheet));
-    assert (has_label (dialog, "ANILIBERTY RATING"));
-    assert (!has_label (dialog, "AniLiberty rating"));
+    assert (has_label (dialog, "AniLiberty rating"));
+    assert (!has_label (dialog, "ANILIBERTY RATING"));
     var content = dialog.child as Gtk.Box;
     assert (content != null);
     var handle = content.get_first_child () as Gtk.Box;
@@ -249,8 +249,10 @@ private void test_narrow_bottom_sheet_is_modal () {
     assert (handle.width_request == 36 && handle.height_request == 4);
     assert (handle.halign == Gtk.Align.CENTER);
     var heading = handle.get_next_sibling () as Gtk.Label;
-    assert (heading != null && heading.label == "ANILIBERTY RATING");
+    assert (heading != null && heading.label == "AniLiberty rating");
     assert (heading.halign == Gtk.Align.CENTER && heading.xalign == 0.5f);
+    assert (heading.has_css_class ("title-2"));
+    assert (!heading.has_css_class ("heading"));
     int minimum_width = 0;
     int natural_width = 0;
     int minimum_baseline = 0;

@@ -162,11 +162,12 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
                 css_classes = { "rating-drag-handle" }
             });
         }
-        content.append (new Gtk.Label (bottom_sheet ? _("AniLiberty rating").up () : _("AniLiberty rating")) {
+        var heading = new Gtk.Label (_("AniLiberty rating")) {
             xalign = bottom_sheet ? 0.5f : 0.0f,
             halign = bottom_sheet ? Gtk.Align.CENTER : Gtk.Align.FILL,
-            css_classes = { "heading" }
-        });
+            css_classes = { bottom_sheet ? "title-2" : "heading" }
+        };
+        content.append (heading);
         int maximum = 0;
         foreach (int count in rating.distribution) {
             maximum = int.max (maximum, count);
