@@ -227,7 +227,7 @@ private void test_anonymous_click_requests_login_toast_without_get () {
     assert (own_has_label (control, "—"));
     var icon = own_find_icon (control, "/net/armatik/Kitsune/rating-own-symbolic.svg");
     assert (icon == null);
-    assert (own_find_icon (control, "/net/armatik/Kitsune/starred-symbolic.svg") != null);
+    assert (own_find_icon (control, "/net/armatik/Kitsune/starred-symbolic.svg").has_css_class ("rating-summary-neutral"));
     assert (own_summary_button (control).has_css_class ("rating-summary-neutral"));
     assert (!own_has_label (control, "Sign in to rate releases"));
     assert (own_summary_button (control).sensitive);
@@ -255,7 +255,7 @@ private void test_authenticated_initial_get_and_flat_score_style () {
     var icon = own_find_icon (summary, "/net/armatik/Kitsune/rating-own-symbolic.svg");
     assert (icon == null);
     assert (summary.has_css_class ("rating-summary-high"));
-    assert (own_find_icon (summary, "/net/armatik/Kitsune/starred-symbolic.svg") != null);
+    assert (own_find_icon (summary, "/net/armatik/Kitsune/starred-symbolic.svg").has_css_class ("rating-summary-high"));
     assert (!own_has_label (control, "Your rating: 7"));
 }
 

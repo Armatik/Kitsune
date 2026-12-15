@@ -167,6 +167,7 @@ private void test_zero_votes_has_no_average () {
     assert (section.visible);
     assert (has_label (section, "No ratings yet"));
     assert (!has_label (section, "0.0"));
+    assert (find_icon (section, "/net/armatik/Kitsune/starred-symbolic.svg").has_css_class ("rating-summary-neutral"));
 }
 
 private void test_compact_summary_is_background_free () {
@@ -183,7 +184,8 @@ private void test_compact_summary_is_background_free () {
     var icon = find_icon (section, "/net/armatik/Kitsune/rating-community-symbolic.svg");
     assert (icon == null);
     assert (button.has_css_class ("rating-summary-high"));
-    assert (find_icon (section, "/net/armatik/Kitsune/starred-symbolic.svg") != null);
+    var star = find_icon (section, "/net/armatik/Kitsune/starred-symbolic.svg");
+    assert (star != null && star.has_css_class ("rating-community-star"));
     assert (section.margin_top == 0 && section.margin_bottom == 0);
     assert (section.margin_start == 0 && section.margin_end == 0);
     assert (button.margin_top == 0 && button.margin_bottom == 0);

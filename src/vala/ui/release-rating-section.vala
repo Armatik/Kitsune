@@ -3,6 +3,7 @@
 public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private const string RATING_CSS = """
         .rating-distribution-star { color: @warning_color; }
+        .rating-community-star { color: #f5c211; }
         .rating-summary-low { color: @error_color; }
         .rating-summary-neutral { color: alpha(@window_fg_color, 0.6); }
         .rating-summary-high { color: @success_color; }
@@ -25,6 +26,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
 
     private ReleaseRating? rating = null;
     private Gtk.Button aggregate_button;
+    private Gtk.Image community_star;
     private Gtk.Label average_label;
     private Gtk.Label votes_label;
     private Gtk.Popover? popover = null;
@@ -46,7 +48,8 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             css_classes = { "dim-label", "caption" }
         };
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-        summary.append (new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg"));
+        community_star = new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg");
+        summary.append (community_star);
         summary.append (average_label);
         summary.append (votes_label);
         aggregate_button = new Gtk.Button () {
@@ -70,12 +73,16 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         aggregate_button.remove_css_class ("rating-summary-neutral");
         aggregate_button.remove_css_class ("rating-summary-high");
         aggregate_button.remove_css_class ("rating-summary-perfect");
+        community_star.remove_css_class ("rating-community-star");
+        community_star.remove_css_class ("rating-summary-neutral");
         if (rating.votes == 0 || rating.average == null) {
             average_label.label = _("No ratings yet");
             aggregate_button.add_css_class ("rating-summary-neutral");
+            community_star.add_css_class ("rating-summary-neutral");
             votes_label.visible = false;
             return;
         }
+        community_star.add_css_class ("rating-community-star");
         aggregate_button.add_css_class (rating.average <= 4.0 ? "rating-summary-low"
             : rating.average <= 6.0 ? "rating-summary-neutral"
             : rating.average <= 9.0 ? "rating-summary-high"

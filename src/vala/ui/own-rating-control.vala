@@ -29,6 +29,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private uint request_generation = 0;
     private GLib.Cancellable? request_cancellable = null;
     private Gtk.Button summary_button;
+    private Gtk.Image summary_star;
     private Gtk.Label summary_label;
     private Adw.Dialog? editor_dialog = null;
 
@@ -47,7 +48,8 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         }
         summary_label = new Gtk.Label ("") { xalign = 0 };
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-        summary.append (new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg"));
+        summary_star = new Gtk.Image.from_resource ("/net/armatik/Kitsune/starred-symbolic.svg");
+        summary.append (summary_star);
         summary.append (summary_label);
         summary_button = new Gtk.Button () {
             child = summary,
@@ -188,14 +190,23 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         summary_button.remove_css_class ("rating-summary-neutral");
         summary_button.remove_css_class ("rating-summary-high");
         summary_button.remove_css_class ("rating-summary-perfect");
+        summary_star.remove_css_class ("rating-summary-low");
+        summary_star.remove_css_class ("rating-summary-neutral");
+        summary_star.remove_css_class ("rating-summary-high");
+        summary_star.remove_css_class ("rating-summary-perfect");
         if (score == null || score <= 6) {
             summary_button.add_css_class (score == null || score >= 5
                 ? "rating-summary-neutral"
                 : "rating-summary-low");
+            summary_star.add_css_class (score == null || score >= 5
+                ? "rating-summary-neutral"
+                : "rating-summary-low");
         } else if (score <= 9) {
             summary_button.add_css_class ("rating-summary-high");
+            summary_star.add_css_class ("rating-summary-high");
         } else {
             summary_button.add_css_class ("rating-summary-perfect");
+            summary_star.add_css_class ("rating-summary-perfect");
         }
     }
 
