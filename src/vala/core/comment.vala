@@ -124,20 +124,21 @@ namespace Kitsune {
             var object = JsonUtils.require_object (root);
             var data = JsonUtils.array_member (object, "data");
             var meta = JsonUtils.object_member (object, "meta");
+            var pagination = meta == null ? null : JsonUtils.object_member (meta, "cursor") ?? meta;
             if (data == null || meta == null ||
-                !meta.has_member ("next") ||
-                !JsonUtils.has_type (meta, "has_more", typeof (bool)) ||
+                !pagination.has_member ("next") ||
+                !JsonUtils.has_type (pagination, "has_more", typeof (bool)) ||
                 !JsonUtils.has_type (meta, "comments_count", typeof (int64))) {
                 throw new CoreError.DECODE ("Invalid comment page");
             }
-            var next = meta.get_member ("next");
+            var next = pagination.get_member ("next");
             if (next.get_node_type () == Json.NodeType.VALUE &&
                 next.get_value_type () == typeof (string)) {
                 next_cursor = next.get_string ();
             } else if (next.get_node_type () != Json.NodeType.NULL) {
                 throw new CoreError.DECODE ("Invalid comment cursor");
             }
-            has_more = meta.get_boolean_member ("has_more");
+            has_more = pagination.get_boolean_member ("has_more");
             int64 total = meta.get_int_member ("comments_count");
             if (total < 0 || total > int.MAX) {
                 throw new CoreError.DECODE ("Invalid comments count");

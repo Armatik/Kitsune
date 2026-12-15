@@ -79,6 +79,10 @@ private const string COMMENTS_PAGE_JSON = """
 }
 """;
 
+private const string LIVE_COMMENTS_PAGE_JSON = """
+{"data":[],"meta":{"cursor":{"next":"opaque/+ =?&%","has_more":true},"comments_count":12}}
+""";
+
 private const string EMPTY_COMMENTS_PAGE_JSON = """
 {"data":[],"meta":{"next":null,"has_more":false,"comments_count":0}}
 """;
@@ -144,6 +148,18 @@ private void test_comment_page_defensive_decoding () {
     }
 }
 
+private void test_comment_page_live_nested_cursor () {
+    try {
+        var page = new Kitsune.CommentPage.from_json (parse_comment_json (LIVE_COMMENTS_PAGE_JSON));
+        assert (page.comments.length == 0);
+        assert (page.next_cursor == "opaque/+ =?&%");
+        assert (page.has_more);
+        assert (page.comments_count == 12);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+}
+
 private void test_comment_page_empty_cursor () {
     try {
         var page = new Kitsune.CommentPage.from_json (parse_comment_json (EMPTY_COMMENTS_PAGE_JSON));
@@ -168,6 +184,10 @@ private void test_comment_page_rejects_malformed_shapes () {
         "{\"data\":[],\"meta\":{\"next\":7,\"has_more\":false,\"comments_count\":0}}",
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":\"no\",\"comments_count\":0}}",
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false}}",
+        "{\"data\":[],\"meta\":{\"cursor\":null,\"comments_count\":0}}",
+        "{\"data\":[],\"meta\":{\"cursor\":{\"next\":7,\"has_more\":false},\"comments_count\":0}}",
+        "{\"data\":[],\"meta\":{\"cursor\":{\"next\":null,\"has_more\":\"no\"},\"comments_count\":0}}",
+        "{\"data\":[],\"meta\":{\"cursor\":{\"next\":null,\"has_more\":false},\"comments_count\":-1}}",
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":-1}}",
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":-4294967296}}",
         "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":4294967296}}",
@@ -682,6 +702,7 @@ private void test_comment_api_write_errors_and_malformed_comment () {
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/comments/defensive-decoding", test_comment_page_defensive_decoding);
+    Test.add_func ("/comments/live-nested-cursor", test_comment_page_live_nested_cursor);
     Test.add_func ("/comments/empty-cursor", test_comment_page_empty_cursor);
     Test.add_func ("/comments/malformed-shapes", test_comment_page_rejects_malformed_shapes);
     Test.add_func ("/comments/optional-count-defaults", test_comment_optional_count_defaults);

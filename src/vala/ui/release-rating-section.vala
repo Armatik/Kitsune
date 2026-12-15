@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 public class Kitsune.ReleaseRatingSection : Gtk.Box {
+    private const string RATING_CSS = """
+        .rating-distribution-star { color: @warning_color; }
+    """;
+    private static bool css_registered = false;
+
     private ReleaseRating? rating = null;
     private Gtk.Button aggregate_button;
     private Gtk.Label average_label;
@@ -11,7 +16,14 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private bool narrow = false;
 
     public ReleaseRatingSection () {
-        Object (orientation: Gtk.Orientation.HORIZONTAL, margin_top: 8);
+        Object (orientation: Gtk.Orientation.HORIZONTAL);
+        if (!css_registered) {
+            var provider = new Gtk.CssProvider ();
+            provider.load_from_string (RATING_CSS);
+            Gtk.StyleContext.add_provider_for_display (
+                Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+            css_registered = true;
+        }
         average_label = new Gtk.Label ("") { xalign = 0 };
         votes_label = new Gtk.Label ("") {
             xalign = 0,
@@ -65,8 +77,10 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             }
             var sheet = new Adw.BottomSheet () {
                 modal = true,
+                full_width = true,
+                show_drag_handle = true,
                 content = new Gtk.Box (Gtk.Orientation.VERTICAL, 0),
-                sheet = distribution_widget ()
+                sheet = distribution_widget (true)
             };
             var dialog = new Adw.Dialog () {
                 child = sheet,
@@ -137,14 +151,14 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         });
     }
 
-    private Gtk.Widget distribution_widget () {
-        var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
-            margin_top = 12,
+    private Gtk.Widget distribution_widget (bool bottom_sheet = false) {
+        var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) {
+            margin_top = bottom_sheet ? 48 : 12,
             margin_bottom = 12,
             margin_start = 12,
             margin_end = 12
         };
-        content.append (new Gtk.Label (_("Rating distribution")) {
+        content.append (new Gtk.Label (_("AniLiberty rating")) {
             xalign = 0,
             css_classes = { "heading" }
         });
@@ -152,17 +166,31 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         foreach (int count in rating.distribution) {
             maximum = int.max (maximum, count);
         }
+        var columns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
+            homogeneous = true,
+            hexpand = true,
+            vexpand = true
+        };
+        content.append (columns);
         for (int score = 1; score <= 10; score++) {
             int count = rating.distribution[score - 1];
-            var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            row.append (new Gtk.Label (score.to_string ()) { width_chars = 2, xalign = 1 });
-            row.append (new Gtk.ProgressBar () {
+            var column = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+            column.append (new Gtk.Label (count.to_string ()) { xalign = 0 });
+            column.append (new Gtk.ProgressBar () {
+                orientation = Gtk.Orientation.VERTICAL,
+                inverted = true,
                 fraction = maximum > 0 ? (double) count / maximum : 0.0,
-                hexpand = true,
-                valign = Gtk.Align.CENTER
+                height_request = 96,
+                vexpand = true,
+                halign = Gtk.Align.CENTER
             });
-            row.append (new Gtk.Label (count.to_string ()) { width_chars = 4, xalign = 1 });
-            content.append (row);
+            var footer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2);
+            footer.append (new Gtk.Label (score.to_string ()) { xalign = 0 });
+            footer.append (new Gtk.Label ("★") {
+                css_classes = { "rating-distribution-star" }
+            });
+            column.append (footer);
+            columns.append (column);
         }
         return content;
     }

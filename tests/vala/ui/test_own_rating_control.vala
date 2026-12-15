@@ -131,14 +131,26 @@ private void own_collect_score_buttons (Gtk.Widget root, GLib.GenericArray<Gtk.B
     }
 }
 
-private Adw.BottomSheet? own_bottom_sheet () {
-    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
-        var sheet = own_find_descendant (toplevel, typeof (Adw.BottomSheet)) as Adw.BottomSheet;
-        if (sheet != null) {
-            return sheet;
+private Adw.BottomSheet? own_find_bottom_sheet (Gtk.Widget root) {
+    Adw.BottomSheet? found = root as Adw.BottomSheet;
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var nested = own_find_bottom_sheet (child);
+        if (nested != null) {
+            found = nested;
         }
     }
-    return null;
+    return found;
+}
+
+private Adw.BottomSheet? own_bottom_sheet () {
+    Adw.BottomSheet? current = null;
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        var sheet = own_find_bottom_sheet (toplevel);
+        if (sheet != null && sheet.open) {
+            current = sheet;
+        }
+    }
+    return current;
 }
 
 private bool own_spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
@@ -184,14 +196,24 @@ private void own_open_editor (Kitsune.OwnRatingControl control) {
     assert (own_spin_until (() => own_score_button (control, 7) != null || own_bottom_sheet () != null));
 }
 
-private void test_anonymous_has_login_hint_without_get () {
+private void test_anonymous_click_requests_login_toast_without_get () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints, false);
+    Adw.Toast? toast = null;
+    control.toast_requested.connect ((value) => { toast = value; });
     own_spin_for (50);
     assert (endpoints.get_requests == 0);
     assert (own_has_label (control, "Your rating: ★ —"));
-    assert (own_has_label (control, "Sign in to rate releases"));
-    assert (!own_summary_button (control).sensitive);
+    assert (!own_has_label (control, "Sign in to rate releases"));
+    assert (own_summary_button (control).sensitive);
+    own_summary_button (control).clicked ();
+    assert (toast != null);
+    assert (toast.title == "Sign in to rate releases");
+    assert (toast.button_label == "Sign in");
+    assert (own_find_descendant (control, typeof (Gtk.Popover)) == null);
+    assert (endpoints.get_requests == 0);
+    assert (endpoints.post_requests == 0);
+    assert (endpoints.delete_requests == 0);
 }
 
 private void test_authenticated_initial_get_and_flat_score_style () {
@@ -304,12 +326,13 @@ private void test_narrow_bottom_sheet_keeps_single_star_row () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
     control.set_narrow (true);
-    var window = own_show (control, 240);
+    var window = own_show (control);
     assert (own_spin_until (() => endpoints.get_requests == 1));
     own_summary_button (control).clicked ();
     assert (own_spin_until (() => own_bottom_sheet () != null && own_bottom_sheet ().visible));
     var sheet = own_bottom_sheet ();
     assert (sheet.modal);
+    assert (sheet.full_width);
     var stars = new GLib.GenericArray<Gtk.Button> ();
     own_collect_score_buttons (sheet, stars);
     assert (stars.length == 10);
@@ -359,7 +382,7 @@ public int main (string[] args) {
     Gtk.init ();
     Adw.init ();
 
-    Test.add_func ("/own-rating/anonymous", test_anonymous_has_login_hint_without_get);
+    Test.add_func ("/own-rating/anonymous", test_anonymous_click_requests_login_toast_without_get);
     Test.add_func ("/own-rating/authenticated-get", test_authenticated_initial_get_and_flat_score_style);
     Test.add_func ("/own-rating/select", test_selecting_score_posts_and_keeps_optimistic_value);
     Test.add_func ("/own-rating/delete-current", test_selecting_current_score_deletes);

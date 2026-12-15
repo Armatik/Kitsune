@@ -1220,7 +1220,18 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         });
         view.tag_pill_clicked.connect (navigate_to_tag);
         view.toast_requested.connect (add_toast);
+        connect_release_login (view, this);
         nav_view.push (view);
+    }
+
+    private static void connect_release_login (ReleaseView view, Window window) {
+        var weak_window = GLib.WeakRef (window);
+        view.login_requested.connect (() => {
+            var target = weak_window.get () as Window;
+            if (target != null) {
+                target.show_auth_dialog ();
+            }
+        });
     }
 
     public void show_release_and_play (Release release, Episode episode) {

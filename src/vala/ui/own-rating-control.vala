@@ -9,6 +9,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private static bool css_registered = false;
 
     public signal void toast_requested (Adw.Toast toast);
+    public signal void login_requested ();
 
     private ApiClient client;
     private int release_id;
@@ -19,13 +20,12 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private GLib.Cancellable? request_cancellable = null;
     private Gtk.Button summary_button;
     private Gtk.Label summary_label;
-    private Gtk.Label login_hint;
     private Gtk.Popover? popover = null;
     private Adw.BottomSheet? bottom_sheet = null;
     private Adw.Dialog? bottom_sheet_dialog = null;
 
     public OwnRatingControl (Kitsune.ApiClient client, int release_id) {
-        Object (orientation: Gtk.Orientation.VERTICAL, spacing: 4);
+        Object (orientation: Gtk.Orientation.HORIZONTAL);
         this.client = client;
         this.release_id = release_id;
         if (!css_registered) {
@@ -43,14 +43,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         };
         summary_button.clicked.connect (show_editor);
         append (summary_button);
-        login_hint = new Gtk.Label (_("Sign in to rate releases")) {
-            xalign = 0,
-            css_classes = { "dim-label", "caption" }
-        };
-        append (login_hint);
         bool authenticated = client.transport.token != null && client.transport.token.length > 0;
-        summary_button.sensitive = authenticated;
-        login_hint.visible = !authenticated;
         render_score (null);
         if (authenticated) {
             load_rating ();
@@ -95,7 +88,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     }
 
     private void select_score (int score) {
-        if (disposed || client.transport.token == null) {
+        if (disposed || client.transport.token == null || client.transport.token.length == 0) {
             return;
         }
         bool deleting = own_score != null && own_score == score;
@@ -191,7 +184,15 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     }
 
     private void show_editor () {
-        if (disposed || client.transport.token == null) {
+        if (disposed) {
+            return;
+        }
+        if (client.transport.token == null || client.transport.token.length == 0) {
+            var toast = new Adw.Toast (_("Sign in to rate releases")) {
+                button_label = _("Sign in")
+            };
+            connect_login_toast (toast, this);
+            toast_requested (toast);
             return;
         }
         if (narrow) {
@@ -200,6 +201,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             }
             var sheet = new Adw.BottomSheet () {
                 modal = true,
+                full_width = true,
                 content = new Gtk.Box (Gtk.Orientation.VERTICAL, 0),
                 sheet = editor_widget ()
             };
@@ -222,6 +224,16 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         connect_popover_closed (opened, this);
         opened.set_parent (summary_button);
         opened.popup ();
+    }
+
+    private static void connect_login_toast (Adw.Toast toast, OwnRatingControl control) {
+        var weak_control = GLib.WeakRef (control);
+        toast.button_clicked.connect (() => {
+            var target = weak_control.get () as OwnRatingControl;
+            if (target != null && !target.disposed) {
+                target.login_requested ();
+            }
+        });
     }
 
     private Gtk.Widget editor_widget () {

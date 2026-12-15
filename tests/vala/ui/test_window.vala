@@ -373,6 +373,27 @@ private void test_catalog_release_related_and_back_navigation () {
     window.destroy ();
 }
 
+private void test_release_rating_login_opens_auth_dialog () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    var endpoints = f.endpoints;
+    var window = f.show_window ();
+    var nav = navigation_view (window);
+    var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+    assert (catalog != null);
+    assert (spin_until (() => catalog_flowbox (catalog).get_first_child () != null));
+    GLib.Signal.emit_by_name (catalog_flowbox (catalog), "child-activated", catalog_flowbox (catalog).get_first_child ());
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
+    var release = nav.visible_page as Kitsune.ReleaseView;
+    release.login_requested ();
+    assert (spin_until (() => find_auth_dialog () != null));
+    assert (count_auth_dialogs () == 1);
+    find_auth_dialog ().close ();
+    assert (endpoints.non_get_count () == 0);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_home_returns_to_main_navigation () {
     critical_count = 0;
     var endpoints = new WindowEndpoints ();
@@ -3111,6 +3132,7 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
 
     Test.add_func ("/window/navigation", test_catalog_release_related_and_back_navigation);
+    Test.add_func ("/window/release-rating-login", test_release_rating_login_opens_auth_dialog);
     Test.add_func ("/window/home", test_home_returns_to_main_navigation);
     Test.add_func ("/window/offline-retry", test_offline_banner_retry_reloads_catalog);
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);

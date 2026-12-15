@@ -123,6 +123,7 @@ private class ReleaseEndpoints : Object {
     internal int release_requests = 0;
     internal int related_requests = 0;
     internal int related_poster_requests = 0;
+    internal int own_rating_requests = 0;
     internal string release_json = FULL_RELEASE_JSON;
     internal int comments_count = 0;
     private Soup.ServerMessage? delayed_related_message = null;
@@ -173,6 +174,13 @@ private class ReleaseEndpoints : Object {
             message.set_status (200, null);
             string body = "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":%d}}".printf (comments_count);
             message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+            return;
+        }
+        if (path.has_suffix ("/rating")) {
+            own_rating_requests++;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                "{\"release_id\":42,\"score\":null}".data);
             return;
         }
         if (path.has_prefix ("/anime/releases/")) {
@@ -1247,6 +1255,60 @@ private void test_zero_id_tags_refreshes_favorite_and_pills () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_compact_rating_summary_row () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var release = release_from_json (FULL_RELEASE_JSON);
+    release.rating = new Kitsune.ReleaseRating ();
+    release.rating.average = 8.5;
+    release.rating.votes = 6;
+    var view = new Kitsune.ReleaseView (release, client, test_image_loader ());
+    var window = show_view (view);
+    var aggregate = find_descendant (view, typeof (Kitsune.ReleaseRatingSection)) as Kitsune.ReleaseRatingSection;
+    var own = find_descendant (view, typeof (Kitsune.OwnRatingControl)) as Kitsune.OwnRatingControl;
+    assert (aggregate != null && own != null);
+    assert (aggregate.visible && own.visible);
+    var summary = aggregate.get_parent () as Gtk.Box;
+    assert (summary != null && summary == own.get_parent ());
+    assert (summary.orientation == Gtk.Orientation.HORIZONTAL);
+    assert (summary.halign == Gtk.Align.START);
+    assert (summary.spacing == 8);
+    assert (summary.margin_top == 0 && summary.margin_bottom == 0);
+    assert (!summary.has_css_class ("card"));
+    endpoints.fail_release = false;
+    int requests_before_refresh = endpoints.release_requests;
+    view.refresh ();
+    assert (spin_until (() => endpoints.release_requests > requests_before_refresh));
+    assert (summary.get_parent () != null);
+    assert (aggregate.get_parent () == summary && own.get_parent () == summary);
+    window.destroy ();
+}
+
+private void test_anonymous_rating_toast_forwards_login () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view);
+    Adw.Toast? toast = null;
+    int login_requests = 0;
+    view.toast_requested.connect ((value) => { toast = value; });
+    view.login_requested.connect (() => { login_requests++; });
+    var own = find_descendant (view, typeof (Kitsune.OwnRatingControl)) as Kitsune.OwnRatingControl;
+    var summary = find_button_by_tooltip (own, "Your rating");
+    assert (summary != null && summary.sensitive);
+    summary.clicked ();
+    assert (toast != null);
+    assert (toast.title == "Sign in to rate releases");
+    assert (toast.button_label == "Sign in");
+    GLib.Signal.emit_by_name (toast, "button-clicked");
+    assert (login_requests == 1);
+    spin_for (50);
+    assert (endpoints.own_rating_requests == 0);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
     Test.init (ref args);
@@ -1256,6 +1318,8 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
 
     Test.add_func ("/release-view/fixture-population", test_fixture_population);
+    Test.add_func ("/release-view/compact-rating-summary", test_compact_rating_summary_row);
+    Test.add_func ("/release-view/anonymous-rating-login", test_anonymous_rating_toast_forwards_login);
     Test.add_func ("/release-view/episode-activation", test_episode_activation);
     Test.add_func ("/release-view/episode-row-play-button", test_episode_row_play_button);
     Test.add_func ("/release-view/refresh-error-retry", test_refresh_error_then_retry);

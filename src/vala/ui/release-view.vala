@@ -52,6 +52,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     public signal void home_requested ();
     public signal void tag_pill_clicked (Tag tag);
     public signal void toast_requested (Adw.Toast toast);
+    public signal void login_requested ();
     public signal void episode_activated (Release release, Episode episode);
     public signal void genre_activated (Genre genre);
 
@@ -78,6 +79,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private TagPopover? tag_popover = null;
     private ReleaseRatingSection rating_section = new ReleaseRatingSection ();
     private OwnRatingControl? own_rating_control = null;
+    private Gtk.Box rating_summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) {
+        halign = Gtk.Align.START
+    };
     private Adw.WrapBox? tag_pills_wrap = null;
     private Adw.ToggleGroup? episodes_filter = null;
     private Adw.ToggleGroup? episodes_view_toggle = null;
@@ -201,6 +205,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         setup_tabs ();
         own_rating_control = new OwnRatingControl (client, release.id);
         connect_own_rating_toast (own_rating_control, this);
+        connect_own_rating_login (own_rating_control, this);
+        rating_summary.append (rating_section);
+        rating_summary.append (own_rating_control);
         populate_release ();
         if (adult_policy != null) {
             adult_policy_handler = adult_policy.changed.connect (apply_adult_policy);
@@ -474,8 +481,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 css_classes = { "dim-label" }
             });
         }
-        info_box.append (rating_section);
-        info_box.append (own_rating_control);
+        info_box.append (rating_summary);
         if (release.genres.length > 0) {
             var genres = new Adw.WrapBox () {
                 line_spacing = 6,
@@ -527,6 +533,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             var target = weak_view.get () as ReleaseView;
             if (target != null && !target.disposed) {
                 target.toast_requested (toast);
+            }
+        });
+    }
+
+    private static void connect_own_rating_login (OwnRatingControl control, ReleaseView view) {
+        var weak_view = GLib.WeakRef (view);
+        control.login_requested.connect (() => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null && !target.disposed) {
+                target.login_requested ();
             }
         });
     }

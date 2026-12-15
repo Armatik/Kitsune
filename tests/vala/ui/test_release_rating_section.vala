@@ -60,24 +60,68 @@ private void collect_progress_bars (Gtk.Widget root, GLib.GenericArray<Gtk.Progr
     }
 }
 
-private void assert_ten_bars (Gtk.Widget container) {
+private void assert_ten_vertical_columns (Gtk.Widget container) {
     var bars = new GLib.GenericArray<Gtk.ProgressBar> ();
     collect_progress_bars (container, bars);
     assert (bars.length == 10);
+    int[] expected_counts = { 0, 1, 2, 0, 4, 5, 0, 7, 8, 0 };
+    var columns = bars.get (0).get_parent ().get_parent () as Gtk.Box;
+    assert (columns != null && columns.orientation == Gtk.Orientation.HORIZONTAL);
+    assert (columns.homogeneous);
+    int column_count = 0;
+    for (var child = columns.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        column_count++;
+    }
+    assert (column_count == 10);
+    for (int index = 0; index < 10; index++) {
+        var bar = bars.get (index);
+        assert (bar.orientation == Gtk.Orientation.VERTICAL);
+        assert (bar.inverted);
+        assert (bar.vexpand);
+        var column = bar.get_parent () as Gtk.Box;
+        assert (column != null && column.orientation == Gtk.Orientation.VERTICAL);
+        assert (column.get_parent () == columns);
+        var count = column.get_first_child () as Gtk.Label;
+        assert (count != null && count.label == expected_counts[index].to_string ());
+        assert (count.xalign == 0.0f);
+        assert (count.get_next_sibling () == bar);
+        var footer = bar.get_next_sibling () as Gtk.Box;
+        assert (footer != null && footer.orientation == Gtk.Orientation.HORIZONTAL);
+        var score = footer.get_first_child () as Gtk.Label;
+        assert (score != null && score.label == (index + 1).to_string ());
+        assert (score.xalign == 0.0f);
+        var star = score.get_next_sibling () as Gtk.Label;
+        assert (star != null && star.label == "★");
+        assert (star.has_css_class ("rating-distribution-star"));
+        assert (star.get_next_sibling () == null);
+        assert (footer.get_next_sibling () == null);
+    }
     assert (bars.get (0).fraction == 0.0);
     assert (GLib.Math.fabs (bars.get (1).fraction - 0.125) < 0.001);
     assert (bars.get (3).fraction == 0.0);
     assert (bars.get (8).fraction == 1.0);
 }
 
-private Adw.BottomSheet? find_bottom_sheet (Gtk.Widget host) {
-    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
-        var sheet = find_descendant (toplevel, typeof (Adw.BottomSheet)) as Adw.BottomSheet;
-        if (sheet != null) {
-            return sheet;
+private Adw.BottomSheet? find_bottom_sheet_in (Gtk.Widget root) {
+    Adw.BottomSheet? found = root as Adw.BottomSheet;
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var nested = find_bottom_sheet_in (child);
+        if (nested != null) {
+            found = nested;
         }
     }
-    return null;
+    return found;
+}
+
+private Adw.BottomSheet? find_bottom_sheet (Gtk.Widget host) {
+    Adw.BottomSheet? current = null;
+    foreach (var toplevel in Gtk.Window.list_toplevels ()) {
+        var sheet = find_bottom_sheet_in (toplevel);
+        if (sheet != null && sheet.open) {
+            current = sheet;
+        }
+    }
+    return current;
 }
 
 private Adw.Dialog? find_bottom_sheet_dialog (Gtk.Widget host) {
@@ -156,8 +200,9 @@ private void test_desktop_popover_contains_distribution () {
     var popover = find_descendant (section, typeof (Gtk.Popover)) as Gtk.Popover;
     assert (popover != null);
     assert (popover.visible);
-    assert (has_label (popover, "Rating distribution"));
-    assert_ten_bars (popover);
+    assert (has_label (popover, "AniLiberty rating"));
+    assert (!has_label (popover, "Rating distribution"));
+    assert_ten_vertical_columns (popover);
     popover.popdown ();
     window.destroy ();
 }
@@ -183,7 +228,7 @@ private void test_desktop_popover_reopens_after_external_dismissal () {
         return reopened != null && reopened.visible;
     }));
     popover = find_descendant (section, typeof (Gtk.Popover)) as Gtk.Popover;
-    assert_ten_bars (popover);
+    assert_ten_vertical_columns (popover);
     popover.popdown ();
     window.destroy ();
 }
@@ -207,8 +252,12 @@ private void test_narrow_bottom_sheet_is_modal () {
     assert (sheet != null);
     assert (sheet.visible);
     assert (sheet.modal);
-    assert (has_label (sheet, "Rating distribution"));
-    assert_ten_bars (sheet);
+    assert (sheet.full_width);
+    assert (sheet.show_drag_handle);
+    assert (has_label (sheet, "AniLiberty rating"));
+    assert_ten_vertical_columns (sheet);
+    var content = sheet.sheet as Gtk.Box;
+    assert (content != null && content.margin_top >= 40);
     sheet.open = false;
     window.destroy ();
 }
@@ -236,7 +285,7 @@ private void test_narrow_bottom_sheet_reopens_after_external_dismissal () {
         return reopened != null && reopened.visible;
     }));
     var sheet = find_bottom_sheet (window);
-    assert_ten_bars (sheet);
+    assert_ten_vertical_columns (sheet);
     dialog = find_bottom_sheet_dialog (window);
     dialog.close ();
     assert (spin_until (() => find_bottom_sheet (window) == null));
