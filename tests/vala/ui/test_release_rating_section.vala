@@ -244,7 +244,11 @@ private void test_narrow_bottom_sheet_is_modal () {
     assert (!has_label (dialog, "AniLiberty rating"));
     var content = dialog.child as Gtk.Box;
     assert (content != null);
-    var heading = content.get_first_child () as Gtk.Label;
+    var handle = content.get_first_child () as Gtk.Box;
+    assert (handle != null && handle.has_css_class ("rating-drag-handle"));
+    assert (handle.width_request == 36 && handle.height_request == 4);
+    assert (handle.halign == Gtk.Align.CENTER);
+    var heading = handle.get_next_sibling () as Gtk.Label;
     assert (heading != null && heading.label == "ANILIBERTY RATING");
     assert (heading.halign == Gtk.Align.CENTER && heading.xalign == 0.5f);
     int minimum_width = 0;
@@ -256,9 +260,9 @@ private void test_narrow_bottom_sheet_is_modal () {
     GLib.print ("Narrow distribution natural width: %d px\n", natural_width);
     assert (natural_width <= 350);
     assert_ten_vertical_columns (dialog, true);
-    assert (content.margin_top == 0);
+    assert (content.margin_top == 12);
     assert (content.margin_start == 8 && content.margin_end == 8);
-    assert (content.margin_bottom == 0);
+    assert (content.margin_bottom == 12);
     dialog.close ();
     assert (spin_until (() => find_bottom_sheet_dialog (window) == null));
     window.destroy ();

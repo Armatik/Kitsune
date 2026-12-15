@@ -3,6 +3,12 @@
 public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private const string RATING_CSS = """
         .rating-distribution-star { color: @warning_color; }
+        .rating-drag-handle {
+            background: alpha(@window_fg_color, 0.3);
+            border-radius: 999px;
+            min-width: 36px;
+            min-height: 4px;
+        }
         .rating-summary-button { padding: 0; min-height: 0; min-width: 0; }
     """;
     private static bool css_registered = false;
@@ -143,11 +149,19 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
 
     private Gtk.Widget distribution_widget (bool bottom_sheet = false) {
         var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
-            margin_top = bottom_sheet ? 0 : 12,
-            margin_bottom = bottom_sheet ? 0 : 12,
+            margin_top = 12,
+            margin_bottom = 12,
             margin_start = bottom_sheet ? 8 : 12,
             margin_end = bottom_sheet ? 8 : 12
         };
+        if (bottom_sheet) {
+            content.append (new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+                width_request = 36,
+                height_request = 4,
+                halign = Gtk.Align.CENTER,
+                css_classes = { "rating-drag-handle" }
+            });
+        }
         content.append (new Gtk.Label (bottom_sheet ? _("AniLiberty rating").up () : _("AniLiberty rating")) {
             xalign = bottom_sheet ? 0.5f : 0.0f,
             halign = bottom_sheet ? Gtk.Align.CENTER : Gtk.Align.FILL,
