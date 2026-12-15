@@ -107,7 +107,7 @@ private bool own_has_label (Gtk.Widget root, string text) {
 }
 
 private Gtk.Button? own_score_button (Gtk.Widget root, int score) {
-    string tooltip = "Rate %d".printf (score);
+    string tooltip = score == 0 ? "Do not rate" : "Rate %d".printf (score);
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var button = child as Gtk.Button;
         if (button != null && button.tooltip_text == tooltip) {
@@ -348,7 +348,7 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     assert (!(dialog.child is Adw.BottomSheet));
     assert (!own_has_label (dialog, "Rate release"));
     assert (own_has_label (dialog, "Fixture release"));
-    assert (own_score_button (dialog, 0) == null);
+    assert (own_score_button (dialog, 0) != null && own_score_button (dialog, 0).label == "—");
     own_score_button (dialog, 8).clicked ();
     assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
     assert (own_has_label (control, "Your rating: ★ 7"));
@@ -365,6 +365,23 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     assert (remove != null && remove.sensitive);
     remove.clicked ();
     assert (own_spin_until (() => endpoints.delete_requests == 1));
+    assert (own_has_label (control, "Your rating: ★ —"));
+    window.destroy ();
+}
+
+private void test_narrow_placeholder_deletes_existing_rating () {
+    var endpoints = new OwnRatingControlEndpoints ();
+    var control = own_control (endpoints);
+    control.set_narrow (true);
+    var window = own_show (control, 360);
+    assert (own_spin_until (() => endpoints.get_requests == 1));
+    own_summary_button (control).clicked ();
+    assert (own_spin_until (() => own_editor_dialog () != null));
+    var dialog = own_editor_dialog ();
+    own_score_button (dialog, 0).clicked ();
+    own_labeled_button (dialog, "Do not rate").clicked ();
+    assert (own_spin_until (() => endpoints.delete_requests == 1));
+    assert (endpoints.post_requests == 0);
     assert (own_has_label (control, "Your rating: ★ —"));
     window.destroy ();
 }
@@ -436,6 +453,7 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/authorization-rollback", test_authorization_failure_restores_score_and_requests_login);
     Test.add_func ("/own-rating/desktop-one-row-preview", test_desktop_dialog_has_one_row_and_focus_preview);
     Test.add_func ("/own-rating/narrow-preview-confirm-delete", test_narrow_bottom_sheet_previews_then_confirms);
+    Test.add_func ("/own-rating/narrow-placeholder-delete", test_narrow_placeholder_deletes_existing_rating);
     Test.add_func ("/own-rating/dismissal-reopen-mode-switch", test_dialog_dismissal_reopens_and_switches_presentation);
     Test.add_func ("/own-rating/aggregate-independent", test_personal_vote_does_not_mutate_aggregate);
     Test.add_func ("/own-rating/dispose", test_dispose_cancels_and_ignores_delayed_response);

@@ -237,6 +237,12 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
                 target.save_score (target.own_score, true);
             }
         });
+        editor.dismiss_requested.connect (() => {
+            var target = weak_control.get () as OwnRatingControl;
+            if (target != null) {
+                target.close_editor ();
+            }
+        });
     }
 
     private static void connect_login_toast (Adw.Toast toast, OwnRatingControl control) {
