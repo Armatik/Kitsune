@@ -241,7 +241,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     private void render_scale () {
         for (int index = 0; index < score_buttons.length; index++) {
             double closeness = 1.0 - double.min (GLib.Math.fabs (carousel.position - index), 1.0);
-            int diameter = (int) GLib.Math.lround (56.0 + 48.0 * closeness);
+            int diameter = (int) GLib.Math.lround (56.0 + 56.0 * closeness);
             int font_size = (int) GLib.Math.lround (24.0 + 32.0 * closeness);
             var button = score_buttons.get (index);
             button.width_request = diameter;
