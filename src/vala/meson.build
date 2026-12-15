@@ -55,7 +55,10 @@ kitsune_vala_resources = gnome.compile_resources(
   'kitsune-vala-resources',
   '../kitsune.gresource.xml',
   c_name: 'kitsune_vala_resources',
-  source_dir: [meson.project_source_root() / 'src'],
+  source_dir: [
+    meson.project_source_root() / 'src',
+    meson.project_source_root() / 'data/icons/hicolor/scalable/actions',
+  ],
   dependencies: [blueprints_ui, blueprints_widgets],
   extra_args: ['--manual-register'],
 )

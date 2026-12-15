@@ -89,13 +89,13 @@ private Gtk.Widget? own_find_descendant (Gtk.Widget root, GLib.Type type) {
     return null;
 }
 
-private Gtk.Image? own_find_icon (Gtk.Widget root, string icon_name) {
+private Gtk.Image? own_find_icon (Gtk.Widget root, string resource) {
     var image = root as Gtk.Image;
-    if (image != null && image.icon_name == icon_name) {
+    if (image != null && image.resource == resource) {
         return image;
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
-        var found = own_find_icon (child, icon_name);
+        var found = own_find_icon (child, resource);
         if (found != null) {
             return found;
         }
@@ -225,7 +225,7 @@ private void test_anonymous_click_requests_login_toast_without_get () {
     own_spin_for (50);
     assert (endpoints.get_requests == 0);
     assert (own_has_label (control, "★ —"));
-    var icon = own_find_icon (control, "person-symbolic");
+    var icon = own_find_icon (control, "/net/armatik/Kitsune/rating-own-symbolic.svg");
     assert (icon != null && icon.has_css_class ("rating-summary-neutral"));
     assert (!own_has_label (control, "Sign in to rate releases"));
     assert (own_summary_button (control).sensitive);
@@ -250,7 +250,7 @@ private void test_authenticated_initial_get_and_flat_score_style () {
     assert (summary.margin_start == 0 && summary.margin_end == 0);
     assert (!summary.has_css_class ("card"));
     assert (!summary.has_css_class ("pill"));
-    var icon = own_find_icon (summary, "person-symbolic");
+    var icon = own_find_icon (summary, "/net/armatik/Kitsune/rating-own-symbolic.svg");
     assert (icon != null && icon.has_css_class ("rating-summary-high"));
     assert (!own_has_label (control, "Your rating: ★ 7"));
 }
@@ -499,6 +499,7 @@ public int main (string[] args) {
     Test.init (ref args);
     Gtk.init ();
     Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
 
     Test.add_func ("/own-rating/anonymous", test_anonymous_click_requests_login_toast_without_get);
     Test.add_func ("/own-rating/authenticated-get", test_authenticated_initial_get_and_flat_score_style);

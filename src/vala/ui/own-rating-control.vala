@@ -41,7 +41,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             css_registered = true;
         }
         summary_label = new Gtk.Label ("") { xalign = 0 };
-        summary_icon = new Gtk.Image.from_icon_name ("person-symbolic");
+        summary_icon = new Gtk.Image.from_resource ("/net/armatik/Kitsune/rating-own-symbolic.svg");
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
         summary.append (summary_icon);
         summary.append (summary_label);
