@@ -536,6 +536,32 @@ private class InitializeLoggedOutCase : SessionCase {
     }
 }
 
+private class BackendLogProbeCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var fixture = new SessionFixture ();
+        fixture.store.fail_load = true;
+        yield fixture.session.initialize ();
+        assert (!fixture.session.is_logged_in);
+    }
+}
+
+private void test_backend_load_has_no_warning () {
+    try {
+        string executable = GLib.FileUtils.read_link ("/proc/self/exe");
+        string standard_output = "";
+        string standard_error = "";
+        int status = 0;
+        GLib.Process.spawn_sync (null,
+            { executable, "-p", "/session/backend-log-probe" }, null,
+            (GLib.SpawnFlags) 0, null, out standard_output, out standard_error, out status);
+        assert (status == 0);
+        assert (!standard_output.contains ("WARNING"));
+        assert (!standard_error.contains ("WARNING"));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private class DeviceIdCase : SessionCase {
     public override async void run () throws GLib.Error {
         // The device ID is read synchronously in the constructor, so a stored
@@ -1316,6 +1342,8 @@ public int main (string[] args) {
     // Injected backend/cleanup failures are logged as warnings by design.
     GLib.Log.set_always_fatal (0);
     Test.add_func ("/session/initialize-logged-out", () => { new InitializeLoggedOutCase ().execute (); });
+    Test.add_func ("/session/backend-log-probe", () => { new BackendLogProbeCase ().execute (); });
+    Test.add_func ("/session/backend-load-no-warning", test_backend_load_has_no_warning);
     Test.add_func ("/session/device-id-stable-atomic", () => { new DeviceIdCase ().execute (); });
     Test.add_func ("/session/login-success", () => { new LoginSuccessCase ().execute (); });
     Test.add_func ("/session/login-save-error", () => { new LoginSaveErrorCase ().execute (); });

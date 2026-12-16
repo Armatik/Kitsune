@@ -80,7 +80,7 @@ namespace Kitsune {
             try {
                 token = yield tokens.load ();
             } catch (TokenStoreError error) {
-                warning ("Token backend load failed, starting logged out: %s", error.message);
+                debug ("Token backend load failed, starting logged out: %s", error.message);
             }
             if (_closed || generation != _generation) {
                 return;
