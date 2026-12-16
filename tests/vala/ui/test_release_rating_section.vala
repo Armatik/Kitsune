@@ -185,7 +185,7 @@ private void test_compact_summary_is_background_free () {
     assert (icon == null);
     assert (button.has_css_class ("rating-summary-high"));
     var star = find_icon (section, "community-rating-star");
-    assert (star != null && star.has_css_class ("rating-community-star"));
+    assert (star != null && star.has_css_class ("rating-summary-high"));
     var paintable = Gtk.IconTheme.get_for_display (Gdk.Display.get_default ()).lookup_icon (
         "net.armatik.Kitsune.starred-symbolic", null, 16, 1, Gtk.TextDirection.NONE, 0);
     assert (paintable is Gtk.SymbolicPaintable);
@@ -195,16 +195,21 @@ private void test_compact_summary_is_background_free () {
     assert (button.margin_start == 0 && button.margin_end == 0);
 }
 
+private void assert_summary_tone (Kitsune.ReleaseRatingSection section, string tone) {
+    assert (find_rating_button (section).has_css_class (tone));
+    assert (find_icon (section, "community-rating-star").has_css_class (tone));
+}
+
 private void test_summary_palette_ranges () {
     var section = new Kitsune.ReleaseRatingSection ();
     section.set_rating (rating_with_average (3.5, 10));
-    assert (find_rating_button (section).has_css_class ("rating-summary-low"));
+    assert_summary_tone (section, "rating-summary-low");
     section.set_rating (rating_with_average (5.5, 10));
-    assert (find_rating_button (section).has_css_class ("rating-summary-neutral"));
+    assert_summary_tone (section, "rating-summary-neutral");
     section.set_rating (rating_with_average (8.5, 10));
-    assert (find_rating_button (section).has_css_class ("rating-summary-high"));
+    assert_summary_tone (section, "rating-summary-high");
     section.set_rating (rating_with_average (10.0, 10));
-    assert (find_rating_button (section).has_css_class ("rating-summary-perfect"));
+    assert_summary_tone (section, "rating-summary-perfect");
 }
 
 private void test_desktop_popover_contains_distribution () {

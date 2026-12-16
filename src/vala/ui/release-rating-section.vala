@@ -3,7 +3,6 @@
 public class Kitsune.ReleaseRatingSection : Gtk.Box {
     private const string RATING_CSS = """
         .rating-distribution-star { color: @warning_color; }
-        .rating-community-star { color: #f5c211; }
         .rating-summary-low { color: @error_color; }
         .rating-summary-neutral { color: alpha(@window_fg_color, 0.6); }
         .rating-summary-high { color: @success_color; }
@@ -75,8 +74,10 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         aggregate_button.remove_css_class ("rating-summary-neutral");
         aggregate_button.remove_css_class ("rating-summary-high");
         aggregate_button.remove_css_class ("rating-summary-perfect");
-        community_star.remove_css_class ("rating-community-star");
+        community_star.remove_css_class ("rating-summary-low");
         community_star.remove_css_class ("rating-summary-neutral");
+        community_star.remove_css_class ("rating-summary-high");
+        community_star.remove_css_class ("rating-summary-perfect");
         if (rating.votes == 0 || rating.average == null) {
             average_label.label = _("No ratings yet");
             aggregate_button.add_css_class ("rating-summary-neutral");
@@ -84,11 +85,12 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             votes_label.visible = false;
             return;
         }
-        community_star.add_css_class ("rating-community-star");
-        aggregate_button.add_css_class (rating.average <= 4.0 ? "rating-summary-low"
+        string tone = rating.average <= 4.0 ? "rating-summary-low"
             : rating.average <= 6.0 ? "rating-summary-neutral"
             : rating.average <= 9.0 ? "rating-summary-high"
-            : "rating-summary-perfect");
+            : "rating-summary-perfect";
+        aggregate_button.add_css_class (tone);
+        community_star.add_css_class (tone);
         average_label.label = "%.1f".printf (rating.average);
         votes_label.label = GLib.ngettext ("%d vote", "%d votes", rating.votes).printf (rating.votes);
         votes_label.visible = true;
