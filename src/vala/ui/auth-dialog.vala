@@ -152,22 +152,46 @@ public class Kitsune.AuthDialog : Adw.Dialog {
                 authenticated (user);
                 close ();
             } catch (GLib.Error error) {
-                show_error (error.message);
+                show_error (error);
             }
         });
     }
 
-    private void show_error (string message) {
-        var err = message.down ();
+    private void show_error (GLib.Error error) {
+        log_auth_error ("Credential login", error);
+        if (error is TokenStoreError) {
+            show_toast (_("Could not save session securely"));
+            return;
+        }
+        if (error is SessionError) {
+            show_toast (_("Could not finish sign-in on this device"));
+            return;
+        }
+        var err = error.message.down ();
         if (err.contains ("unauthorized") || err.contains ("401")) {
             show_toast (_("Wrong login or password"));
             login_entry.add_css_class ("auth-error-field");
             password_entry.add_css_class ("auth-error-field");
         } else if (err.contains ("unprocessable") || err.contains ("422")) {
             show_toast (_("Fill in all fields"));
-        } else {
+        } else if (is_network_error (error)) {
             show_toast (_("No connection to server"));
+        } else {
+            show_toast (error.message);
         }
+    }
+
+    private static bool is_network_error (GLib.Error error) {
+        if (!(error is ApiError)) {
+            return false;
+        }
+        var code = ((ApiError) error).code;
+        return code == ApiError.TRANSPORT || code == ApiError.TIMEOUT;
+    }
+
+    private static void log_auth_error (string operation, GLib.Error error) {
+        GLib.debug ("%s failed (%s:%d): %s", operation,
+            error.domain.to_string (), error.code, error.message);
     }
 
     private void clear_error_fields () {
@@ -193,7 +217,10 @@ public class Kitsune.AuthDialog : Adw.Dialog {
                 on_otp_started (challenge);
             } catch (GLib.Error error) {
                 otp_stack.set_visible_child_name ("idle");
-                show_toast (_("No connection to server"));
+                log_auth_error ("OTP start", error);
+                show_toast (is_network_error (error)
+                    ? _("No connection to server")
+                    : error.message);
             }
         });
     }

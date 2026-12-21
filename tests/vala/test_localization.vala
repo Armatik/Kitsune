@@ -506,7 +506,7 @@ private void test_auth_dialog_session_error_toast_is_localized () {
     int authenticated_count = 0;
     dialog.authenticated.connect (() => { authenticated_count++; });
     submit_auth_localization_credentials (dialog);
-    var expected = russian ? "Нет соединения с сервером" : "No connection to server";
+    var expected = russian ? "Не удалось завершить вход на этом устройстве" : "Could not finish sign-in on this device";
     assert (localization_spin_until (() => find_mapped_auth_label (dialog, expected) != null));
     assert (authenticated_count == 0);
     assert (fixture.wiper.reindex_calls == 1);

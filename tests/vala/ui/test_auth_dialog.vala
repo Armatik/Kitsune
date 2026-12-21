@@ -11,12 +11,16 @@ private const string AUTH_HERO_URL = "https://cdn.anilibria.top/static/login.BNU
 private class FakeTokenStore : Object, Kitsune.TokenStore {
     public string? value = null;
     public int save_count = 0;
+    public bool fail_save = false;
 
     public async string? load () throws Kitsune.TokenStoreError {
         return value;
     }
 
     public async void save (string token) throws Kitsune.TokenStoreError {
+        if (fail_save) {
+            throw new Kitsune.TokenStoreError.BACKEND ("injected secret save failure");
+        }
         save_count++;
         value = token;
     }
@@ -758,6 +762,23 @@ private void test_otp_countdown_expiry_resets_idle () {
     window.destroy ();
 }
 
+private void test_secret_save_failure_is_not_reported_as_network_error () {
+    var f = make_fixture ();
+    f.store.fail_save = true;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 480);
+    var login_entry = find_descendant (dialog, typeof (Gtk.Entry)) as Gtk.Entry;
+    login_entry.get_buffer ().set_text ("fox".data);
+    var password_entry = find_descendant (dialog, typeof (Gtk.PasswordEntry)) as Gtk.PasswordEntry;
+    password_entry.set_text ("pw");
+    find_button (dialog, "Sign in").activate ();
+    assert (spin_until (() => find_label (dialog, "Could not save session securely") != null));
+    assert (find_label (dialog, "No connection to server") == null);
+    assert (!f.session.is_logged_in);
+    dialog.close ();
+    window.destroy ();
+}
+
 private void test_otp_start_error_returns_idle () {
     var f = make_fixture ();
     f.server.otp_get_status = 500;
@@ -767,7 +788,8 @@ private void test_otp_start_error_returns_idle () {
     var otp_button = otp_stack.get_parent () as Gtk.Button;
     otp_button.activate ();
     assert (spin_until (() => otp_stack.get_visible_child_name () == "idle"
-        && find_label (dialog, "No connection to server") != null));
+        && find_label (dialog, "HTTP 500") != null));
+    assert (find_label (dialog, "No connection to server") == null);
     assert (!f.session.is_logged_in);
     dialog.close ();
     window.destroy ();
@@ -982,6 +1004,7 @@ public int main (string[] args) {
     Test.add_func ("/auth-dialog/otp-before-token-load-completes", test_otp_before_token_load_completes);
     Test.add_func ("/auth-dialog/otp-display-countdown-poll-success", test_otp_display_countdown_poll_and_success);
     Test.add_func ("/auth-dialog/otp-countdown-expiry", test_otp_countdown_expiry_resets_idle);
+    Test.add_func ("/auth-dialog/secret-save-not-network", test_secret_save_failure_is_not_reported_as_network_error);
     Test.add_func ("/auth-dialog/otp-start-error", test_otp_start_error_returns_idle);
     Test.add_func ("/auth-dialog/close-cancels-login", test_close_cancels_pending_login_and_session_stays_usable);
     Test.add_func ("/auth-dialog/close-cancels-otp-start", test_close_cancels_pending_otp_start);

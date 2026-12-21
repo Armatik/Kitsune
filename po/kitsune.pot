@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 20:05+0300\n"
+"POT-Creation-Date: 2026-12-21 16:45+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -31,7 +31,7 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
-#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:204
+#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:221
 msgid "Sign in"
 msgstr ""
 
@@ -419,7 +419,7 @@ msgstr ""
 msgid "Tags and Favorites"
 msgstr ""
 
-#: src/kitsune/ui/release_view.blp:25 src/vala/window.vala:1289
+#: src/kitsune/ui/release_view.blp:25 src/vala/window.vala:1292
 msgid "Home"
 msgstr ""
 
@@ -456,7 +456,7 @@ msgstr ""
 msgid "Search anime..."
 msgstr ""
 
-#: src/kitsune/ui/search_dialog.blp:32 src/vala/window.vala:502
+#: src/kitsune/ui/search_dialog.blp:32 src/vala/window.vala:505
 #: src/vala/ui/adult-content-policy.vala:131
 #: src/vala/ui/confirmation-dialog.vala:15
 #: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/search-dialog.vala:243
@@ -517,8 +517,8 @@ msgstr ""
 msgid "Main Menu"
 msgstr ""
 
-#: src/kitsune/ui/window.blp:124 src/vala/window.vala:204
-#: src/vala/window.vala:205 src/vala/window.vala:1104
+#: src/kitsune/ui/window.blp:124 src/vala/window.vala:207
+#: src/vala/window.vala:208 src/vala/window.vala:1107
 #: src/vala/ui/navbar-registry.vala:8 src/vala/ui/navbar-registry.vala:93
 msgid "Catalog"
 msgstr ""
@@ -541,13 +541,13 @@ msgstr ""
 msgid "Retry"
 msgstr ""
 
-#: src/kitsune/ui/window.blp:292 src/vala/window.vala:910
-#: src/vala/window.vala:935
+#: src/kitsune/ui/window.blp:292 src/vala/window.vala:913
+#: src/vala/window.vala:938
 msgid "Preferences"
 msgstr ""
 
-#: src/kitsune/ui/window.blp:293 src/vala/window.vala:916
-#: src/vala/window.vala:945
+#: src/kitsune/ui/window.blp:293 src/vala/window.vala:919
+#: src/vala/window.vala:948
 msgid "About Kitsune"
 msgstr ""
 
@@ -564,7 +564,7 @@ msgstr ""
 msgid "Member since %s"
 msgstr ""
 
-#: src/vala/ui/profile-view.vala:300 src/vala/window.vala:417
+#: src/vala/ui/profile-view.vala:300 src/vala/window.vala:420
 #, c-format
 msgid "Synced at %s"
 msgstr ""
@@ -640,8 +640,8 @@ msgstr ""
 msgid "Slate"
 msgstr ""
 
-#: src/vala/ui/tag-style.vala:42 src/vala/window.vala:832
-#: src/vala/window.vala:865 src/vala/window.vala:880
+#: src/vala/ui/tag-style.vala:42 src/vala/window.vala:835
+#: src/vala/window.vala:868 src/vala/window.vala:883
 msgid "Favorites"
 msgstr ""
 
@@ -671,7 +671,7 @@ msgstr ""
 msgid "Password for '%s' on '%s'"
 msgstr ""
 
-#: src/vala/storage/library.vala:125 src/vala/window.vala:1413
+#: src/vala/storage/library.vala:125 src/vala/window.vala:1416
 msgid "Library storage is read-only"
 msgstr ""
 
@@ -732,113 +732,113 @@ msgstr ""
 msgid "Tags are read-only"
 msgstr ""
 
-#: src/vala/application.vala:97
+#: src/vala/application.vala:99
 msgid "Libadwaita client for watching anime from AniLiberty"
 msgstr ""
 
-#: src/vala/application.vala:99
+#: src/vala/application.vala:101
 msgid "Telegram Channel"
 msgstr ""
 
-#: src/vala/application.vala:100
+#: src/vala/application.vala:102
 msgid "Telegram Chat"
 msgstr ""
 
-#: src/vala/application.vala:101
+#: src/vala/application.vala:103
 msgid "AniLiberty Website"
 msgstr ""
 
-#: src/vala/application.vala:102
+#: src/vala/application.vala:104
 msgid "AniLiberty Telegram"
 msgstr ""
 
-#: src/vala/application.vala:103
+#: src/vala/application.vala:105
 msgid "AniLiberty VK"
 msgstr ""
 
-#: src/vala/application.vala:104
+#: src/vala/application.vala:106
 msgid "Uses"
 msgstr ""
 
 #. Lazy discovery placeholders: the concrete views are built on the
 #. first tab switch (library-backed), the labels are the fallback for
 #. library-less windows.
-#: src/vala/window.vala:214 src/vala/window.vala:1108
+#: src/vala/window.vala:217 src/vala/window.vala:1111
 #: src/vala/ui/filter-dialog.vala:147 src/vala/ui/navbar-registry.vala:8
 #: src/vala/ui/preferences-window.vala:443 src/vala/ui/search-dialog.vala:586
 msgid "Genres"
 msgstr ""
 
-#: src/vala/window.vala:215 src/vala/window.vala:1110
+#: src/vala/window.vala:218 src/vala/window.vala:1113
 #: src/vala/ui/navbar-registry.vala:8 src/vala/ui/preferences-window.vala:444
 #: src/vala/ui/search-dialog.vala:587
 msgid "Franchises"
 msgstr ""
 
-#: src/vala/window.vala:412
+#: src/vala/window.vala:415
 msgid "Not synced yet"
 msgstr ""
 
-#: src/vala/window.vala:419
+#: src/vala/window.vala:422
 #, c-format
 msgid "Synced %s"
 msgstr ""
 
-#: src/vala/window.vala:498
+#: src/vala/window.vala:501
 #, c-format
 msgid "Local: %d favorites, %d in collections"
 msgstr ""
 
-#: src/vala/window.vala:499
+#: src/vala/window.vala:502
 #, c-format
 msgid "Server: %d favorites, %d in collections"
 msgstr ""
 
-#: src/vala/window.vala:500
+#: src/vala/window.vala:503
 msgid "\"Keep server\" removes the local data"
 msgstr ""
 
-#: src/vala/window.vala:501
+#: src/vala/window.vala:504
 msgid "Sync data"
 msgstr ""
 
-#: src/vala/window.vala:503
+#: src/vala/window.vala:506
 msgid "Merge"
 msgstr ""
 
-#: src/vala/window.vala:504
+#: src/vala/window.vala:507
 msgid "Keep local"
 msgstr ""
 
-#: src/vala/window.vala:505
+#: src/vala/window.vala:508
 msgid "Keep server"
 msgstr ""
 
-#: src/vala/window.vala:694
+#: src/vala/window.vala:697
 msgid "Failed to sync your change with the server"
 msgstr ""
 
-#: src/vala/window.vala:1104 src/vala/ui/navbar-registry.vala:8
+#: src/vala/window.vala:1107 src/vala/ui/navbar-registry.vala:8
 msgid "Favorites and Tags"
 msgstr ""
 
-#: src/vala/window.vala:1106
+#: src/vala/window.vala:1109
 msgid "Profile"
 msgstr ""
 
-#: src/vala/window.vala:1405
+#: src/vala/window.vala:1408
 msgid "Recover"
 msgstr ""
 
-#: src/vala/window.vala:1423 src/vala/storage/pending-queue-store.vala:273
+#: src/vala/window.vala:1426 src/vala/storage/pending-queue-store.vala:273
 msgid "Pending queue is read-only"
 msgstr ""
 
-#: src/vala/window.vala:1453
+#: src/vala/window.vala:1456
 msgid "Reset Library Storage?"
 msgstr ""
 
-#: src/vala/window.vala:1454
+#: src/vala/window.vala:1457
 msgid ""
 "Corrupted library files were preserved as .corrupt backups. Resetting starts "
 "with empty favorites, watch progress, and pending sync operations, and "
@@ -846,29 +846,29 @@ msgid ""
 "cannot be undone."
 msgstr ""
 
-#: src/vala/window.vala:1495
+#: src/vala/window.vala:1498
 msgid "Recovery failed; the storage warning stays visible"
 msgstr ""
 
-#: src/vala/window.vala:1521
+#: src/vala/window.vala:1524
 #, c-format
 msgid "«%s» — move to %s?"
 msgstr ""
 
-#: src/vala/window.vala:1522
+#: src/vala/window.vala:1525
 #, c-format
 msgid "Move to %s?"
 msgstr ""
 
-#: src/vala/window.vala:1523
+#: src/vala/window.vala:1526
 msgid "Move"
 msgstr ""
 
-#: src/vala/window.vala:1914
+#: src/vala/window.vala:1917
 msgid "Card view"
 msgstr ""
 
-#: src/vala/window.vala:1914 src/vala/ui/release-view.vala:1681
+#: src/vala/window.vala:1917 src/vala/ui/release-view.vala:1681
 msgid "List view"
 msgstr ""
 
@@ -959,19 +959,27 @@ msgstr ""
 msgid "Don't warn again and show 18+ posters"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:134 src/vala/ui/auth-dialog.vala:167
+#: src/vala/ui/auth-dialog.vala:134 src/vala/ui/auth-dialog.vala:176
 msgid "Fill in all fields"
 msgstr ""
 
 #: src/vala/ui/auth-dialog.vala:163
+msgid "Could not save session securely"
+msgstr ""
+
+#: src/vala/ui/auth-dialog.vala:167
+msgid "Could not finish sign-in on this device"
+msgstr ""
+
+#: src/vala/ui/auth-dialog.vala:172
 msgid "Wrong login or password"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:169 src/vala/ui/auth-dialog.vala:196
+#: src/vala/ui/auth-dialog.vala:178 src/vala/ui/auth-dialog.vala:222
 msgid "No connection to server"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:230
+#: src/vala/ui/auth-dialog.vala:257
 #, c-format
 msgid "Remaining: <span font_family=\"monospace\">%d:%02d</span>"
 msgstr ""
@@ -1204,76 +1212,76 @@ msgstr ""
 msgid "No items"
 msgstr ""
 
-#: src/vala/ui/mobile-rating-editor.vala:114
-#: src/vala/ui/mobile-rating-editor.vala:231
+#: src/vala/ui/mobile-rating-editor.vala:113
+#: src/vala/ui/mobile-rating-editor.vala:230
 msgid "Do not rate"
 msgstr ""
 
-#: src/vala/ui/mobile-rating-editor.vala:114
-#: src/vala/ui/own-rating-control.vala:280
+#: src/vala/ui/mobile-rating-editor.vala:113
+#: src/vala/ui/own-rating-control.vala:297
 #, c-format
 msgid "Rate %d"
 msgstr ""
 
-#: src/vala/ui/mobile-rating-editor.vala:133
-#: src/vala/ui/mobile-rating-editor.vala:231
+#: src/vala/ui/mobile-rating-editor.vala:132
+#: src/vala/ui/mobile-rating-editor.vala:230
 msgid "Set rating"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:50
+#: src/vala/ui/own-rating-control.vala:58
 msgid "Your rating"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:94
+#: src/vala/ui/own-rating-control.vala:102
 msgid "Failed to load rating"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:167
-#: src/vala/ui/own-rating-control.vala:203
+#: src/vala/ui/own-rating-control.vala:175
+#: src/vala/ui/own-rating-control.vala:220
 msgid "Sign in to rate releases"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:168
+#: src/vala/ui/own-rating-control.vala:176
 msgid "Failed to save rating"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:339
+#: src/vala/ui/own-rating-control.vala:356
 msgid "Terrible"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:340
+#: src/vala/ui/own-rating-control.vala:357
 msgid "Very bad"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:341
+#: src/vala/ui/own-rating-control.vala:358
 msgid "Bad"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:342
+#: src/vala/ui/own-rating-control.vala:359
 msgid "Poor"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:343
+#: src/vala/ui/own-rating-control.vala:360
 msgid "Average"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:344
+#: src/vala/ui/own-rating-control.vala:361
 msgid "Fair"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:345
+#: src/vala/ui/own-rating-control.vala:362
 msgid "Good"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:346
+#: src/vala/ui/own-rating-control.vala:363
 msgid "Very good"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:347
+#: src/vala/ui/own-rating-control.vala:364
 msgid "Great"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:348
+#: src/vala/ui/own-rating-control.vala:365
 msgid "Masterpiece"
 msgstr ""
 
@@ -1388,22 +1396,22 @@ msgstr ""
 msgid "Failed to clear tags and favorites"
 msgstr ""
 
-#: src/vala/ui/release-rating-section.vala:50
+#: src/vala/ui/release-rating-section.vala:58
 msgid "Rating"
 msgstr ""
 
-#: src/vala/ui/release-rating-section.vala:70
+#: src/vala/ui/release-rating-section.vala:82
 msgid "No ratings yet"
 msgstr ""
 
-#: src/vala/ui/release-rating-section.vala:80
+#: src/vala/ui/release-rating-section.vala:95
 #, c-format
 msgid "%d vote"
 msgid_plural "%d votes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/release-rating-section.vala:181
+#: src/vala/ui/release-rating-section.vala:196
 msgid "AniLiberty rating"
 msgstr ""
 
