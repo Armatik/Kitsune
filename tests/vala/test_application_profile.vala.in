@@ -3,6 +3,7 @@
 private void test_application_profile () {
     assert (Kitsune.ApplicationProfile.ID == "@APPLICATION_ID@");
     assert (Kitsune.ApplicationProfile.STORAGE == "@STORAGE_PROFILE@");
+    assert (Kitsune.ApplicationProfile.DEVELOPMENT == @DEVELOPMENT@);
     assert (Kitsune.ApplicationProfile.STORAGE != (Kitsune.ApplicationProfile.ID == "net.armatik.Kitsune"
         ? "kitsune-devel" : "kitsune"));
 }

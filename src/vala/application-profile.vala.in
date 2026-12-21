@@ -3,4 +3,5 @@
 namespace Kitsune.ApplicationProfile {
     public const string ID = "@APPLICATION_ID@";
     public const string STORAGE = "@STORAGE_PROFILE@";
+    public const bool DEVELOPMENT = @DEVELOPMENT@;
 }

@@ -140,6 +140,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     construct {
+        if (Kitsune.ApplicationProfile.DEVELOPMENT) {
+            add_css_class ("devel");
+        }
         if (settings != null) {
             adult_warning_disabled = settings.get_boolean (AdultContentPolicy.SETTINGS_KEY);
             adult_policy = new AdultContentPolicy (this, settings);

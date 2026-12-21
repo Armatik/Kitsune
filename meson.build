@@ -21,6 +21,7 @@ pkgdatadir = join_paths(get_option('prefix'), get_option('datadir'), STORAGE_PRO
 conf = configuration_data()
 conf.set('APPLICATION_ID', APPLICATION_ID)
 conf.set('STORAGE_PROFILE', STORAGE_PROFILE)
+conf.set('DEVELOPMENT', development_profile ? 'true' : 'false')
 conf.set('APPLICATION_PATH', APPLICATION_PATH)
 conf.set('VERSION', meson.project_version())
 conf.set('PKGDATADIR', pkgdatadir)

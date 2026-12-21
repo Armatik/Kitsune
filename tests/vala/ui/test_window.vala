@@ -339,6 +339,13 @@ private Kitsune.Window show_window (WindowEndpoints endpoints) {
     return window;
 }
 
+private void test_development_window_style () {
+    var endpoints = new WindowEndpoints ();
+    var window = show_window (endpoints);
+    assert (window.has_css_class ("devel") == Kitsune.ApplicationProfile.DEVELOPMENT);
+    window.destroy ();
+}
+
 private void test_catalog_release_related_and_back_navigation () {
     critical_count = 0;
     var endpoints = new WindowEndpoints ();
@@ -3131,6 +3138,7 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
 
+    Test.add_func ("/window/development-style", test_development_window_style);
     Test.add_func ("/window/navigation", test_catalog_release_related_and_back_navigation);
     Test.add_func ("/window/release-rating-login", test_release_rating_login_opens_auth_dialog);
     Test.add_func ("/window/home", test_home_returns_to_main_navigation);
