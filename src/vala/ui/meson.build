@@ -26,6 +26,7 @@ kitsune_ui_sources = files(
   'preference-order-rows.vala',
   'preferences-window.vala',
   'profile-view.vala',
+  'public-release-cache.vala',
   'quick-play-selector.vala',
   'refreshable-view.vala',
   'release-rating-section.vala',

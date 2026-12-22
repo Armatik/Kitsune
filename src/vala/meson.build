@@ -22,6 +22,7 @@ vala_dependencies = [
 kitsune_vala_lib_dependencies = vala_dependencies + [
   meson.get_compiler('c').find_library('m'),
   dependency('json-glib-1.0'),
+  dependency('gmodule-2.0'),
   dependency('libsoup-3.0'),
   dependency('gstreamer-1.0'),
 ]
