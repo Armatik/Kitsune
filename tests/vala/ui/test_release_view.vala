@@ -565,6 +565,13 @@ private void test_scroll_and_short_tab (bool animated) {
         assert (!reveal.reveal_child);
         adj.value = edge + 5;
         assert (spin_until (() => reveal.reveal_child));
+        if (!animated) {
+            assert (spin_until (() => !reveal.reveal_child));
+            adj.changed ();
+            assert (!reveal.reveal_child);
+            adj.value = edge + 25;
+            assert (spin_until (() => reveal.reveal_child));
+        }
         up.clicked ();
         assert (spin_until (() => adj.value < 1 && !reveal.reveal_child));
         // Switch with the tab bar still on screen. The short page should

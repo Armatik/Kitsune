@@ -3,6 +3,12 @@
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
 public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, Kitsune.WatchingPage {
     private const string LIST_PROGRESS_CSS = """
+        splitbutton.favorite-over-poster > button {
+            background: alpha(black, 0.65);
+            color: white;
+        }
+        splitbutton.favorite-over-poster > button:hover { background: alpha(black, 0.76); }
+        splitbutton.favorite-over-poster > button:active { background: alpha(black, 0.85); }
         .list-progress { min-width: 60px; }
         .compact-episodes .list-progress { min-width: 36px; }
         .compact-episodes .episode-viewers { padding: 0 6px; }
@@ -118,6 +124,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private ulong episodes_filter_handler = 0;
     private Adw.ToggleGroup tabs_toggle;
     private Adw.TimedAnimation? tab_scroll;
+    private const uint COMMENT_SCROLL_HIDE_MS = 1500;
+    private GLib.TimeoutSource? comment_scroll_timeout;
     private bool has_related;
     private int? comments_total;
     private Adw.Spinner header_spinner;
@@ -230,7 +238,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         }
         apply_adult_policy ();
         setup_header_status ();
-        scrolled.vadjustment.value_changed.connect (update_toolbar);
+        scrolled.vadjustment.value_changed.connect (on_scroll_changed);
         scrolled.vadjustment.changed.connect (update_scroll_button);
         realize.connect (update_toolbar);
         showing.connect (on_showing);
@@ -247,6 +255,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         disposed = true;
         stop_episode_build ();
         stop_tab_scroll ();
+        cancel_comment_scroll_timeout ();
         if (account_handler != 0) {
             GLib.SignalHandler.disconnect (client.transport, account_handler);
             account_handler = 0;
@@ -1635,7 +1644,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         double start = adj.value;
         double bottom = adj.upper - adj.page_size;
         int previous_height = tabs_stack.get_height ();
+        cancel_comment_scroll_timeout ();
         tabs_stack.visible_child_name = name;
+        update_scroll_button ();
         if (start <= 0 || !tabs_stack.transition_running || previous_height <= 0) {
             return;
         }
@@ -1787,7 +1798,47 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         scrolled.scroll_child (Gtk.ScrollType.START, false);
     }
 
+    private void cancel_comment_scroll_timeout () {
+        if (comment_scroll_timeout != null) {
+            comment_scroll_timeout.destroy ();
+            comment_scroll_timeout = null;
+        }
+    }
+
+    private static GLib.TimeoutSource comment_scroll_timer (ReleaseView view) {
+        var reference = GLib.WeakRef (view);
+        var timer = new GLib.TimeoutSource (COMMENT_SCROLL_HIDE_MS);
+        timer.set_callback (() => {
+            var target = reference.get () as ReleaseView;
+            if (target != null && !target.disposed) {
+                target.comment_scroll_timeout = null;
+                target.update_scroll_button ();
+            }
+            return Source.REMOVE;
+        });
+        timer.attach ();
+        return timer;
+    }
+
+    private void on_scroll_changed () {
+        if (disposed) { return; }
+        // Reuse a single timer during kinetic scrolling. Layout changes from
+        // pagination must not bring the button back while the user is reading.
+        if (tabs_stack.visible_child == comments_page) {
+            if (comment_scroll_timeout == null) {
+                comment_scroll_timeout = comment_scroll_timer (this);
+            } else {
+                comment_scroll_timeout.set_ready_time (get_monotonic_time () + COMMENT_SCROLL_HIDE_MS * 1000);
+            }
+        }
+        update_toolbar ();
+    }
+
     private void update_scroll_button () {
+        if (tabs_stack.visible_child == comments_page && comment_scroll_timeout == null) {
+            scroll_up_revealer.reveal_child = false;
+            return;
+        }
         Graphene.Rect bounds;
         scroll_up_revealer.reveal_child = tabs_scroll.compute_bounds (page_clamp, out bounds) &&
             tabs_scroll.visible && tabs_scroll.get_height () > 0 &&
@@ -1798,6 +1849,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         update_scroll_button ();
         int hero_height = hero.get_height ();
         bool past_hero = hero_height > 0 && scrolled.get_vadjustment ().value > hero_height;
+        if (narrow_mode && !past_hero) {
+            tag_split_btn.add_css_class ("favorite-over-poster");
+        } else {
+            tag_split_btn.remove_css_class ("favorite-over-poster");
+        }
         if (!narrow_mode) {
             toolbar.top_bar_style = Adw.ToolbarStyle.FLAT;
             toolbar.extend_content_to_top_edge = false;

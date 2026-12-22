@@ -100,6 +100,7 @@ public int main (string[] args) {
     Test.add_func ("/ui-resources/release-card", test_release_card_template);
     Test.add_func ("/ui-resources/rating-star", () => {
         assert_bundled_icon ("net.armatik.Kitsune.starred-symbolic");
+        assert_bundled_icon ("net.armatik.Kitsune.non-starred-symbolic");
     });
     Test.add_func ("/ui-resources/comment-hearts", () => {
         assert_bundled_icon ("net.armatik.Kitsune.heart-outline-symbolic");

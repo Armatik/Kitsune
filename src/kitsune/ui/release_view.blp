@@ -46,11 +46,11 @@ template $KitsuneReleaseView: Adw.NavigationPage {
         }
 
         content: Gtk.ScrolledWindow scrolled {
+          styles ["kitsune-release-viewport"]
           vexpand: true;
           hscrollbar-policy: never;
 
           child: Adw.Clamp page_clamp {
-            styles ["kitsune-release-content"]
             // 1250px of content plus two 24px margins.
             maximum-size: 1298;
             tightening-threshold: 884;

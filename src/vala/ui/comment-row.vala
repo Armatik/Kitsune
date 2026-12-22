@@ -160,19 +160,34 @@ public class Kitsune.CommentRow : Gtk.Box {
         gesture.set_state (Gtk.EventSequenceState.CLAIMED);
         label.selectable = true;
         label.select_region (0, -1);
-        label.activate_action ("menu.popup", null);
-        var menu = label.get_last_child () as Gtk.Popover;
-        if (menu == null) {
-            label.selectable = false;
-            return;
-        }
+        var copy = new Gtk.Button.with_mnemonic (GLib.dgettext ("gtk40", "_Copy")) {
+            css_classes = { "flat" }
+        };
+        copy.clicked.connect (copy_message);
+        var menu = new Gtk.Popover () { child = copy, has_arrow = false };
+        menu.set_pointing_to (Gdk.Rectangle () { x = (int) x, y = (int) y, width = 1, height = 1 });
+        menu.set_parent (label);
+        label.unmap.connect (menu.popdown);
         menu.closed.connect (on_copy_menu_closed);
+        menu.popup ();
+    }
+
+    private static void copy_message (Gtk.Button button) {
+        var menu = button.get_ancestor (typeof (Gtk.Popover)) as Gtk.Popover;
+        if (menu == null) { return; }
+        var label = menu.get_parent () as Gtk.Label;
+        if (label != null) {
+            label.get_clipboard ().set_text (label.get_text ());
+        }
+        menu.popdown ();
     }
 
     private static void on_copy_menu_closed (Gtk.Popover menu) {
-        menu.closed.disconnect (on_copy_menu_closed);
         var label = menu.get_parent () as Gtk.Label;
-        if (label != null) { label.selectable = false; }
+        if (label != null) {
+            label.selectable = false;
+            menu.unparent ();
+        }
     }
 #endif
 
