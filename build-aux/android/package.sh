@@ -67,16 +67,16 @@ Context=Actions
 END
 )
 mkdir -p "$dest/scalable/apps"
-python3 - "$dest/scalable/apps" <<'PY'
+rm -f "$dest/scalable/apps"/net.armatik.Kitsune{,.Devel}.png
+python3 - "$dest/scalable/apps/$app.png" <<'PY'
 import gi
 import sys
-from pathlib import Path
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf
 
-for svg in Path("data/icons/hicolor/scalable/apps").glob("*.svg"):
-    icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(svg), 512, 512, True)
-    icon.savev(str(Path(sys.argv[1]) / (svg.stem + ".png")), "png", [], [])
+svg = "data/icons/hicolor/scalable/apps/net.armatik.Kitsune.svg"
+icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(svg, 512, 512, True)
+icon.savev(sys.argv[1], "png", [], [])
 PY
 # GTK only replaces unpacked resources on upgrade if this fingerprint changes.
 head -c 128 /dev/urandom > "$assets/afpr"
@@ -139,7 +139,8 @@ apk="$out/$bundle-arm64-v8a.apk"
 zipalign -c -P 16 4 "$tmp/aligned.apk"
 aapt2 dump badging "$tmp/aligned.apk" > "$tmp/badging"
 grep -F "package: name='$package' versionCode='$code' versionName='$version'" "$tmp/badging"
-unzip -tq "$tmp/aligned.apk" lib/arm64-v8a/libkitsune.so
+unzip -tq "$tmp/aligned.apk" lib/arm64-v8a/libkitsune.so \
+    "assets/share/icons/Adwaita/scalable/apps/$app.png"
 if [[ ${ANDROID_UNSIGNED:-0} == 1 ]]; then
     cp "$tmp/aligned.apk" "${apk%.apk}-unsigned.apk"
     exit 0
