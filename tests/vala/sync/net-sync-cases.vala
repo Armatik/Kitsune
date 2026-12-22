@@ -772,16 +772,13 @@ private class StaleDispatchCase : EngineCase {
         f.server.hold_timecodes = true;
         f.server.delayed_status = 503;
         assert (f.library.save_position (42, 1, 21, "ep"));
-        bool finished = false;
-        f.engine.drain_ready.begin ((obj, res) => {
-            f.engine.drain_ready.end (res);
-            finished = true;
-        });
+        // save_position() already schedules a drain. Starting a second
+        // one could leave the first idle callback queued past the 503.
         yield wait_until (() => f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
         assert (f.library.save_position (42, 1, 40, "ep"));
         f.server.hold_timecodes = false;
         f.server.release_delayed ();
-        yield wait_until (() => finished);
+        yield wait_until (() => !f.engine.is_syncing);
         // The unknown result of 21 must be checked before sending 40,
         // even if the second edit entered the queue during the first POST.
         assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
