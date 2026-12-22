@@ -414,6 +414,18 @@ private void test_narrow_delegates_to_grid () {
     endpoints.release_delayed ();
 }
 
+private Gtk.Label? favorite_badge (Kitsune.ReleaseCard card) {
+    var labels = new GLib.GenericArray<Gtk.Widget> ();
+    find_descendants (card, typeof (Gtk.Label), ref labels);
+    for (uint index = 0; index < labels.length; index++) {
+        var label = (Gtk.Label) labels.get (index);
+        if (label.label == "⭐") {
+            return label;
+        }
+    }
+    return null;
+}
+
 private void test_catalog_cards_render_library_badges () {
     var endpoints = new CatalogEndpoints ();
     var library = catalog_library ();
@@ -421,13 +433,30 @@ private void test_catalog_cards_render_library_badges () {
     var view = catalog_view (endpoints, library);
     var window = show_view (view);
     assert (spin_until (() => card_count (view) == 2));
-    var badges = new GLib.GenericArray<Gtk.Widget> ();
-    find_descendants (first_card (view), typeof (Gtk.Label), ref badges);
-    bool found_favorite = false;
-    for (uint index = 0; index < badges.length; index++) {
-        found_favorite = found_favorite || ((Gtk.Label) badges.get (index)).label == "⭐";
-    }
-    assert (found_favorite);
+    var first = first_card (view);
+    var second = (Kitsune.ReleaseCard) flowbox_of (view).get_child_at_index (1);
+    assert (spin_until (() => favorite_badge (first) != null));
+    var star = favorite_badge (first);
+    assert (star != null && favorite_badge (second) == null);
+
+    // Per-release notifications leave unrelated cards untouched.
+    assert (library.set_membership ("favorites", 2, true));
+    assert (spin_until (() => favorite_badge (second) != null));
+    assert (favorite_badge (first) == star);
+
+    // A burst is coalesced, even if a global invalidation follows it.
+    assert (library.set_membership ("favorites", 1, false));
+    library.tags_changed (0);
+    assert (favorite_badge (first) == star);
+    assert (spin_until (() => favorite_badge (first) == null));
+    assert (favorite_badge (second) != null);
+
+    // Changes while another page is open must be applied on return.
+    view.visible = false;
+    assert (library.set_membership ("favorites", 2, false));
+    assert (library.set_membership ("favorites", 1, true));
+    view.visible = true;
+    assert (spin_until (() => favorite_badge (second) == null && favorite_badge (first) != null));
     window.destroy ();
 }
 

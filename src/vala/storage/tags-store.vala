@@ -319,19 +319,30 @@ namespace Kitsune {
             } catch (GLib.Error error) {
                 return new TagsLoadResult (null, StorageStatus.IO_ERROR, false, true, error.message);
             }
-            Json.Node root;
             try {
-                root = JsonUtils.parse_document (contents);
+                return parse_contents (contents);
             } catch (GLib.Error error) {
                 return recover_corrupt (error.message);
             }
+        }
+
+        // A background reader may race an atomic replacement. Never quarantine
+        // the current file based on bytes read from an earlier version.
+        internal TagsSnapshot? read_for_display (Cancellable cancel) throws Error {
+            uint8[] contents;
+            target.load_contents (cancel, out contents, null);
+            return parse_contents (contents).snapshot;
+        }
+
+        private static TagsLoadResult parse_contents (uint8[] contents) throws Error {
+            var root = JsonUtils.parse_document (contents);
             if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
-                return recover_corrupt ("Expected a JSON object");
+                throw new IOError.INVALID_DATA ("Expected a JSON object");
             }
             var object = root.get_object ();
             var tags_node = object.has_member ("tags") ? object.get_member ("tags") : null;
             if (tags_node == null || tags_node.get_node_type () != Json.NodeType.ARRAY) {
-                return recover_corrupt ("Missing or invalid tags array");
+                throw new IOError.INVALID_DATA ("Missing or invalid tags array");
             }
 
             var parsed = new Tag[0];
@@ -339,11 +350,11 @@ namespace Kitsune {
             for (uint index = 0; index < array.get_length (); index++) {
                 var element = array.get_element (index);
                 if (element.get_node_type () != Json.NodeType.OBJECT) {
-                    return recover_corrupt ("Tag entry is not an object");
+                    throw new IOError.INVALID_DATA ("Tag entry is not an object");
                 }
                 var tag_object = element.get_object ();
                 if (!JsonUtils.has_type (tag_object, "id", typeof (string))) {
-                    return recover_corrupt ("Tag entry has no string id");
+                    throw new IOError.INVALID_DATA ("Tag entry has no string id");
                 }
                 parsed += parse_tag (tag_object);
             }
