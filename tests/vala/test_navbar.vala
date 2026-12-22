@@ -806,7 +806,10 @@ private void test_pushed_tag_refresh_and_retry_stay_on_page () {
     assert (spin_until (() => endpoints.tag_release_requests == initial_requests + 1));
     assert (endpoints.queries[endpoints.queries.length - 1].has_prefix ("GET "));
     int after_refresh = endpoints.tag_release_requests;
-    button_by_label (window, "Retry").clicked ();
+    // A previous page can also have a Retry button during the transition.
+    var banner = window.get_template_child (typeof (Kitsune.Window), "offline_banner") as Adw.Banner;
+    assert (banner != null && banner.button_label == "Retry");
+    banner.button_clicked ();
     assert (spin_until (() => endpoints.tag_release_requests == after_refresh + 1));
     assert (find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null);
     assert (critical_count == 0);
