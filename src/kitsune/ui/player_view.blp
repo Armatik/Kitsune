@@ -170,11 +170,11 @@ template $KitsunePlayerView: Adw.NavigationPage {
           child-spacing: 8;
           line-spacing: 4;
           align: 1;
-          wrap-policy: minimum;
+          wrap-policy: natural;
 
           Gtk.Label title_label {
             hexpand: true;
-            width-chars: 12;
+            max-width-chars: 12;
             ellipsize: end;
             xalign: 0;
 
