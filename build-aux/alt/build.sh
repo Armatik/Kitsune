@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Run as root inside a disposable ALT Sisyphus container with current apt lists.
+# Run as root inside the disposable ALT Sisyphus RPM runner image.
 set -euo pipefail
 
 run=${1:?expected numeric build ID}
@@ -9,9 +9,6 @@ out=${2:?expected output directory}
 version=$(sed -n "s/^ *version: '\([0-9.]*\)',/\1/p" meson.build)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 template=build-aux/alt/kitsune-devel.spec.in
-sed -nE 's/^BuildRequires(\(pre\))?: //p' "$template" |
-    xargs apt-get install -y rpm-build shadow-utils util-linux
-
 id kitbuilder >/dev/null 2>&1 || useradd -m kitbuilder
 top=/home/kitbuilder/RPM
 install -d -o kitbuilder "$top" "$top/SOURCES"

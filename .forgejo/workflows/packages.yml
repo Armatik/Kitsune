@@ -15,19 +15,15 @@ jobs:
   flatpak:
     runs-on: als-huge
     timeout-minutes: 60
+    container:
+      image: altlinux.space/armatik/runner-flatpak@sha256:092b3a0e18bf8fe535d0b796c8b4e2d0345f8ed463eb1725a912171d52ff98c4
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - run: bash build-aux/ci/profile.sh >> "$GITHUB_ENV"
-      - name: Install GNOME SDK
-        run: |
-          apt-get update
-          apt-get install -y flatpak flatpak-builder
-          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y flathub org.gnome.Platform//49 org.gnome.Sdk//49
       - name: Build and smoke test
-        run: bash build-aux/flatpak/build.sh
+        run: bash build-aux/flatpak/ci.sh
       - uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3
         with:
           name: flatpak
@@ -41,9 +37,8 @@ jobs:
     runs-on: als-huge
     timeout-minutes: 180
     container:
-      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+      image: altlinux.space/armatik/runner-android@sha256:affeafbc1c1f27609e4f08760a44cb44a5d9b82c549f2fb0be2817eab0716603
     steps:
-      - run: apt-get update && apt-get install -y git nodejs ca-certificates
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -54,7 +49,7 @@ jobs:
           ANDROID_UNSIGNED: '1'
         run: |
           set -eu
-          bash build-aux/android/install-deps.sh
+          bash build-aux/android/prepare-glib.sh
           mkdir -p /work release-assets
           ln -s "$PWD" /source
           HOME=/work/home bash build-aux/android/build.sh
@@ -71,9 +66,8 @@ jobs:
     runs-on: als-huge
     timeout-minutes: 60
     container:
-      image: registry.altlinux.org/alt/alt:sisyphus
+      image: altlinux.space/armatik/runner-rpm@sha256:cfd90e37a335d796d3a7f11aa7d9d39d25567da3d025faddde6d4f00952ac6e1
     steps:
-      - run: apt-get update && apt-get install -y git-core node ca-certificates curl diffutils jq
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -98,11 +92,8 @@ jobs:
     runs-on: als-tiny
     timeout-minutes: 5
     container:
-      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+      image: altlinux.space/armatik/runner-publish@sha256:1d7c4ddd1ba98b23e4601807a0bdb4e4a5ad6dce8ea16dbf2c8d72937b37f2c2
     steps:
-      - run: |
-          apt-get update && apt-get install -y --no-install-recommends \
-            git nodejs ca-certificates curl jq skopeo apksigner default-jre-headless
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

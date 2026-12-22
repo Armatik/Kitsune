@@ -13,6 +13,10 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 The APK is at `_build-net/android/project/.pixiewood/package/Kitsune-2.0.0-arm64-v8a.apk`. Install it on a test phone with `adb install -r` or open it in the Android file manager. The script runs apksigner and zipalign verification. Keep the generated `_build-net/android/debug.keystore` for updates on test devices. This is a local debug identity with the standard Android debug password. Never use it to publish a release.
 
+The local Dockerfile uses the same [Android runner](https://altlinux.space/armatik/images)
+as CI. It adds the Pixiewood GLib code generator wrapper. To use a locally
+built runner, pass `--build-arg RUNNER=localhost/runner-android:build` to Docker.
+
 The working directory caches the toolchain, native dependencies, generated resources and a copy of the project. Use a fresh directory after removing source files or changing dependency versions. Preserve the test key separately when doing this.
 
 ## Porting notes

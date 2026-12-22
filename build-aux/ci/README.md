@@ -19,6 +19,31 @@ lock the branch during uploads. The ALT job publishes independently.
 Stable tags have no `v` prefix. Minor and patch must each be below 100 for
 the Android version code. Devel uses the workflow run number.
 
+## Runner images
+
+Each job pins a Linux x86_64 image from [armatik/images](https://altlinux.space/armatik/images).
+The application workflow does not update the operating system packages.
+
+| Image | Build environment |
+| --- | --- |
+| runner-flatpak | ALT Sisyphus with GNOME SDK and Platform 51 |
+| runner-rpm | ALT Sisyphus with the build requirements from the spec |
+| runner-android | Debian 13 with Vala, Meson and JDK 21 |
+| runner-publish | Debian 13 with signing and registry tools |
+
+When dependencies change, update the corresponding Dockerfile in
+`armatik/images`. Rebuild there and run the following command
+from the Kitsune root with the new package tag and runner name.
+
+```sh
+bash build-aux/ci/pin-runner.sh flatpak git-fa1862ce25d0-148893
+```
+
+The script uses Skopeo and jq to verify the registry digest and platform.
+It updates the workflow and, for Android, the local Dockerfile.
+Update both Flatpak manifests for any GNOME runtime change. Test the new pins on a branch
+before merging. Preserve old image digests for previous releases.
+
 ## Repository setup
 
 Configure [Actions secrets](https://altlinux.space/armatik/Kitsune/settings/actions/secrets)
