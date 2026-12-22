@@ -819,6 +819,9 @@ int main (string[] args) {
             var view = new Kitsune.PlayerView (release, release.episodes[0], null, null, settings, backend);
             var badge = find_child<Kitsune.WatchingIndicator> (view);
             assert (badge != null && !badge.visible);
+            var caption = badge.get_prev_sibling () as Gtk.Label;
+            assert (caption != null && caption.label == "Watching now:");
+            assert (caption.get_prev_sibling ().has_css_class ("viewers-dot"));
             var parser = new Json.Parser ();
             parser.load_from_data ("""{"page":304,"watching":52,"episodes":{"%s":15,"%s":37}}"""
                 .printf (release.episodes[0].id, release.episodes[1].id));

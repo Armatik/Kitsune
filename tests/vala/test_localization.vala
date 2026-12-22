@@ -481,7 +481,7 @@ private void test_player_view_static_template_label_is_localized () {
     var view = new Kitsune.PlayerView (release, release.episodes[0], null, null,
         localization_memory_settings (), new LocalizationPlayerBackend ());
     assert (find_localization_label (view, russian ? "Пропустить опенинг" : "Skip Intro") != null);
-    assert (find_localization_label (view, russian ? "Сейчас смотрят" : "Watching now") != null);
+    assert (find_localization_label (view, russian ? "Сейчас смотрят:" : "Watching now:") != null);
 }
 
 private void test_episode_viewer_plurals () {

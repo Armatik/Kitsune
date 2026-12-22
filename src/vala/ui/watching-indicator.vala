@@ -11,7 +11,7 @@ namespace Kitsune {
                 border-radius: 999px;
                 background-color: alpha(currentColor, 0.075);
             }
-            .episode-viewers .viewers-dot {
+            .episode-viewers .viewers-dot, .player-shade .viewers-dot {
                 min-width: 7px;
                 min-height: 7px;
                 border-radius: 50%;
@@ -47,7 +47,7 @@ namespace Kitsune {
         public string episode_id { get; private set; }
         public int viewer_count { get; private set; }
 
-        public WatchingIndicator (string episode_id, Gtk.Widget? group = null) {
+        public WatchingIndicator (string episode_id, Gtk.Box? group = null) {
             Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 6, valign: Gtk.Align.CENTER,
                 accessible_role: Gtk.AccessibleRole.LABEL, visible: false);
             if (!css_registered) {
@@ -60,7 +60,7 @@ namespace Kitsune {
             this.group = WeakRef (group);
             this.episode_id = episode_id.ascii_down ();
             add_css_class ("episode-viewers");
-            append (new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+            (group ?? this).prepend (new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
                 valign = Gtk.Align.CENTER, css_classes = { "viewers-dot" },
                 accessible_role = Gtk.AccessibleRole.PRESENTATION
             });
