@@ -28,7 +28,7 @@ kitsune_vala_lib_dependencies = vala_dependencies + [
 ]
 
 if host_machine.system() == 'linux'
-  kitsune_vala_lib_dependencies += dependency('libsecret-1')
+  kitsune_vala_lib_dependencies += dependency('libsecret-1', version: '>=0.19.0')
 endif
 
 kitsune_darwin_link_args = []

@@ -17,12 +17,15 @@ case "$suite" in
     rollback)
         set -- meson test --suite rollback --print-errorlogs "$@"
         ;;
+    secrets)
+        set -- "$(dirname "$0")/run-isolated-secrets.sh" "$@"
+        ;;
     x11)
         set -- dbus-run-session -- "$(dirname "$0")/run-headless-x11.sh" \
             meson test --suite x11 --print-errorlogs "$@"
         ;;
     *)
-        echo "Usage: $0 {headless|rollback|x11} -C BUILD_DIR [Meson test options]" >&2
+        echo "Usage: $0 {headless|rollback|secrets|x11} -C BUILD_DIR [Meson test options]" >&2
         exit 2
         ;;
 esac
