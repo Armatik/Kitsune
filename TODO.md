@@ -1,5 +1,9 @@
 # TODO
 
+## Android phone
+
+- [ ] Review the [phone test results and proposals](build-aux/android/phone-review.md) before changing shared styles or player controls.
+
 ## Android TV build option
 
 - [ ] Add a dedicated Android TV build option independent of the CPU ABI.
