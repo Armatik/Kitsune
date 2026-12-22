@@ -1,20 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
-    // Android test builds require a fresh sign-in after process death.
     internal class AndroidTokenStore : Object, TokenStore {
-        private string? token;
+        [CCode (cname = "kitsune_vault_async", finish_name = "kitsune_vault_finish",
+                cheader_filename = "session-vault.h")]
+        private static extern async string? request (string action, string? token) throws GLib.Error;
+
+        private static async string? run (string action, string? token = null) throws TokenStoreError {
+            try {
+                return yield request (action, token);
+            } catch (GLib.IOError.TIMED_OUT e) {
+                throw new TokenStoreError.TIMEOUT ("Android token operation timed out");
+            } catch (GLib.Error e) {
+                throw new TokenStoreError.BACKEND ("Android token operation failed");
+            }
+        }
 
         public async string? load () throws TokenStoreError {
-            return token;
+            return yield run ("load");
         }
 
         public async void save (string token) throws TokenStoreError {
-            this.token = token;
+            yield run ("save", token);
         }
 
         public async void clear () throws TokenStoreError {
-            token = null;
+            yield run ("clear");
         }
     }
 }

@@ -28,7 +28,7 @@ kitsune_vala_lib_dependencies = vala_dependencies + [
 if android
   kitsune_vala_lib_dependencies += dependency('gioopenssl')
   kitsune_vala_lib_dependencies += declare_dependency(
-    include_directories: include_directories('../../build-aux/android/player'),
+    include_directories: include_directories('../../build-aux/android/player', '../../build-aux/android'),
   )
 else
   kitsune_vala_lib_dependencies += dependency('gstreamer-1.0')
@@ -51,7 +51,7 @@ subdir('auth')
 subdir('sync')
 subdir('platform')
 if android
-  kitsune_platform_c_sources += files('../../build-aux/android/player/player.c')
+  kitsune_platform_c_sources += files('../../build-aux/android/player/player.c', '../../build-aux/android/session-vault.c')
 endif
 subdir('ui')
 subdir('player')

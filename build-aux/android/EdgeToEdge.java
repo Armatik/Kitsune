@@ -20,7 +20,6 @@ final class EdgeToEdge implements ActivityLifecycleCallbacks {
 
     @Override public void onActivityPostCreated(Activity activity, Bundle state) {
         if (!(activity instanceof ToplevelActivity)) return;
-        System.loadLibrary("kitsune");
         Window window = activity.getWindow();
         window.setDecorFitsSystemWindows(false);
         if (Build.VERSION.SDK_INT < 35) {
