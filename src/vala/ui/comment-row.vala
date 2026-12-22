@@ -182,7 +182,12 @@ public class Kitsune.CommentRow : Gtk.Box {
         } else if (published.get_day_of_year () == now.get_day_of_year ()) {
             timestamp.label = published.format ("%H:%M");
         } else {
+#if ANDROID
+            // Bionic does not provide localized month names for strftime.
+            timestamp.label = published.format ("%d.%m");
+#else
             timestamp.label = published.format ("%e %b").strip ();
+#endif
         }
     }
 

@@ -644,7 +644,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             meta_box.append (meta_row (_("Year"), release.year.to_string ()));
         }
         if (release.season != null && release.season.length > 0) {
-            meta_box.append (meta_row (_("Season"), release.season));
+            meta_box.append (meta_row (_("Season"), season_label (release.season)));
         }
         if (release.age_rating.length > 0) {
             meta_box.append (meta_row (_("Age rating"), format_age_rating (release.age_rating)));
@@ -1163,7 +1163,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             parts += related.year.to_string ();
         }
         if (related.season != null && related.season.length > 0) {
-            parts += related.season;
+            parts += season_label (related.season);
         }
         if (related.type.length > 0) {
             parts += related.type;
@@ -2216,4 +2216,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         }
         return unit == 0 ? "%d %s".printf ((int) size, units[unit]) : "%.1f %s".printf (size, units[unit]);
     }
+    private static string season_label (string value) {
+        switch (value) {
+        case "winter": return _("Winter");
+        case "spring": return _("Spring");
+        case "summer": return _("Summer");
+        case "autumn": return _("Autumn");
+        default: return value;
+        }
+    }
+
 }

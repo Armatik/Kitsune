@@ -606,7 +606,7 @@ private void test_fixture_population () {
     assert (has_label (view, "Year:"));
     assert (has_label (view, "2024"));
     assert (has_label (view, "Season:"));
-    assert (has_label (view, "winter"));
+    assert (has_label (view, "Winter"));
     assert (has_label (view, "Age rating:"));
     assert (has_label (view, "18+"));
     assert (has_label (view, "Episodes:"));
