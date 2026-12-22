@@ -629,6 +629,50 @@ private void test_fixture_population () {
     assert (count_list_rows (view, 3) == 1);
 }
 
+private void test_episode_batches () {
+    var endpoints = new ReleaseEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var release = release_from_json (FULL_RELEASE_JSON);
+    Kitsune.Episode[] episodes = release.episodes;
+    for (int i = 3; i <= 90; i++) {
+        episodes += new Kitsune.Episode () { id = "ep-%d".printf (i), ordinal = i };
+    }
+    release.episodes = (owned) episodes;
+    endpoints.held_path = "/anime/releases/fixture-release";
+    var view = new Kitsune.ReleaseView (release, client, test_image_loader ());
+    var list = find_episodes_list (view);
+    assert (list.get_row_at_index (0) != null && list.get_row_at_index (89) == null);
+    var search = (Gtk.SearchEntry) find_descendant (view, typeof (Gtk.SearchEntry));
+    search.text = "Beginning";
+    assert (list.get_row_at_index (1) == null);
+    search.text = "";
+    var window = show_view (view);
+    assert (spin_until (() => list.get_row_at_index (89) != null && endpoints.held_message != null));
+    assert (list.get_row_at_index (90) == null);
+    endpoints.finish_held_request ();
+    assert (spin_until (() => view.release.episodes.length == 2));
+    assert (list.get_row_at_index (2) == null);
+    window.destroy ();
+}
+
+private void test_episode_revalidation () {
+    var endpoints = new ReleaseEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var cached = release_from_json (FULL_RELEASE_JSON);
+    cached.episodes[0].hls_720 = "expired";
+    var view = new Kitsune.ReleaseView (cached, client, test_image_loader ());
+    var list = find_episodes_list (view);
+    var first = list.get_row_at_index (0);
+    var window = show_view (view);
+    assert (spin_until (() => view.release != cached));
+    assert (list.get_row_at_index (0) == first);
+    Kitsune.Episode? activated = null;
+    view.episode_activated.connect ((r, e) => { activated = e; });
+    first.activate ();
+    assert (activated == view.release.episodes[0] && activated.hls_720 == null);
+    window.destroy ();
+}
+
 private void test_episode_activation () {
     var endpoints = new ReleaseEndpoints ();
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
@@ -1982,6 +2026,8 @@ public int main (string[] args) {
     Test.add_func ("/release-view/fixture-population", test_fixture_population);
     Test.add_func ("/release-view/compact-rating-summary", test_compact_rating_summary_row);
     Test.add_func ("/release-view/anonymous-rating-login", test_anonymous_rating_toast_forwards_login);
+    Test.add_func ("/release-view/episode-batches", test_episode_batches);
+    Test.add_func ("/release-view/episode-revalidation", test_episode_revalidation);
     Test.add_func ("/release-view/episode-activation", test_episode_activation);
     Test.add_func ("/release-view/episode-row-play-button", test_episode_row_play_button);
     Test.add_func ("/release-view/refresh-error-retry", test_refresh_error_then_retry);

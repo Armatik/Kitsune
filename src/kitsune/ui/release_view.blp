@@ -173,11 +173,6 @@ template $KitsuneReleaseView: Adw.NavigationPage {
                         Gtk.Box episodes_controls {}
                       }
 
-                      Adw.Spinner episodes_spinner {
-                        halign: center;
-                        visible: false;
-                      }
-
                       Gtk.Label episodes_empty {
                         label: _("Nothing here yet");
                         wrap: true;
@@ -206,6 +201,11 @@ template $KitsuneReleaseView: Adw.NavigationPage {
                         row-spacing: 12;
 
                         styles ["episodes-grid"]
+                      }
+
+                      Adw.Spinner episodes_spinner {
+                        halign: center;
+                        visible: false;
                       }
                     };
                   }

@@ -83,6 +83,12 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private int watching_id;
     public int watching_release_id { get { return watching_id; } }
     private bool release_pending = true;
+    private Episode[] displayed_episodes = {};
+    private double[] displayed_positions = {};
+    private bool displayed_grid;
+    private bool displayed_blur;
+    private int episode_cursor;
+    private uint episode_tick;
     private bool related_pending;
     private GenericArray<WatchingIndicator> episode_viewers = new GenericArray<WatchingIndicator> ();
     private TagPopover? tag_popover = null;
@@ -124,7 +130,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private GLib.Cancellable? torrent_download_cancellable = null;
     private uint torrent_download_generation = 0;
     private uint torrent_magnet_generation = 0;
-    private bool deferred_done = false;
+    private bool initial_refresh_started = false;
     private bool narrow_mode = false;
     private Cancellable poster_cancel = new Cancellable ();
     private Cancellable images_cancel = new Cancellable ();
@@ -225,6 +231,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         scrolled.vadjustment.value_changed.connect (update_toolbar);
         scrolled.vadjustment.changed.connect (update_scroll_button);
         realize.connect (update_toolbar);
+        showing.connect (on_showing);
         shown.connect (on_shown);
         if (release.poster != null && release.poster.length > 0) {
             load_poster (this, release.poster);
@@ -236,6 +243,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             return;
         }
         disposed = true;
+        stop_episode_build ();
         stop_tab_scroll ();
         if (account_handler != 0) {
             GLib.SignalHandler.disconnect (client.transport, account_handler);
@@ -366,10 +374,15 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private void on_shown () {
         // A cancelled Back gesture only shows a preview of this page.
         own_rating_control.resume_editor ();
-        if (deferred_done) {
+    }
+
+    private void on_showing () {
+        // Overlap cache and HTTP latency with the push transition. Returning
+        // to an existing page must not restart requests during a Back gesture.
+        if (initial_refresh_started) {
             return;
         }
-        deferred_done = true;
+        initial_refresh_started = true;
         loading_spinner.visible = false;
         tabs_scroll.visible = true;
         tabs_stack.visible = true;
@@ -379,7 +392,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     // Resolve the release, franchise, first discussion page and personal
     // rating before doing optional realtime work. A cache hit is provisional.
     private void check_watching_ready () {
-        if (disposed || !deferred_done || release_pending || related_pending ||
+        if (disposed || !initial_refresh_started || release_pending || related_pending ||
             (client.transport.account_pending && client.transport.token != null && client.transport.token.length > 0) ||
             comments_section.initial_load_pending || own_rating_control.initial_load_pending) {
             return;
@@ -699,76 +712,143 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         indicator.update (watching_counts);
     }
 
+    private void stop_episode_build () {
+        if (episode_tick != 0) {
+            remove_tick_callback (episode_tick);
+            episode_tick = 0;
+        }
+    }
+
+    // Only compare fields rendered by the rows. Activation always resolves
+    // against the latest release, including refreshed playback URLs.
+    private bool same_rows (Episode[] next, double[] positions, bool grid, bool blur) {
+        if (next.length != displayed_episodes.length || grid != displayed_grid ||
+            blur != displayed_blur) {
+            return false;
+        }
+        for (int i = 0; i < next.length; i++) {
+            unowned Episode a = displayed_episodes[i];
+            unowned Episode b = next[i];
+            if (a.id != b.id || a.ordinal != b.ordinal || a.name != b.name ||
+                a.duration != b.duration || (grid && a.preview != b.preview) ||
+                displayed_positions[i] != positions[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void populate_episodes () {
-        episode_viewers = new GenericArray<WatchingIndicator> ();
-        clear_list (episodes_list);
-        clear_grid (episodes_grid);
         var data = watch_data ();
         var filtered = EpisodeFlows.filter (release.episodes, watch_filter, search_text,
                                             sort_newest_first, data);
         bool grid = episodes_view_mode == "grid";
-        episodes_grid.visible = filtered.length > 0 && grid;
-        episodes_list.visible = filtered.length > 0 && !grid;
-        update_episode_status ();
-        if (grid) {
-            foreach (var episode in filtered) {
-                double pos = 0.0;
-                if (data.contains (episode.ordinal)) {
-                    pos = data.lookup (episode.ordinal);
-                }
-                var card = new EpisodePreviewCard (preview_image_loader);
-                card.set_episode (episode, pos, settings.get_boolean ("blur-unwatched-episodes"));
-                track_viewers (card.viewers);
-                card.episode_activated.connect (on_card_activated);
-                episodes_grid.append (card);
-            }
+        bool blur = grid && settings.get_boolean ("blur-unwatched-episodes");
+        var positions = new double[filtered.length];
+        for (int i = 0; i < filtered.length; i++) {
+            positions[i] = data.lookup (filtered[i].ordinal) ?? 0.0;
+        }
+        bool reuse = filtered.length > 0 && same_rows (filtered, positions, grid, blur);
+        displayed_episodes = (owned) filtered;
+        if (reuse) {
+            update_episode_status ();
             return;
         }
-        foreach (var episode in filtered) {
-            double pos = 0.0;
-            if (data.contains (episode.ordinal)) {
-                pos = data.lookup (episode.ordinal);
-            }
-            var row = new Adw.ActionRow () {
-                title = EpisodeFlows.title (episode),
-                subtitle = EpisodeFlows.subtitle (episode, pos),
-                use_markup = false
-            };
-            row.activatable = true;
-            connect_episode_row (row, this, episode);
-            bool completed = WatchPositions.is_completed (pos, episode.duration ?? 0);
-            var viewers = new WatchingIndicator (episode.id) { halign = Gtk.Align.END };
-            track_viewers (viewers);
-            row.add_suffix (viewers);
-            if (!completed && pos > 0.0 && episode.duration != null && episode.duration > 0) {
-                row.add_suffix (new Gtk.ProgressBar () {
-                    fraction = (pos / episode.duration).clamp (0.0, 1.0),
-                    valign = Gtk.Align.CENTER,
-                    css_classes = { "list-progress" }
-                });
-            }
-            if (completed) {
-                row.add_suffix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
-                    css_classes = { "accent" },
-                    valign = Gtk.Align.CENTER
-                });
-            }
-            var play_button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.media-playback-start-symbolic") {
-                valign = Gtk.Align.CENTER,
-                css_classes = { "flat" },
-                tooltip_text = _("Play episode")
-            };
-            connect_episode_play_button (play_button, this, episode);
-            row.add_suffix (play_button);
-            episodes_list.append (row);
+
+        stop_episode_build ();
+        displayed_positions = (owned) positions;
+        displayed_grid = grid;
+        displayed_blur = blur;
+        episode_cursor = 0;
+        episode_viewers = new GenericArray<WatchingIndicator> ();
+        clear_list (episodes_list);
+        clear_grid (episodes_grid);
+        episodes_grid.visible = displayed_episodes.length > 0 && grid;
+        episodes_list.visible = displayed_episodes.length > 0 && !grid;
+        if (append_episode_batch ()) {
+            episode_tick = add_tick_callback (next_episode_frame (this));
         }
+        update_episode_status ();
+    }
+
+    private static Gtk.TickCallback next_episode_frame (ReleaseView view) {
+        var reference = WeakRef (view);
+        return (widget, clock) => {
+            var target = reference.get () as ReleaseView;
+            if (target == null || target.disposed) {
+                return Source.REMOVE;
+            }
+            if (target.append_episode_batch ()) {
+                return Source.CONTINUE;
+            }
+            target.episode_tick = 0;
+            target.update_episode_status ();
+            return Source.REMOVE;
+        };
+    }
+
+    // Reserve most of the frame for GTK measurement, layout and painting.
+    private bool append_episode_batch () {
+        int64 deadline = get_monotonic_time () + 4000;
+        int limit = int.min (episode_cursor + 16, displayed_episodes.length);
+        while (episode_cursor < limit) {
+            int index = episode_cursor++;
+            append_episode (displayed_episodes[index], displayed_positions[index]);
+            if (get_monotonic_time () >= deadline) {
+                break;
+            }
+        }
+        return episode_cursor < displayed_episodes.length;
+    }
+
+    private void append_episode (Episode episode, double pos) {
+        if (displayed_grid) {
+            var card = new EpisodePreviewCard (preview_image_loader);
+            card.set_episode (episode, pos, displayed_blur);
+            track_viewers (card.viewers);
+            card.episode_activated.connect (on_card_activated);
+            episodes_grid.append (card);
+            return;
+        }
+        var row = new Adw.ActionRow () {
+            title = EpisodeFlows.title (episode),
+            subtitle = EpisodeFlows.subtitle (episode, pos),
+            use_markup = false
+        };
+        row.activatable = true;
+        connect_episode_row (row, this, episode);
+        bool completed = WatchPositions.is_completed (pos, episode.duration ?? 0);
+        var viewers = new WatchingIndicator (episode.id) { halign = Gtk.Align.END };
+        track_viewers (viewers);
+        row.add_suffix (viewers);
+        if (!completed && pos > 0.0 && episode.duration != null && episode.duration > 0) {
+            row.add_suffix (new Gtk.ProgressBar () {
+                fraction = (pos / episode.duration).clamp (0.0, 1.0),
+                valign = Gtk.Align.CENTER,
+                css_classes = { "list-progress" }
+            });
+        }
+        if (completed) {
+            row.add_suffix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
+                css_classes = { "accent" },
+                valign = Gtk.Align.CENTER
+            });
+        }
+        var play_button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.media-playback-start-symbolic") {
+            valign = Gtk.Align.CENTER,
+            css_classes = { "flat" },
+            tooltip_text = _("Play episode")
+        };
+        connect_episode_play_button (play_button, this, episode);
+        row.add_suffix (play_button);
+        episodes_list.append (row);
     }
 
     private void update_episode_status () {
         // An empty release is provisional until the request succeeds.
         // A search with no matches is meaningful even with cached data.
         bool no_episodes = release.episodes.length == 0;
-        episodes_spinner.visible = no_episodes && release_pending;
+        episodes_spinner.visible = episode_tick != 0 || (no_episodes && release_pending);
         episodes_empty.visible = no_episodes ? !release_pending && episodes_error_widget == null
             : !episodes_grid.visible && !episodes_list.visible;
         if (episodes_empty.visible) {
@@ -777,7 +857,12 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private void on_card_activated (Episode episode) {
-        episode_activated (release, episode);
+        foreach (var current in release.episodes) {
+            if (current.id == episode.id && current.ordinal == episode.ordinal) {
+                episode_activated (release, current);
+                return;
+            }
+        }
     }
 
     private static void connect_episode_row (Adw.ActionRow row, ReleaseView view, Episode episode) {
@@ -785,7 +870,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         row.activated.connect (() => {
             var target = weak_view.get () as ReleaseView;
             if (target != null) {
-                target.episode_activated (target.release, episode);
+                target.on_card_activated (episode);
             }
         });
     }
@@ -795,7 +880,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         button.clicked.connect (() => {
             var target = weak_view.get () as ReleaseView;
             if (target != null) {
-                target.episode_activated (target.release, episode);
+                target.on_card_activated (episode);
             }
         });
     }
