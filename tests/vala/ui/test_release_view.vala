@@ -497,7 +497,7 @@ private void test_release_content_widths () {
 private void test_poster_stays_fixed () {
     var endpoints = new ReleaseEndpoints ();
     endpoints.held_path = "/anime/releases/fixture-release";
-    endpoints.comment_data = """[{"id":"long","message":"%s","author":{"nickname":"Fox"}}]""".printf (string.nfill (6000, 'x'));
+    endpoints.comment_data = """[{"id":"long","message":"%s","author":{"nickname":"Fox"}}]""".printf (string.nfill (90, 'x').replace ("x", "Text\\n"));
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
     var window = show_view (view, 1250);
@@ -520,6 +520,60 @@ private void test_poster_stays_fixed () {
         assert (poster.get_width () == width && poster.get_height () == height);
     }
     window.destroy ();
+}
+
+private void test_scroll_and_short_tab (bool animated) {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.comment_data = """[{"id":"long","message":"%s","author":{"nickname":"Fox"}}]""".printf (string.nfill (170, 'x').replace ("x", "Text\\n"));
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var settings = view.get_settings ();
+    bool previous = settings.gtk_enable_animations;
+    settings.gtk_enable_animations = animated;
+    var window = show_view (view, 900);
+    try {
+        var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+        var section = find_descendant (view, typeof (Kitsune.CommentsSection));
+        var viewport = section.get_ancestor (typeof (Gtk.Viewport)) as Gtk.Viewport;
+        var stack = section.get_ancestor (typeof (Gtk.Stack)) as Gtk.Stack;
+        assert (spin_until (() => tabs.get_mapped () && endpoints.comment_requests > 0));
+        var adj = viewport.vadjustment;
+        tabs.active_name = "comments";
+        assert (spin_until (() => !stack.transition_running && adj.upper > 2500));
+        Graphene.Rect bounds;
+        assert (tabs.compute_bounds (viewport.child, out bounds));
+        double edge = bounds.origin.y + bounds.size.height;
+        var up = find_button_by_tooltip (view, "Scroll to top");
+        assert (up != null);
+        var reveal = up.get_ancestor (typeof (Gtk.Revealer)) as Gtk.Revealer;
+        adj.value = edge - 5;
+        spin_for (50);
+        assert (!reveal.reveal_child);
+        adj.value = edge + 5;
+        assert (spin_until (() => reveal.reveal_child));
+        up.clicked ();
+        assert (spin_until (() => adj.value < 1 && !reveal.reveal_child));
+        // Switch with the tab bar still on screen. The short page should
+        // adjust only as far as necessary, without an instant jump.
+        double start = bounds.origin.y - 20;
+        adj.value = start;
+        spin_for (50);
+        tabs.active_name = "episodes";
+        if (animated) {
+            assert (spin_until (() => adj.value < start - 1 && adj.value > 100));
+        }
+        assert (spin_until (() => !stack.transition_running && adj.value <= 100));
+        assert (!reveal.reveal_child);
+        tabs.active_name = "comments";
+        assert (spin_until (() => !stack.transition_running && adj.upper > 2500));
+        adj.value = adj.upper - adj.page_size;
+        assert (spin_until (() => reveal.reveal_child));
+        tabs.active_name = "team";
+        assert (spin_until (() => !stack.transition_running && adj.value < 1 && !reveal.reveal_child));
+    } finally {
+        window.destroy ();
+        settings.gtk_enable_animations = previous;
+    }
 }
 
 private void test_fixture_population () {
@@ -1907,6 +1961,8 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
 
+    Test.add_func ("/release-view/scroll-tabs", () => { test_scroll_and_short_tab (true); });
+    Test.add_func ("/release-view/scroll-tabs-no-motion", () => { test_scroll_and_short_tab (false); });
     Test.add_func ("/release-view/fixed-poster", test_poster_stays_fixed);
     Test.add_func ("/release-view/content-widths", test_release_content_widths);
     Test.add_func ("/release-view/fixture-population", test_fixture_population);

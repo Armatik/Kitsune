@@ -340,6 +340,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
         if (viewport == null || disposed) {
             return;
         }
+        var stack = get_ancestor (typeof (Gtk.Stack)) as Gtk.Stack;
+        if (stack != null) {
+            stack.notify["transition-running"].connect (queue_page_check);
+        }
         scroll = viewport.vadjustment;
         scroll.changed.connect (queue_page_check);
         scroll.value_changed.connect (queue_page_check);
@@ -348,6 +352,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
 
     private void unwatch_scroll () {
         if (scroll != null) {
+            var stack = get_ancestor (typeof (Gtk.Stack)) as Gtk.Stack;
+            if (stack != null) {
+                stack.notify["transition-running"].disconnect (queue_page_check);
+            }
             scroll.changed.disconnect (queue_page_check);
             scroll.value_changed.disconnect (queue_page_check);
             scroll = null;
@@ -381,11 +389,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
         if (scroll == null || !get_mapped () || status_box.visible || scroll.page_size <= 0) {
             return;
         }
-        // A Gtk.Stack can keep its outgoing page mapped during a transition.
+        // During a crossfade the old page is still mapped and the new
+        // page may temporarily appear much shorter than its content.
         var stack = get_ancestor (typeof (Gtk.Stack)) as Gtk.Stack;
         if (stack != null) {
             var active = stack.visible_child;
-            if (active == null || (active != this && !is_ancestor (active))) {
+            if (stack.transition_running || active == null || (active != this && !is_ancestor (active))) {
                 return;
             }
         }

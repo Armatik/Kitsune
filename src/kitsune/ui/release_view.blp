@@ -146,6 +146,8 @@ template $KitsuneReleaseView: Adw.NavigationPage {
                   hhomogeneous: false;
                   vhomogeneous: false;
                   transition-type: crossfade;
+                  interpolate-size: true;
+                  transition-duration: 240;
                   hexpand: true;
                   visible: false;
 
@@ -330,6 +332,25 @@ template $KitsuneReleaseView: Adw.NavigationPage {
 
         apply => $on_bp_apply();
         unapply => $on_bp_unapply();
+      }
+    }
+
+    [overlay]
+    Gtk.Revealer scroll_up_revealer {
+      transition-type: crossfade;
+      transition-duration: 300;
+      reveal-child: false;
+      halign: end;
+      valign: end;
+      margin-end: 18;
+      margin-bottom: 18;
+
+      Gtk.Button {
+        icon-name: "net.armatik.Kitsune.go-up-symbolic";
+        tooltip-text: _("Scroll to top");
+        clicked => $on_scroll_up();
+
+        styles ["circular", "osd"]
       }
     }
   };

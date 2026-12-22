@@ -450,6 +450,40 @@ private Gtk.Window show_comments (Kitsune.CommentsSection section, int height = 
     return window;
 }
 
+private void test_paging_waits_for_tab_layout () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = one_page ("first", string.nfill (1800, 'x')).replace (
+        "\"next\":null,\"has_more\":false", "\"next\":\"next-cursor\",\"has_more\":true");
+    endpoints.next_page = one_page ("second", "last comment");
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    var stack = new Gtk.Stack () {
+        vhomogeneous = false, interpolate_size = true, transition_type = Gtk.StackTransitionType.CROSSFADE,
+        transition_duration = 240
+    };
+    stack.add_named (new Gtk.Label ("Short"), "short");
+    stack.add_named (section, "comments");
+    var scroll = new Gtk.ScrolledWindow () { child = stack, hscrollbar_policy = Gtk.PolicyType.NEVER };
+    var window = new Gtk.Window () { default_width = 390, default_height = 420, child = scroll };
+    var settings = window.get_settings ();
+    bool animations = settings.gtk_enable_animations;
+    settings.gtk_enable_animations = true;
+    try {
+        window.present ();
+        assert (spin_until (() => !section.initial_load_pending && scroll.vadjustment.page_size > 0));
+        stack.visible_child_name = "comments";
+        assert (spin_until (() => !stack.transition_running && scroll.vadjustment.upper > 800));
+        spin_for (60);
+        assert (endpoints.next_requests == 0);
+        scroll.vadjustment.value = scroll.vadjustment.upper;
+        assert (spin_until (() => has_text (section, "last comment")));
+        assert (endpoints.next_requests == 1);
+    } finally {
+        window.destroy ();
+        settings.gtk_enable_animations = animations;
+    }
+}
+
 private void test_scroll_near_end_and_remap () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = one_page ("first", string.nfill (2200, 'x')).replace (
@@ -1736,6 +1770,7 @@ public int main (string[] args) {
     Test.add_func ("/comments/first-reply-immediate-dismissal", () => { test_first_reply_immediate_dismissal (false); });
     Test.add_func ("/comments/loading-empty-composer", test_loading_empty_and_composer);
     Test.add_func ("/comments/roots-replies-order-markup", test_roots_replies_order_and_markup);
+    Test.add_func ("/comments/paging-tab-layout", test_paging_waits_for_tab_layout);
     Test.add_func ("/comments/scroll-near-end", test_scroll_near_end_and_remap);
     Test.add_func ("/comments/cursor-and-replies", test_cursor_in_flight_guard_and_reply_loading);
     Test.add_func ("/comments/error-retry", test_error_retry);

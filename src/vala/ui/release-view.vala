@@ -26,6 +26,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     [GtkChild] private unowned Gtk.Picture bg_poster;
     [GtkChild] private unowned Adw.Spinner loading_spinner;
     [GtkChild] private unowned Gtk.ScrolledWindow tabs_scroll;
+    [GtkChild] private unowned Gtk.Revealer scroll_up_revealer;
     [GtkChild] private unowned Gtk.Box tabs_header;
     [GtkChild] private unowned Gtk.Stack tabs_stack;
     [GtkChild] private unowned Adw.Clamp episodes_page;
@@ -112,6 +113,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private ulong collection_moved_handler = 0;
     private ulong episodes_filter_handler = 0;
     private Adw.ToggleGroup tabs_toggle;
+    private Adw.TimedAnimation? tab_scroll;
     private bool has_related;
     private int? comments_total;
     private Adw.Spinner header_spinner;
@@ -222,7 +224,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         }
         apply_adult_policy ();
         setup_header_status ();
-        scrolled.get_vadjustment ().value_changed.connect (() => update_toolbar ());
+        scrolled.vadjustment.value_changed.connect (update_toolbar);
+        scrolled.vadjustment.changed.connect (update_scroll_button);
         realize.connect (update_toolbar);
         shown.connect (on_shown);
         if (release.poster != null && release.poster.length > 0) {
@@ -235,6 +238,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             return;
         }
         disposed = true;
+        stop_tab_scroll ();
         if (account_handler != 0) {
             GLib.SignalHandler.disconnect (client.transport, account_handler);
             account_handler = 0;
@@ -1506,13 +1510,61 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         tabs_stack.get_page (related_page).name = "related";
         tabs_stack.get_page (team_page).name = "team";
         tabs_stack.get_page (torrents_page).name = "torrents";
-        tabs_toggle.notify["active-name"].connect (() => {
-            if (tabs_toggle.active_name != null) {
-                tabs_stack.visible_child_name = tabs_toggle.active_name;
-            }
-        });
+        tabs_toggle.notify["active-name"].connect (switch_tab);
+        var input = new Gtk.EventControllerLegacy () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
+        input.event.connect (on_scroll_input);
+        scrolled.add_controller (input);
         tabs_header.append (tabs_toggle);
         sync_tabs ();
+    }
+
+    private void switch_tab () {
+        string? name = tabs_toggle.active_name;
+        if (name == null || name == tabs_stack.visible_child_name) {
+            return;
+        }
+        stop_tab_scroll ();
+        var adj = scrolled.vadjustment;
+        double start = adj.value;
+        double bottom = adj.upper - adj.page_size;
+        int previous_height = tabs_stack.get_height ();
+        tabs_stack.visible_child_name = name;
+        if (start <= 0 || !tabs_stack.transition_running || previous_height <= 0) {
+            return;
+        }
+
+        // A very tall outgoing page keeps the adjustment in range until
+        // the last frames of the crossfade. Start moving at the same time
+        // as the stack and preserve the position if the new page fits.
+        int height;
+        tabs_stack.visible_child.measure (Gtk.Orientation.VERTICAL, tabs_stack.get_width (),
+            null, out height, null, null);
+        double target = double.max (0, bottom - previous_height + height);
+        if (target >= start) {
+            return;
+        }
+        tab_scroll = new Adw.TimedAnimation (scrolled, start, target, tabs_stack.transition_duration,
+            new Adw.PropertyAnimationTarget (adj, "value"));
+        tab_scroll.play ();
+    }
+
+    private bool on_scroll_input (Gdk.Event event) {
+        switch (event.get_event_type ()) {
+            case Gdk.EventType.SCROLL:
+            case Gdk.EventType.TOUCH_BEGIN:
+            case Gdk.EventType.BUTTON_PRESS:
+            case Gdk.EventType.KEY_PRESS:
+                stop_tab_scroll ();
+                break;
+        }
+        return false;
+    }
+
+    private void stop_tab_scroll () {
+        if (tab_scroll != null) {
+            tab_scroll.pause ();
+            tab_scroll = null;
+        }
     }
 
     private void on_comments_count_changed (int count) {
@@ -1622,7 +1674,21 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         }
     }
 
+    [GtkCallback]
+    private void on_scroll_up () {
+        stop_tab_scroll ();
+        scrolled.scroll_child (Gtk.ScrollType.START, false);
+    }
+
+    private void update_scroll_button () {
+        Graphene.Rect bounds;
+        scroll_up_revealer.reveal_child = tabs_scroll.compute_bounds (page_clamp, out bounds) &&
+            tabs_scroll.visible && tabs_scroll.get_height () > 0 &&
+            bounds.origin.y + bounds.size.height <= scrolled.vadjustment.value;
+    }
+
     private void update_toolbar () {
+        update_scroll_button ();
         int hero_height = hero.get_height ();
         bool past_hero = hero_height > 0 && scrolled.get_vadjustment ().value > hero_height;
         if (!narrow_mode) {
