@@ -435,6 +435,24 @@ private bool own_press_key (Gtk.Widget widget, uint key, Gdk.ModifierType state 
     assert_not_reached ();
 }
 
+private bool own_activate_match_shortcut (Gtk.ListView list) {
+    var controllers = list.observe_controllers ();
+    var space = Gtk.ShortcutTrigger.parse_string ("space|KP_Space");
+    for (uint i = 0; i < controllers.get_n_items (); i++) {
+        var keys = controllers.get_item (i) as Gtk.ShortcutController;
+        if (keys == null || keys.propagation_phase != Gtk.PropagationPhase.CAPTURE) {
+            continue;
+        }
+        for (uint j = 0; j < keys.get_n_items (); j++) {
+            var shortcut = (Gtk.Shortcut) keys.get_item (j);
+            if (space.equal (shortcut.get_trigger ())) {
+                return shortcut.get_action ().activate ((Gtk.ShortcutActionFlags) 0, list, null);
+            }
+        }
+    }
+    return false;
+}
+
 private void test_desktop_grid_keyboard () {
     try {
         var endpoints = new OwnRatingControlEndpoints ();
@@ -654,7 +672,7 @@ private void test_desktop_compact_history_round_trip () {
         assert (compare.grab_focus ());
         compare.clicked ();
         assert (own_spin_until (() => split.show_content && split.content.get_mapped ()));
-        assert (own_has_label (dialog, "8 out of 10 · 0 known titles"));
+        assert (own_has_label (dialog, "0 known titles"));
         var back = own_find_named (dialog, "rating-back") as Gtk.Button;
         assert (back != null && own_spin_until (() => back.get_mapped ()));
         assert (!confirm.visible && dialog.get_default_widget () == null);
@@ -892,16 +910,23 @@ private void test_desktop_matching_titles_follow_selection_and_activate () {
     own_score_button (dialog, 8).clicked ();
     assert (own_find_named (dialog, "matching-release-7") == null);
     assert (own_spin_until (() => own_find_named (dialog, "matching-release-8") != null));
+    var match = own_find_named (dialog, "matching-release-8");
+    var list = match.get_ancestor (typeof (Gtk.ListView)) as Gtk.ListView;
+    assert (list != null && list.single_click_activate && !list.show_separators);
+    assert (own_has_label (dialog, "4 known titles"));
+    assert (own_has_label (list, "Same eight") && own_has_label (list, "2024 · TV"));
+    assert (!own_has_label (list, "8") && own_find_descendant (list, typeof (Gtk.Button)) == null);
+    var arrow = match.get_last_child () as Gtk.Image;
+    assert (arrow != null && arrow.icon_name == "go-next-symbolic");
+    var row = match.get_parent ();
+    assert (own_spin_until (() => own_inside (match, list)));
+    assert (row.get_allocated_width () == list.get_width ());
     var screenshot = GLib.Environment.get_variable ("KITSUNE_RATING_SCREENSHOT");
     if (screenshot != null) {
-        var row = own_find_named (dialog, "matching-release-8");
-        assert (own_spin_until (() => row.get_mapped () && row.get_allocated_width () > 0));
         own_spin_for (400);
         own_save_screenshot (window, screenshot);
     }
-    var target = own_find_named (dialog, "matching-release-8") as Gtk.Button;
-    assert (target != null);
-    target.clicked ();
+    assert (row.grab_focus () && own_activate_match_shortcut (list));
     assert (activated != null && activated.id == 8);
     assert (own_spin_until (() => own_editor_dialog () == null));
     assert (endpoints.get_requests == 1 && endpoints.post_requests == 0 && endpoints.delete_requests == 0);
@@ -988,6 +1013,10 @@ private void test_desktop_large_history_is_lazy () {
                 "poster":{"preview":"/matches/%d","src":"/matches/full"}},"score":7,"updated_at":1}""",
                 id, id, id);
         }
+        for (int id = 1002; id <= 1005; id++) {
+            data.append_printf (""",{"release":{"id":%d,"name":{"main":"Other %d"}},"score":6,"updated_at":1}""",
+                id, id);
+        }
         data.append ("]}");
         StoreTest.write_file (file, data.str);
         var history = new Kitsune.RatingHistoryStore (file);
@@ -996,23 +1025,35 @@ private void test_desktop_large_history_is_lazy () {
         current.name.main = "Current";
         var session = (Soup.Session) Object.new (typeof (Soup.Session), "max-conns-per-host", 4);
         var loader = new Kitsune.ImageLoader (File.new_for_path (directory), session);
-        var editor = new Kitsune.DesktopRatingEditor (current, loader, 7, history);
+        var editor = new Kitsune.DesktopRatingEditor (current, loader, 6, history);
         var window = new Adw.ApplicationWindow (null);
         window.set_default_size (1000, 650);
         window.set_content (editor);
         window.present ();
 
+        // A new score should start at its first title, even if the old
+        // list had keyboard focus in the middle before returning to the grid.
+        assert (own_spin_until (() => {
+            var match = own_find_named (editor, "matching-release-1003");
+            return match != null && own_inside (match, editor);
+        }));
+        assert (own_find_named (editor, "matching-release-1003").get_parent ().grab_focus ());
+        var seven = own_score_button (editor, 7);
+        assert (seven.grab_focus ());
+        seven.clicked ();
+
         // Saturate all four image slots. Moving to the end of the list must
         // detach old rows before any of the stalled requests completes.
         assert (own_spin_until (() => held.length == 4));
         var row = own_find_named (editor, "matching-release-1");
-        assert (row != null);
-        assert (own_has_label (editor, "7 out of 10 · 1000 known titles"));
+        assert (row != null && own_inside (row, editor));
+        assert (window.get_focus () == seven);
+        assert (own_has_label (editor, "1000 known titles"));
         assert (own_find_named (editor, "matching-release-42") == null);
         assert (own_find_named (editor, "matching-release-600") == null);
-        assert (row.grab_focus ());
+        assert (row.get_parent ().grab_focus ());
         assert (window.child_focus (Gtk.DirectionType.DOWN));
-        assert (window.get_focus () == own_find_named (editor, "matching-release-2"));
+        assert (window.get_focus () == own_find_named (editor, "matching-release-2").get_parent ());
         var scroller = row.get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
         assert (scroller != null && scroller.vadjustment.upper > scroller.vadjustment.page_size);
         scroller.vadjustment.value = scroller.vadjustment.upper;
@@ -1024,7 +1065,7 @@ private void test_desktop_large_history_is_lazy () {
         }
         own_score_button (editor, 8).clicked ();
         assert (own_spin_until (() => loader.active == 0, 1000));
-        assert (own_has_label (editor, "8 out of 10 · 0 known titles"));
+        assert (own_has_label (editor, "0 known titles"));
         assert (own_find_named (editor, "matching-release-1001") == null);
         window.destroy ();
     } catch (Error error) {
@@ -1056,7 +1097,7 @@ private void test_desktop_open_history_tracks_new_matches () {
         history.record (other, 8);
         assert (own_spin_until (() => own_find_named (dialog, "matching-release-73") != null, 500));
         assert (own_has_label (dialog, "Local title"));
-        assert (own_has_label (dialog, "8 out of 10 · 1 known title"));
+        assert (own_has_label (dialog, "1 known title"));
         assert ((own_find_named (dialog, "desktop-rating-current") as Gtk.Label).label == "8");
         var screenshot = Environment.get_variable ("KITSUNE_RATING_LIVE_SCREENSHOT");
         if (screenshot != null) {
@@ -1067,7 +1108,7 @@ private void test_desktop_open_history_tracks_new_matches () {
         }
         history.record (other, null);
         assert (own_spin_until (() => own_find_named (dialog, "matching-release-73") == null, 500));
-        assert (own_has_label (dialog, "8 out of 10 · 0 known titles"));
+        assert (own_has_label (dialog, "0 known titles"));
         assert (endpoints.get_requests == 1 && endpoints.post_requests == 0);
         var reference = WeakRef (own_find_descendant (dialog, typeof (Kitsune.DesktopRatingEditor)));
         dialog.close ();

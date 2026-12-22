@@ -43,9 +43,18 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
         .desktop-rating-editor .desktop-rating-score.own-rating-perfect {
             color: mix(@warning_color, @window_fg_color, 0.12);
         }
-        .desktop-rating-score.own-rating-perfect,
-        .desktop-rating-matches .own-rating-perfect { text-shadow: none; }
-        .desktop-rating-matches listview { background: transparent; }
+        .desktop-rating-score.own-rating-perfect { text-shadow: none; }
+        .desktop-rating-matches listview { background: transparent; border-radius: inherit; }
+        .desktop-rating-matches listview > row { padding: 13px 16px; }
+        .desktop-rating-matches listview > row + row { border-top: 1px solid var(--card-shade-color); }
+        .desktop-rating-matches listview > row:first-child {
+            border-top-left-radius: inherit;
+            border-top-right-radius: inherit;
+        }
+        .desktop-rating-matches listview > row:last-child {
+            border-bottom-left-radius: inherit;
+            border-bottom-right-radius: inherit;
+        }
         .desktop-rating-score:checked {
             background-color: alpha(currentColor, 0.14);
             box-shadow: inset 0 0 0 2px currentColor;
@@ -132,13 +141,12 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
         load_poster (image_loader, release, this, poster_cancellable);
     }
 
-    private void add_narrow_layout (string condition, bool compact_rows) {
+    private void add_narrow_layout (string condition, bool compact) {
         var breakpoint = new Adw.Breakpoint (Adw.BreakpointCondition.parse (condition));
         breakpoint.add_setter (split, "collapsed", true);
         breakpoint.add_setter (split.sidebar, "margin-top", 40);
         breakpoint.add_setter (compare, "visible", true);
-        if (compact_rows) {
-            breakpoint.add_setter (matches, "compact-rows", true);
+        if (compact) {
             breakpoint.add_setter (release_title, "lines", 2);
             breakpoint.add_setter (confirm, "label", _("Rate"));
         }

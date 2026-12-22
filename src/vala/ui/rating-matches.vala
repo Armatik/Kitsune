@@ -3,37 +3,19 @@
 namespace Kitsune {
     // A ListView can bind rows outside the visible viewport. Fetch images
     // only for visible titles and detach before reusing a row.
-    private class RatingMatchRow : Gtk.Button {
+    private class RatingMatchRow : Gtk.Box {
         private ImageLoader loader;
         private Gtk.Picture poster;
         private Gtk.Image placeholder;
-        private Gtk.Box details;
         private Gtk.Label title;
         private Gtk.Label metadata;
-        private Gtk.Box score;
-        private Gtk.Label number;
         private Cancellable? request;
         private uint poster_idle;
         private Release? release;
 
-        internal signal void open_release (Release release);
-
-        internal bool compact {
-            set {
-                details.orientation = value ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL;
-                details.spacing = value ? 4 : 12;
-            }
-        }
-
         internal RatingMatchRow (ImageLoader loader) {
-            add_css_class ("flat");
+            Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 12, has_tooltip: true);
             this.loader = loader;
-            var content = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12) {
-                margin_start = 4,
-                margin_end = 4,
-                margin_top = 6,
-                margin_bottom = 6
-            };
             var cover = new Gtk.Overlay () {
                 width_request = 48,
                 height_request = 68,
@@ -47,11 +29,8 @@ namespace Kitsune {
             cover.child = placeholder;
             poster = new Gtk.Picture () { content_fit = Gtk.ContentFit.COVER, can_shrink = true };
             cover.add_overlay (poster);
-            content.append (cover);
+            append (cover);
 
-            details = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12) {
-                valign = Gtk.Align.CENTER, hexpand = true
-            };
             var labels = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
                 valign = Gtk.Align.CENTER,
                 hexpand = true
@@ -69,43 +48,33 @@ namespace Kitsune {
             };
             labels.append (title);
             labels.append (metadata);
-            details.append (labels);
-
-            score = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) { halign = Gtk.Align.START };
-            score.append (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.starred-symbolic"));
-            number = new Gtk.Label (null) { css_classes = { "heading", "numeric" } };
-            score.append (number);
-            details.append (score);
-            content.append (details);
-            content.append (new Gtk.Image.from_icon_name ("go-next-symbolic") {
+            append (labels);
+            append (new Gtk.Image.from_icon_name ("go-next-symbolic") {
                 css_classes = { "dim-label" }
             });
-            child = content;
-            clicked.connect (on_clicked);
             unmap.connect (cancel_poster);
         }
 
-        private void on_clicked () {
-            if (release != null) {
-                open_release (release);
-            }
-        }
-
-        internal void bind (RatedRelease entry) {
-            release = entry.release;
+        internal void bind (Gtk.ListItem item) {
+            release = ((RatedRelease) item.item).release;
             name = "matching-release-%d".printf (release.id);
             title.label = release.name.main;
-            tooltip_text = title.label;
             string[] details = {};
             if (release.year > 0) { details += release.year.to_string (); }
             if (release.type != "") { details += release.type; }
             metadata.label = string.joinv (" · ", details);
             metadata.visible = details.length > 0;
-            number.label = entry.score.to_string ();
-            RatingStyle.apply (score, entry.score);
-            update_property (Gtk.AccessibleProperty.LABEL, title.label,
-                             Gtk.AccessibleProperty.DESCRIPTION, metadata.label);
+            item.accessible_label = title.label;
+            item.accessible_description = metadata.label;
             queue_draw ();
+        }
+
+        public override bool query_tooltip (int x, int y, bool keyboard_tooltip, Gtk.Tooltip tooltip) {
+            if (!title.get_layout ().is_ellipsized ()) {
+                return false;
+            }
+            tooltip.set_text (title.label);
+            return true;
         }
 
         internal void unbind () {
@@ -162,12 +131,12 @@ namespace Kitsune {
     internal class RatingMatches : Gtk.Box {
         internal signal void release_activated (Release release);
         internal bool is_empty { get { return model.get_n_items () == 0; } }
-        internal bool compact_rows { get; set; }
         private ImageLoader loader;
         private RatingHistoryStore? history;
         private int excluded_id;
         private int score;
         private Gtk.Label subtitle;
+        private Gtk.ListView list;
         private Gtk.ScrolledWindow scroller;
         private Adw.StatusPage empty;
         private ListStore model = new ListStore (typeof (RatedRelease));
@@ -191,9 +160,17 @@ namespace Kitsune {
             factory.setup.connect (setup_row);
             factory.bind.connect (bind_row);
             factory.unbind.connect (unbind_row);
-            var list = new Gtk.ListView (new Gtk.NoSelection (model), factory) {
-                show_separators = true
+            list = new Gtk.ListView (new Gtk.NoSelection (model), factory) {
+                single_click_activate = true
             };
+            list.activate.connect (on_activate);
+            // With NoSelection, Space would otherwise try to select the row.
+            var shortcuts = new Gtk.ShortcutController () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
+            shortcuts.add_shortcut (new Gtk.Shortcut (
+                Gtk.ShortcutTrigger.parse_string ("space|KP_Space"),
+                new Gtk.CallbackAction (activate_focused_row)
+            ));
+            list.add_controller (shortcuts);
             scroller = new Gtk.ScrolledWindow () {
                 child = list,
                 overflow = Gtk.Overflow.HIDDEN,
@@ -217,23 +194,26 @@ namespace Kitsune {
             }
         }
 
-        private void on_release_activated (Release release) {
-            release_activated (release);
+        private static bool activate_focused_row (Gtk.Widget widget, Variant? args) {
+            var row = widget.get_focus_child ();
+            return row != null && row.activate ();
+        }
+
+        private void on_activate (uint position) {
+            var entry = model.get_item (position) as RatedRelease;
+            if (entry != null) {
+                release_activated (entry.release);
+            }
         }
 
         private void setup_row (Object object) {
             var item = (Gtk.ListItem) object;
-            item.activatable = false;
-            item.focusable = false;
-            var row = new RatingMatchRow (loader);
-            bind_property ("compact-rows", row, "compact", BindingFlags.SYNC_CREATE);
-            row.open_release.connect (on_release_activated);
-            item.child = row;
+            item.child = new RatingMatchRow (loader);
         }
 
         private static void bind_row (Object object) {
             var item = (Gtk.ListItem) object;
-            ((RatingMatchRow) item.child).bind ((RatedRelease) item.item);
+            ((RatingMatchRow) item.child).bind (item);
         }
 
         private static void unbind_row (Object object) {
@@ -254,8 +234,10 @@ namespace Kitsune {
                 entries[entry.release.id] = entry;
             }
             model.splice (0, model.get_n_items (), (Object[]) matches);
-            scroller.vadjustment.value = 0;
             update_count ();
+            if (matches.length > 0) {
+                list.scroll_to (0, Gtk.ListScrollFlags.NONE, null);
+            }
         }
 
         private void on_history_changed (int id, int previous, int current) {
@@ -282,8 +264,8 @@ namespace Kitsune {
 
         private void update_count () {
             int count = (int) model.get_n_items ();
-            subtitle.label = "%s · %s".printf (_("%d out of 10").printf (score),
-                GLib.ngettext ("%d known title", "%d known titles", count).printf (count));
+            subtitle.label = GLib.ngettext ("%d known title", "%d known titles", count).printf (count);
+            subtitle.update_property (Gtk.AccessibleProperty.DESCRIPTION, _("%d out of 10").printf (score));
             empty.visible = count == 0;
             scroller.visible = count > 0;
         }
