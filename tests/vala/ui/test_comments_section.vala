@@ -1599,13 +1599,30 @@ private void test_long_spoiler_and_nickname_fit_phone () {
         var reveal = find_button_widget (row, "Show spoiler");
         reveal.clicked ();
         var label = find_label_widget (row, url);
-        assert (label != null && label.selectable && label.get_next_sibling () == reveal);
+        assert (label != null && label.selectable && label.is_ancestor (reveal.get_prev_sibling ()));
         assert (spin_until (() => label.get_width () > 0 && label.get_layout ().get_line_count () > 1));
         assert (label.get_layout ().get_text () == url && label.get_text () == url);
         assert (window.get_width () == 320 && row.get_width () == 320);
         assert (find_label_widget (row, item.author.nickname).get_layout ().is_ellipsized ());
         reveal.clicked ();
         assert (!has_text (row, url));
+        // Reopening during collapse must replace the closing frame and
+        // must not let an earlier completion remove the new label.
+        reveal.clicked ();
+        var panel = reveal.get_prev_sibling ();
+        assert (spin_until (() => panel.visible && panel.opacity == 1 && has_text (row, url)));
+        assert (text_occurrences (row, url) == 1);
+        reveal.clicked ();
+        assert (!has_text (row, url));
+        assert (spin_until (() => !panel.visible && panel.get_first_child () == null));
+        var settings = window.get_settings ();
+        bool animations = settings.gtk_enable_animations;
+        settings.gtk_enable_animations = false;
+        reveal.clicked ();
+        assert (panel.visible && panel.opacity == 1 && has_text (row, url));
+        reveal.clicked ();
+        assert (!panel.visible && panel.get_first_child () == null);
+        settings.gtk_enable_animations = animations;
         window.destroy ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);

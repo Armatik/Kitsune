@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 10:53+0300\n"
+"POT-Creation-Date: 2026-12-22 10:55+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -1181,27 +1181,27 @@ msgstr "Комментарий не может быть пустым"
 msgid "Failed to post comment"
 msgstr "Не удалось отправить"
 
-#: src/vala/ui/comment-row.vala:35
+#: src/vala/ui/comment-row.vala:37
 msgid "Unknown author"
 msgstr "Неизвестный автор"
 
-#: src/vala/ui/comment-row.vala:63
+#: src/vala/ui/comment-row.vala:65
 msgid "Comment deleted"
 msgstr "Комментарий удалён"
 
-#: src/vala/ui/comment-row.vala:63
+#: src/vala/ui/comment-row.vala:65
 msgid "Hidden by moderator"
 msgstr "Скрыто модератором"
 
-#: src/vala/ui/comment-row.vala:67 src/vala/ui/comment-row.vala:287
+#: src/vala/ui/comment-row.vala:69 src/vala/ui/comment-row.vala:403
 msgid "Show spoiler"
 msgstr "Показать спойлер"
 
-#: src/vala/ui/comment-row.vala:156
+#: src/vala/ui/comment-row.vala:158
 msgid "Reply"
 msgstr "Ответить"
 
-#: src/vala/ui/comment-row.vala:221
+#: src/vala/ui/comment-row.vala:223
 #, c-format
 msgid "%d like"
 msgid_plural "%d likes"
@@ -1209,19 +1209,19 @@ msgstr[0] "%d отметка «Нравится»"
 msgstr[1] "%d отметки «Нравится»"
 msgstr[2] "%d отметок «Нравится»"
 
-#: src/vala/ui/comment-row.vala:228
+#: src/vala/ui/comment-row.vala:230
 msgid "Remove like"
 msgstr "Убрать отметку «Нравится»"
 
-#: src/vala/ui/comment-row.vala:228
+#: src/vala/ui/comment-row.vala:230
 msgid "Like"
 msgstr "Нравится"
 
-#: src/vala/ui/comment-row.vala:272
+#: src/vala/ui/comment-row.vala:274
 msgid "Failed to update like"
 msgstr "Не удалось обновить отметку «Нравится»"
 
-#: src/vala/ui/comment-row.vala:298
+#: src/vala/ui/comment-row.vala:418
 msgid "Hide spoiler"
 msgstr "Скрыть спойлер"
 

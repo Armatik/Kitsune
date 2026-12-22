@@ -263,13 +263,13 @@ public class Kitsune.CommentsSection : Gtk.Box {
         if (drafts.lookup (draft.parent_id) != draft) {
             return;
         }
-        var parent = draft.get_parent () as CommentRow;
-        draft.set_closed (true);
+        var parent = draft.get_ancestor (typeof (CommentRow)) as CommentRow;
         drafts.remove (draft.parent_id);
         if (parent != null) {
-            parent.remove (draft);
             parent.focus_reply ();
+            parent.remove_reply (true);
         }
+        draft.set_closed (true);
     }
 
     private void show_reply_composer (CommentRow row, string parent_id, string author) {
@@ -284,7 +284,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             draft.comment_created.connect (on_comment_created);
             draft.dismissed.connect (dismiss_reply);
             drafts[parent_id] = draft;
-            row.append (draft);
+            row.show_reply (draft);
         }
         draft.focus_editor ();
     }
@@ -491,12 +491,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
         row.reply_requested.connect (show_reply_composer);
         var draft = drafts.lookup (comment.id);
         if (draft != null) {
-            var parent = draft.get_parent () as CommentRow;
+            var parent = draft.get_ancestor (typeof (CommentRow)) as CommentRow;
             if (parent != null) {
-                parent.remove (draft);
+                parent.remove_reply (false);
             }
             if (!comment.is_tombstone && !comment.is_spoiler_by_moderator) {
-                row.append (draft);
+                row.show_reply (draft);
             } else {
                 draft.cancel_pending ();
                 draft.set_closed (true);
@@ -601,9 +601,9 @@ public class Kitsune.CommentsSection : Gtk.Box {
 
     private void clear_list () {
         foreach (var draft in drafts.get_values ()) {
-            var parent = draft.get_parent () as CommentRow;
+            var parent = draft.get_ancestor (typeof (CommentRow)) as CommentRow;
             if (parent != null) {
-                parent.remove (draft);
+                parent.remove_reply (false);
             }
         }
         foreach (var thread in threads.get_values ()) {

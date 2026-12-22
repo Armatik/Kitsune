@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 10:53+0300\n"
+"POT-Creation-Date: 2026-12-22 10:55+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1154,46 +1154,46 @@ msgstr ""
 msgid "Failed to post comment"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:35
+#: src/vala/ui/comment-row.vala:37
 msgid "Unknown author"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:63
+#: src/vala/ui/comment-row.vala:65
 msgid "Comment deleted"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:63
+#: src/vala/ui/comment-row.vala:65
 msgid "Hidden by moderator"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:67 src/vala/ui/comment-row.vala:287
+#: src/vala/ui/comment-row.vala:69 src/vala/ui/comment-row.vala:403
 msgid "Show spoiler"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:156
+#: src/vala/ui/comment-row.vala:158
 msgid "Reply"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:221
+#: src/vala/ui/comment-row.vala:223
 #, c-format
 msgid "%d like"
 msgid_plural "%d likes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/comment-row.vala:228
+#: src/vala/ui/comment-row.vala:230
 msgid "Remove like"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:228
+#: src/vala/ui/comment-row.vala:230
 msgid "Like"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:272
+#: src/vala/ui/comment-row.vala:274
 msgid "Failed to update like"
 msgstr ""
 
-#: src/vala/ui/comment-row.vala:298
+#: src/vala/ui/comment-row.vala:418
 msgid "Hide spoiler"
 msgstr ""
 

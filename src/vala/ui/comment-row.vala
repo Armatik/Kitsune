@@ -17,6 +17,8 @@ public class Kitsune.CommentRow : Gtk.Box {
     private DateTime? published;
     private Gtk.Label? message_label;
     private Gtk.Button? reveal_button;
+    private Panel? spoiler_panel;
+    private Panel? reply_panel;
     private Gtk.Button? like_button;
     private Adw.ButtonContent? like_content;
     private Gtk.Button? reply_button;
@@ -278,11 +280,125 @@ public class Kitsune.CommentRow : Gtk.Box {
         });
     }
 
+    // Gtk.Revealer unmaps its child on the first frame at zero progress.
+    // Instead clip a fully allocated editor, keeping its input and focus.
+    private class Panel : Gtk.Widget {
+        private Gtk.Widget? content;
+        private Adw.TimedAnimation? animation;
+
+        internal Panel () {
+            overflow = Gtk.Overflow.HIDDEN;
+            notify["opacity"].connect (queue_resize);
+        }
+
+        public override Gtk.SizeRequestMode get_request_mode () {
+            return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH;
+        }
+
+        public override void measure (Gtk.Orientation direction, int for_size, out int minimum,
+                                      out int natural, out int min_baseline, out int nat_baseline) {
+            min_baseline = nat_baseline = -1;
+            minimum = natural = 0;
+            if (content == null || !content.visible) {
+                return;
+            }
+            if (direction == Gtk.Orientation.HORIZONTAL && for_size >= 0) {
+                for_size = opacity > 0 ? (int) Math.ceil (for_size / opacity) : -1;
+            }
+            content.measure (direction, for_size, out minimum, out natural, null, null);
+            if (direction == Gtk.Orientation.VERTICAL) {
+                minimum = (int) Math.ceil (minimum * opacity);
+                natural = (int) Math.ceil (natural * opacity);
+            }
+        }
+
+        public override void size_allocate (int width, int height, int baseline) {
+            if (content != null && content.visible) {
+                int minimum;
+                content.measure (Gtk.Orientation.VERTICAL, width, out minimum, null, null, null);
+                content.allocate (width, int.max (minimum, height), -1, null);
+            }
+        }
+
+        private void clear () {
+            if (animation != null) {
+                animation.pause ();
+                animation = null;
+            }
+            if (content != null) {
+                content.unparent ();
+                content = null;
+            }
+        }
+
+        private void animate (double from, double to) {
+            animation = new Adw.TimedAnimation (this, from, to, 190,
+                new Adw.PropertyAnimationTarget (this, "opacity"));
+            animation.done.connect (on_transition_done);
+            animation.play ();
+        }
+
+        private void on_transition_done () {
+            animation = null;
+            if (opacity == 0) {
+                finish_close ();
+            }
+        }
+
+        private void finish_close () {
+            visible = false;
+            clear ();
+        }
+
+        internal void expand (Gtk.Widget widget) {
+            clear ();
+            content = widget;
+            widget.set_parent (this);
+            visible = true;
+            animate (0, 1);
+        }
+
+        internal void collapse (bool animated) {
+            // Detach the editable or selectable child immediately. Only
+            // the immutable frame remains while the panel slides closed.
+            if (!animated || !get_mapped () || get_height () == 0 || !get_settings ().gtk_enable_animations) {
+                finish_close ();
+                return;
+            }
+            var frame = new Gtk.WidgetPaintable (content).get_current_image ();
+            int height = content.get_height ();
+            clear ();
+            content = new Gtk.Picture.for_paintable (frame) {
+                height_request = height, can_target = false,
+                accessible_role = Gtk.AccessibleRole.PRESENTATION
+            };
+            content.set_parent (this);
+            animate (opacity, 0);
+        }
+
+        public override void dispose () {
+            clear ();
+            base.dispose ();
+        }
+    }
+
+    internal void show_reply (CommentComposer draft) {
+        if (reply_panel == null) {
+            reply_panel = new Panel ();
+            append (reply_panel);
+        }
+        reply_panel.expand (draft);
+    }
+
+    internal void remove_reply (bool animate) {
+        reply_panel.collapse (animate);
+    }
+
     private void toggle_spoiler () {
         if (message_label == null) {
             reveal_spoiler ();
         } else {
-            body.remove (message_label);
+            spoiler_panel.collapse (true);
             message_label = null;
             reveal_button.label = _("Show spoiler");
         }
@@ -294,7 +410,11 @@ public class Kitsune.CommentRow : Gtk.Box {
         }
         // Keep the content before the actions. Hidden text is absent from the accessible tree.
         message_label = message_widget ();
-        body.insert_child_after (message_label, reveal_button.get_prev_sibling ());
+        if (spoiler_panel == null) {
+            spoiler_panel = new Panel ();
+            body.insert_child_after (spoiler_panel, reveal_button.get_prev_sibling ());
+        }
+        spoiler_panel.expand (message_label);
         reveal_button.label = _("Hide spoiler");
     }
 
