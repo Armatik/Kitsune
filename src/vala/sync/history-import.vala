@@ -39,7 +39,7 @@ namespace Kitsune {
                 if (episode == null || episode.release_id <= 0) {
                     continue;
                 }
-                if (episode.ordinal.is_finite () && episode.ordinal > 0) {
+                if (episode.has_indexable_ordinal) {
                     add_mapping (mapped, item.release_episode_id,
                         new EpisodeIndexEntry (episode.release_id, episode.ordinal));
                 }
@@ -324,7 +324,7 @@ namespace Kitsune {
                 var existing = previous == null ? null : previous.get_entry (id);
                 existing = existing ?? local.lookup (id);
                 if (existing != null && existing.release_id > 0 && existing.ordinal.is_finite () &&
-                    existing.ordinal > 0) {
+                    existing.ordinal >= 0) {
                     if (reset) {
                         mapped[id] = existing;
                     }
@@ -347,7 +347,7 @@ namespace Kitsune {
                 if (stale (cancel)) {
                     throw new IOError.CANCELLED ("History owner changed");
                 }
-                if (episode.release_id <= 0 || !episode.ordinal.is_finite () || episode.ordinal <= 0) {
+                if (episode.release_id <= 0 || !episode.has_indexable_ordinal) {
                     throw new ApiError.DECODE ("Missing episode coordinates");
                 }
                 mapped[id] = new EpisodeIndexEntry (episode.release_id, episode.ordinal);

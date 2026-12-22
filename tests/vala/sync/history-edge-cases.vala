@@ -48,6 +48,41 @@ private class AccountHistoryShapeCase : EngineCase {
     }
 }
 
+private class EpisodeZeroHistoryCase : EngineCase {
+    public override async void run () throws Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        string zero_id = "541343f0-b244-4154-9a4f-2ac0b1c50934";
+        string zero = """{"release_episode_id":"%s","time":28,"is_watched":false,
+            "release_episode":{"id":"%s","ordinal":0,"release_id":91}}""".printf (zero_id, zero_id);
+        string missing = """{"release_episode_id":"ep-92","time":40,"is_watched":false,
+            "release_episode":{"id":"ep-92","release_id":92}}""";
+        f.server.releases["episodes/" + zero_id] =
+            """{"id":"%s","ordinal":0,"release_id":91}""".printf (zero_id);
+        f.server.history_pages = {
+            history_page (1, 2, 3, history_row (90)),
+            history_page (2, 2, 3, zero + "," + missing)
+        };
+        f.server.fail_history_page = 2;
+        assert (!yield f.engine.pull_from_server ());
+        assert (f.engine.last_sync == 0);
+        f.recreate_engine ();
+        f.server.fail_history_page = 0;
+        assert (yield f.engine.sync_now ());
+        assert (f.engine.last_sync > 0);
+        assert (f.library.positions.get_position (91, 0) == 28);
+        assert (f.server.count_path ("GET", "/anime/releases/episodes/" + zero_id) == 0);
+        int release_id;
+        double ordinal;
+        assert (!f.library.episode_index.lookup ("ep-92", out release_id, out ordinal));
+        assert (f.library.episode_index.lookup (zero_id, out release_id, out ordinal));
+        assert (ordinal == 0 && release_id == 91);
+        assert (f.queue.size == 0);
+        f.cleanup ();
+    }
+}
+
 private class SparseHistoryCase : EngineCase {
     public override async void run () throws Error {
         var f = new SyncFixture (false);
@@ -395,6 +430,7 @@ internal void register_history_cases () {
     Test.add_func ("/net/history/title-only", () => { new HistoryTitleOnlyCase ().execute (); });
     Test.add_func ("/net/history/invalid-release", () => { new InvalidHistoryReleaseCase ().execute (); });
     Test.add_func ("/net/history/growth", () => { new GrowingHistoryCase ().execute (); });
+    Test.add_func ("/net/history/episode-zero", () => { new EpisodeZeroHistoryCase ().execute (); });
     Test.add_func ("/net/history/sparse", () => { new SparseHistoryCase ().execute (); });
     Test.add_func ("/net/history/unordered", () => { new UnorderedHistoryCase ().execute (); });
     Test.add_func ("/net/history/invalid-reset", () => { new InvalidHistoryResetCase ().execute (); });

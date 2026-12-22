@@ -262,7 +262,17 @@ namespace Kitsune {
     public class Episode : Object {
         public string id { get; set; default = ""; }
         public string? name { get; set; }
-        public double ordinal { get; set; }
+        // Episode zero is a valid coordinate. Sparse history entries may
+        // omit the number entirely and must not overwrite that episode.
+        private double ordinal_value;
+        private bool has_ordinal;
+        public double ordinal {
+            get { return ordinal_value; }
+            set { ordinal_value = value; has_ordinal = true; }
+        }
+        internal bool has_indexable_ordinal {
+            get { return has_ordinal && ordinal.is_finite () && ordinal >= 0; }
+        }
         public string? hls_480 { get; set; }
         public string? hls_720 { get; set; }
         public string? hls_1080 { get; set; }
@@ -279,7 +289,10 @@ namespace Kitsune {
             var object = JsonUtils.require_object (root);
             id = JsonUtils.string_member (object, "id");
             name = JsonUtils.nullable_string_member (object, "name");
-            ordinal = JsonUtils.double_member (object, "ordinal");
+            double? number = JsonUtils.nullable_double_member (object, "ordinal");
+            if (number != null) {
+                ordinal = number;
+            }
             hls_480 = JsonUtils.nullable_string_member (object, "hls_480");
             hls_720 = JsonUtils.nullable_string_member (object, "hls_720");
             hls_1080 = JsonUtils.nullable_string_member (object, "hls_1080");
@@ -318,7 +331,9 @@ namespace Kitsune {
             var object = new Json.Object ();
             object.set_string_member ("id", id);
             JsonUtils.set_nullable_string (object, "name", name);
-            object.set_double_member ("ordinal", ordinal);
+            if (has_ordinal) {
+                object.set_double_member ("ordinal", ordinal);
+            }
             JsonUtils.set_nullable_string (object, "hls_480", hls_480);
             JsonUtils.set_nullable_string (object, "hls_720", hls_720);
             JsonUtils.set_nullable_string (object, "hls_1080", hls_1080);

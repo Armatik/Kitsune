@@ -38,7 +38,7 @@ namespace Kitsune {
                 }
                 metadata[id] = SearchIndex.build_entry (release);
                 foreach (var episode in release.episodes) {
-                    if (episode.id.length > 0 && episode.ordinal.is_finite () && episode.ordinal > 0) {
+                    if (episode.id.length > 0 && episode.has_indexable_ordinal) {
                         episodes[episode.id] = new EpisodeIndexEntry (id, episode.ordinal);
                     }
                 }
