@@ -127,6 +127,7 @@ private class ReleaseEndpoints : Object {
     internal int own_rating_requests = 0;
     internal string release_json = FULL_RELEASE_JSON;
     internal int comments_count = 0;
+    internal string comment_data = "[]";
     internal int comment_requests = 0;
     internal string? held_path;
     internal Soup.ServerMessage? held_message;
@@ -207,7 +208,8 @@ private class ReleaseEndpoints : Object {
         if (path.has_suffix ("/comments")) {
             comment_requests++;
             message.set_status (200, null);
-            string body = "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":%d}}".printf (comments_count);
+            string body = """{"data":%s,"meta":{"next":null,"has_more":false,"comments_count":%d}}""".printf (
+                comment_data, comments_count);
             message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             return;
         }
@@ -651,6 +653,45 @@ private void test_guest_can_sign_in_from_comments () {
     assert (!button.visible);
     button.clicked ();
     assert (requests == 1);
+    window.destroy ();
+}
+
+private bool fits_release_view (Gtk.Widget widget, Gtk.Widget view) {
+    Graphene.Rect bounds;
+    if (!widget.compute_bounds (view, out bounds)) {
+        return false;
+    }
+    return widget.get_mapped () && bounds.size.height > 0 && bounds.origin.y >= -1 &&
+        bounds.origin.y + bounds.size.height <= view.get_height () + 1;
+}
+
+private void test_reply_above_keyboard () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.comments_count = 1;
+    endpoints.comment_data = """[{"id":"root","message":"Hello","author":{"nickname":"Fox"}}]""";
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture" });
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view, 390);
+    var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    tabs.active_name = "comments";
+    var section = find_descendant (view, typeof (Kitsune.CommentsSection)) as Kitsune.CommentsSection;
+    assert (spin_until (() => find_button (section, "Reply") != null && section.get_mapped ()));
+    var row = find_descendant (section, typeof (Kitsune.CommentRow));
+    find_button (row, "Reply").clicked ();
+    var composer = find_descendant (row, typeof (Kitsune.CommentComposer));
+    var editor = find_descendant (composer, typeof (Gtk.TextView)) as Gtk.TextView;
+    assert (spin_until (() => window.get_focus () == editor && fits_release_view (composer, view)));
+    // A mobile compositor can leave just the header and a short viewport.
+    window.set_default_size (390, 210);
+    assert (spin_until (() => view.get_height () <= 210 && fits_release_view (composer, view)));
+    editor.buffer.text = string.nfill (600, 'x');
+    Gtk.TextIter end;
+    editor.buffer.get_end_iter (out end);
+    editor.buffer.place_cursor (end);
+    assert (spin_until (() => editor.get_height () > 42 && fits_release_view (composer, view)));
+    assert (window.get_focus () == editor);
+    window.set_default_size (390, 700);
+    assert (spin_until (() => editor.get_height () >= 150 && fits_release_view (composer, view)));
     window.destroy ();
 }
 
@@ -1744,6 +1785,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);
     Test.add_func ("/release-view/comments-tab", test_comments_tab_count_order_and_closed_state);
     Test.add_func ("/release-view/guest-comment-login", test_guest_can_sign_in_from_comments);
+    Test.add_func ("/release-view/reply-above-keyboard", test_reply_above_keyboard);
     Test.add_func ("/release-view/comments-tab-refresh-count", test_comments_tab_refreshes_positive_and_zero_counts);
     Test.add_func ("/release-view/comments-tab-preserve", test_comments_tab_survives_late_release_sections);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);

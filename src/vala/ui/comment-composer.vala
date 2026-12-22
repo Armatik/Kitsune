@@ -222,7 +222,11 @@ public class Kitsune.CommentComposer : Gtk.Box {
             editor.get_iter_location (end, out rect);
             int limit = MAX_HEIGHT;
             if (outer_scroll != null && outer_scroll.page_size > 0) {
-                limit = ((int) outer_scroll.page_size).clamp (MIN_HEIGHT, MAX_HEIGHT);
+                // Leave room for the reply header and Send when possible.
+                // With even less space, keep the caret in the viewport.
+                int height = (int) outer_scroll.page_size;
+                int available = height - (get_height () - scroll.get_height ());
+                limit = (available >= MIN_HEIGHT ? available : height).clamp (MIN_HEIGHT, MAX_HEIGHT);
             }
             scroll.min_content_height = (rect.y + rect.height + editor.top_margin +
                 editor.bottom_margin).clamp (MIN_HEIGHT, limit);
