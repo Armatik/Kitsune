@@ -500,8 +500,11 @@ private void test_poster_stays_fixed () {
     endpoints.comment_data = """[{"id":"long","message":"%s","author":{"nickname":"Fox"}}]""".printf (string.nfill (90, 'x').replace ("x", "Text\\n"));
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
-    var window = show_view (view, 1250);
-    window.set_default_size (1250, 960);
+    var settings = view.get_settings ();
+    bool previous = settings.gtk_enable_animations;
+    settings.gtk_enable_animations = true;
+    var window = show_view (view, 1750);
+    window.set_default_size (1750, 960);
     var poster = find_poster (view);
     var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
     assert (spin_until (() => endpoints.held_message != null && poster.get_height () > 0));
@@ -514,11 +517,22 @@ private void test_poster_stays_fixed () {
     spin_for (100);
     assert (poster.get_width () == width && poster.get_height () == height);
     endpoints.finish_held_request ();
+    spin_for (150);
+    Graphene.Rect initial;
+    assert (poster.compute_bounds (view, out initial));
+    uint tick = view.add_tick_callback ((widget, clock) => {
+        Graphene.Rect current;
+        assert (poster.compute_bounds (view, out current));
+        assert_cmpfloat (current.origin.x, CompareOperator.EQ, initial.origin.x);
+        return Source.CONTINUE;
+    });
     foreach (string tab in new string[] { "comments", "team", "episodes", "torrents" }) {
         tabs.active_name = tab;
         spin_for (260);
         assert (poster.get_width () == width && poster.get_height () == height);
     }
+    view.remove_tick_callback (tick);
+    settings.gtk_enable_animations = previous;
     window.destroy ();
 }
 

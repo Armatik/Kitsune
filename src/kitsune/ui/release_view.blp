@@ -143,7 +143,8 @@ template $KitsuneReleaseView: Adw.NavigationPage {
                 }
 
                 Gtk.Stack tabs_stack {
-                  hhomogeneous: false;
+                  // Only interpolate height. A changing minimum width shifts the entire page clamp.
+                  hhomogeneous: true;
                   vhomogeneous: false;
                   transition-type: crossfade;
                   interpolate-size: true;
