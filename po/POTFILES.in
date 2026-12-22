@@ -31,6 +31,7 @@ src/vala/ui/auth-rows.vala
 src/vala/ui/catalog-view.vala
 src/vala/ui/comment-composer.vala
 src/vala/ui/comment-row.vala
+src/vala/ui/comment-thread.vala
 src/vala/ui/comments-section.vala
 src/vala/ui/confirmation-dialog.vala
 src/vala/ui/create-tag-dialog.vala
@@ -54,6 +55,7 @@ src/vala/ui/storage-usage.vala
 src/vala/ui/tag-popover.vala
 src/vala/ui/tag-releases-view.vala
 src/vala/ui/tags-view.vala
+src/vala/ui/watching-indicator.vala
 src/vala/ui/widgets/content-grid.vala
 src/vala/ui/widgets/franchise-card.vala
 src/vala/ui/widgets/genre-card.vala

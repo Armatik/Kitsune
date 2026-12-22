@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 05:06+0300\n"
+"POT-Creation-Date: 2026-12-22 07:14+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -30,7 +30,7 @@ msgstr "Войти"
 msgid "Password"
 msgstr "Пароль"
 
-#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:347
+#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:362
 msgid "Sign in"
 msgstr "Войти"
 
@@ -46,7 +46,7 @@ msgstr "Регистрация ↗"
 msgid "Forgot password? ↗"
 msgstr "Забыли пароль? ↗"
 
-#: src/kitsune/ui/filter_dialog.blp:17 src/kitsune/ui/player_view.blp:65
+#: src/kitsune/ui/filter_dialog.blp:17 src/kitsune/ui/player_view.blp:151
 #: src/vala/ui/desktop-rating-editor.vala:421
 msgid "Close"
 msgstr "Закрыть"
@@ -101,44 +101,48 @@ msgstr "Очистить локальные данные"
 msgid "Log out"
 msgstr "Выйти"
 
-#: src/kitsune/ui/player_view.blp:42 src/kitsune/ui/window.blp:130
+#: src/kitsune/ui/player_view.blp:38
+msgid "Previous episode"
+msgstr "Предыдущая серия"
+
+#: src/kitsune/ui/player_view.blp:54
+msgid "Rewind 10 seconds"
+msgstr "Перемотать на 10 секунд назад"
+
+#: src/kitsune/ui/player_view.blp:64
+msgid "Play / Pause"
+msgstr "Воспроизведение / Пауза"
+
+#: src/kitsune/ui/player_view.blp:74
+msgid "Forward 10 seconds"
+msgstr "Перемотать на 10 секунд вперёд"
+
+#: src/kitsune/ui/player_view.blp:88
+msgid "Next episode"
+msgstr "Следующая серия"
+
+#: src/kitsune/ui/player_view.blp:128 src/kitsune/ui/window.blp:130
 #: src/kitsune/ui/window.blp:184 src/vala/ui/desktop-rating-editor.vala:184
 msgid "Back"
 msgstr "Назад"
 
-#: src/kitsune/ui/player_view.blp:55
+#: src/kitsune/ui/player_view.blp:141
 msgid "Fullscreen"
 msgstr "Полный экран"
 
-#: src/kitsune/ui/player_view.blp:84
-msgid "Rewind 10 seconds"
-msgstr "Перемотать на 10 секунд назад"
-
-#: src/kitsune/ui/player_view.blp:94
-msgid "Play / Pause"
-msgstr "Воспроизведение / Пауза"
-
-#: src/kitsune/ui/player_view.blp:104
-msgid "Forward 10 seconds"
-msgstr "Перемотать на 10 секунд вперёд"
-
-#: src/kitsune/ui/player_view.blp:119
-msgid "Previous episode"
-msgstr "Предыдущая серия"
-
-#: src/kitsune/ui/player_view.blp:132
-msgid "Next episode"
-msgstr "Следующая серия"
-
-#: src/kitsune/ui/player_view.blp:161
+#: src/kitsune/ui/player_view.blp:189
 msgid "Rotate screen"
 msgstr "Повернуть экран"
 
-#: src/kitsune/ui/player_view.blp:211
+#: src/kitsune/ui/player_view.blp:239
+msgid "Watching now"
+msgstr "Сейчас смотрят"
+
+#: src/kitsune/ui/player_view.blp:254
 msgid "Volume"
 msgstr "Громкость"
 
-#: src/kitsune/ui/player_view.blp:254 src/vala/ui/player-view.vala:896
+#: src/kitsune/ui/player_view.blp:297 src/vala/ui/player-view.vala:921
 msgid "Skip Intro"
 msgstr "Пропустить опенинг"
 
@@ -194,8 +198,8 @@ msgstr "Длительность затухания"
 msgid "Animation duration in milliseconds"
 msgstr "Длительность анимации в миллисекундах"
 
-#: src/kitsune/ui/preferences_window.blp:84 src/vala/ui/release-view.vala:577
-#: src/vala/ui/release-view.vala:1554
+#: src/kitsune/ui/preferences_window.blp:84 src/vala/ui/release-view.vala:617
+#: src/vala/ui/release-view.vala:1568
 msgid "Episodes"
 msgstr "Серии"
 
@@ -432,31 +436,31 @@ msgstr "Прогресс просмотра"
 msgid "Tags and Favorites"
 msgstr "Теги и избранное"
 
-#: src/kitsune/ui/release_view.blp:28 src/vala/window.vala:1287
+#: src/kitsune/ui/release_view.blp:36 src/vala/window.vala:1294
 msgid "Home"
 msgstr "На главную"
 
-#: src/kitsune/ui/release_view.blp:35 src/vala/ui/release-view.vala:1642
+#: src/kitsune/ui/release_view.blp:43 src/vala/ui/release-view.vala:1656
 msgid "Add to favorites"
 msgstr "Добавить в избранное"
 
-#: src/kitsune/ui/release_view.blp:143
+#: src/kitsune/ui/release_view.blp:152
 msgid "Enter name or number…"
 msgstr "Введите название или номер…"
 
-#: src/kitsune/ui/release_view.blp:156 src/vala/ui/release-view.vala:718
+#: src/kitsune/ui/release_view.blp:165 src/vala/ui/release-view.vala:775
 msgid "Nothing here yet"
 msgstr "Здесь пока ничего нет"
 
-#: src/kitsune/ui/release_view.blp:196
+#: src/kitsune/ui/release_view.blp:205
 msgid "No related releases"
 msgstr "Нет связанных релизов"
 
-#: src/kitsune/ui/release_view.blp:226
+#: src/kitsune/ui/release_view.blp:235
 msgid "No team information"
 msgstr "Нет информации о команде"
 
-#: src/kitsune/ui/release_view.blp:247
+#: src/kitsune/ui/release_view.blp:256
 msgid "No torrents available"
 msgstr "Нет доступных торрентов"
 
@@ -469,7 +473,7 @@ msgstr "Поиск"
 msgid "Search anime..."
 msgstr "Поиск аниме..."
 
-#: src/kitsune/ui/search_dialog.blp:32 src/vala/window.vala:468
+#: src/kitsune/ui/search_dialog.blp:32 src/vala/window.vala:475
 #: src/vala/ui/adult-content-policy.vala:138
 #: src/vala/ui/confirmation-dialog.vala:15
 #: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/search-dialog.vala:252
@@ -531,8 +535,8 @@ msgstr "Удалить тег"
 msgid "Main Menu"
 msgstr "Главное меню"
 
-#: src/kitsune/ui/window.blp:124 src/vala/window.vala:202
-#: src/vala/window.vala:203 src/vala/window.vala:1096
+#: src/kitsune/ui/window.blp:124 src/vala/window.vala:208
+#: src/vala/window.vala:209 src/vala/window.vala:1103
 #: src/vala/ui/navbar-registry.vala:8 src/vala/ui/navbar-registry.vala:93
 msgid "Catalog"
 msgstr "Каталог"
@@ -550,19 +554,20 @@ msgid "No internet connection. App is working in limited mode."
 msgstr ""
 "Нет подключения к интернету. Приложение работает в ограниченном режиме."
 
-#: src/kitsune/ui/window.blp:272 src/vala/ui/comments-section.vala:78
-#: src/vala/ui/release-view.vala:1365 src/vala/ui/release-view.vala:1386
+#: src/kitsune/ui/window.blp:272 src/vala/ui/comment-thread.vala:191
+#: src/vala/ui/comments-section.vala:81 src/vala/ui/comments-section.vala:397
+#: src/vala/ui/release-view.vala:1424 src/vala/ui/release-view.vala:1445
 #: src/vala/ui/search-dialog.vala:267 src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
 msgstr "Повторить"
 
-#: src/kitsune/ui/window.blp:292 src/vala/window.vala:902
-#: src/vala/window.vala:927
+#: src/kitsune/ui/window.blp:292 src/vala/window.vala:909
+#: src/vala/window.vala:934
 msgid "Preferences"
 msgstr "Настройки"
 
-#: src/kitsune/ui/window.blp:293 src/vala/window.vala:908
-#: src/vala/window.vala:937
+#: src/kitsune/ui/window.blp:293 src/vala/window.vala:915
+#: src/vala/window.vala:944
 msgid "About Kitsune"
 msgstr "О Кицунэ"
 
@@ -579,7 +584,7 @@ msgstr "Серий просмотрено"
 msgid "Member since %s"
 msgstr "С нами с %s"
 
-#: src/vala/ui/profile-view.vala:354 src/vala/window.vala:367
+#: src/vala/ui/profile-view.vala:354 src/vala/window.vala:374
 #, c-format
 msgid "Synced at %s"
 msgstr "Синхронизировано в %s"
@@ -735,8 +740,8 @@ msgstr "Фиолетовый"
 msgid "Slate"
 msgstr "Серый"
 
-#: src/vala/ui/tag-style.vala:42 src/vala/window.vala:821
-#: src/vala/window.vala:854 src/vala/window.vala:866
+#: src/vala/ui/tag-style.vala:42 src/vala/window.vala:828
+#: src/vala/window.vala:861 src/vala/window.vala:873
 msgid "Favorites"
 msgstr "Избранное"
 
@@ -745,7 +750,7 @@ msgid "Watching"
 msgstr "Смотрю"
 
 #: src/vala/ui/tag-style.vala:62 src/vala/ui/episode-flows.vala:67
-#: src/vala/ui/release-view.vala:96 src/vala/ui/release-view.vala:1748
+#: src/vala/ui/release-view.vala:101 src/vala/ui/release-view.vala:1762
 msgid "Watched"
 msgstr "Просмотрено"
 
@@ -766,7 +771,7 @@ msgstr "Брошено"
 msgid "Password for '%s' on '%s'"
 msgstr "Пароль для '%s' в '%s'"
 
-#: src/vala/storage/library.vala:147 src/vala/window.vala:1427
+#: src/vala/storage/library.vala:147 src/vala/window.vala:1434
 msgid "Library storage is read-only"
 msgstr "Хранилище библиотеки доступно только для чтения"
 
@@ -875,94 +880,94 @@ msgstr "Войдите снова, чтобы открыть сохранённ�
 #. Lazy discovery placeholders: the concrete views are built on the
 #. first tab switch (library-backed), the labels are the fallback for
 #. library-less windows.
-#: src/vala/window.vala:212 src/vala/window.vala:1100
+#: src/vala/window.vala:218 src/vala/window.vala:1107
 #: src/vala/ui/filter-dialog.vala:147 src/vala/ui/navbar-registry.vala:8
 #: src/vala/ui/preferences-window.vala:449 src/vala/ui/search-dialog.vala:635
 msgid "Genres"
 msgstr "Жанры"
 
-#: src/vala/window.vala:213 src/vala/window.vala:1102
+#: src/vala/window.vala:219 src/vala/window.vala:1109
 #: src/vala/ui/navbar-registry.vala:8 src/vala/ui/preferences-window.vala:450
 #: src/vala/ui/search-dialog.vala:636
 msgid "Franchises"
 msgstr "Франшизы"
 
-#: src/vala/window.vala:362
+#: src/vala/window.vala:369
 msgid "Not synced yet"
 msgstr "Ещё не синхронизировано"
 
-#: src/vala/window.vala:369
+#: src/vala/window.vala:376
 #, c-format
 msgid "Synced %s"
 msgstr "Синхронизировано %s"
 
-#: src/vala/window.vala:443
+#: src/vala/window.vala:450
 msgid "Could not read the local library"
 msgstr "Не удалось прочитать локальную библиотеку"
 
-#: src/vala/window.vala:458
+#: src/vala/window.vala:465
 #, c-format
 msgid "Local: %d favorites, %d in collections"
 msgstr "Локально: %d в избранном, %d в коллекциях"
 
-#: src/vala/window.vala:461
+#: src/vala/window.vala:468
 msgid "Local watch progress will also be synced."
 msgstr "Прогресс просмотра на этом устройстве тоже будет синхронизирован."
 
-#: src/vala/window.vala:463
+#: src/vala/window.vala:470
 msgid "Server totals are unavailable."
 msgstr "Не удалось получить статистику с сервера."
 
-#: src/vala/window.vala:464
+#: src/vala/window.vala:471
 #, c-format
 msgid "Server: %d favorites, %d in collections"
 msgstr "На сервере: %d в избранном, %d в коллекциях"
 
-#: src/vala/window.vala:465
+#: src/vala/window.vala:472
 msgid "\"Keep server\" removes the local data"
 msgstr "«Оставить серверные» удалит локальные данные"
 
-#: src/vala/window.vala:467
+#: src/vala/window.vala:474
 msgid "Sync data"
 msgstr "Синхронизация данных"
 
-#: src/vala/window.vala:469
+#: src/vala/window.vala:476
 msgid "Merge"
 msgstr "Объединить"
 
-#: src/vala/window.vala:470
+#: src/vala/window.vala:477
 msgid "Keep local"
 msgstr "Оставить локальные"
 
-#: src/vala/window.vala:471
+#: src/vala/window.vala:478
 msgid "Keep server"
 msgstr "Оставить серверные"
 
-#: src/vala/window.vala:682
+#: src/vala/window.vala:689
 msgid "Failed to sync your change with the server"
 msgstr "Не удалось синхронизировать изменение с сервером"
 
-#: src/vala/window.vala:1096 src/vala/ui/navbar-registry.vala:8
+#: src/vala/window.vala:1103 src/vala/ui/navbar-registry.vala:8
 msgid "Favorites and Tags"
 msgstr "Избранное и теги"
 
-#: src/vala/window.vala:1098
+#: src/vala/window.vala:1105
 msgid "Profile"
 msgstr "Профиль"
 
-#: src/vala/window.vala:1419
+#: src/vala/window.vala:1426
 msgid "Recover"
 msgstr "Восстановить"
 
-#: src/vala/window.vala:1437 src/vala/storage/pending-queue-store.vala:355
+#: src/vala/window.vala:1444 src/vala/storage/pending-queue-store.vala:355
 msgid "Pending queue is read-only"
 msgstr "Очередь ожидания доступна только для чтения"
 
-#: src/vala/window.vala:1467
+#: src/vala/window.vala:1474
 msgid "Reset Library Storage?"
 msgstr "Сбросить хранилище библиотеки?"
 
-#: src/vala/window.vala:1468
+#: src/vala/window.vala:1475
 msgid ""
 "Corrupted library files were preserved as .corrupt backups. Resetting starts "
 "with empty favorites, watch progress, and pending sync operations, and "
@@ -973,29 +978,29 @@ msgstr ""
 "начнётся с пустых избранного и прогресса просмотра. Это действие нельзя "
 "отменить."
 
-#: src/vala/window.vala:1509
+#: src/vala/window.vala:1516
 msgid "Recovery failed; the storage warning stays visible"
 msgstr "Восстановление не удалось; предупреждение о хранилище остаётся видимым"
 
-#: src/vala/window.vala:1532
+#: src/vala/window.vala:1539
 #, c-format
 msgid "«%s» — move to %s?"
 msgstr "«%s» — переместить в %s?"
 
-#: src/vala/window.vala:1533
+#: src/vala/window.vala:1540
 #, c-format
 msgid "Move to %s?"
 msgstr "Переместить в %s?"
 
-#: src/vala/window.vala:1534
+#: src/vala/window.vala:1541
 msgid "Move"
 msgstr "Переместить"
 
-#: src/vala/window.vala:1931
+#: src/vala/window.vala:1940
 msgid "Card view"
 msgstr "Карточки"
 
-#: src/vala/window.vala:1931 src/vala/ui/release-view.vala:1800
+#: src/vala/window.vala:1940 src/vala/ui/release-view.vala:1814
 msgid "List view"
 msgstr "Список"
 
@@ -1133,78 +1138,127 @@ msgstr "Осталось: <span font_family=\"monospace\">%d:%02d</span>"
 msgid "Nothing matches the current filters"
 msgstr "По текущим фильтрам ничего не найдено"
 
-#: src/vala/ui/comment-composer.vala:28
+#: src/vala/ui/comment-composer.vala:56 src/vala/ui/comment-composer.vala:83
 msgid "Write a comment"
 msgstr "Написать комментарий"
 
-#: src/vala/ui/comment-composer.vala:28
+#: src/vala/ui/comment-composer.vala:56
 #, c-format
 msgid "Reply to %s"
-msgstr "Ответить пользователю %s"
+msgstr "Ответ · %s"
 
-#: src/vala/ui/comment-composer.vala:36 src/vala/ui/comment-row.vala:57
+#: src/vala/ui/comment-composer.vala:64
+msgid "Cancel reply"
+msgstr "Отменить ответ"
+
+#: src/vala/ui/comment-composer.vala:96
 msgid "Spoiler"
 msgstr "Спойлер"
 
-#: src/vala/ui/comment-composer.vala:38
+#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:133
 msgid "Send"
 msgstr "Отправить"
 
-#: src/vala/ui/comment-composer.vala:38
+#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:133
 msgid "Send reply"
 msgstr "Отправить ответ"
 
-#: src/vala/ui/comment-composer.vala:79
+#: src/vala/ui/comment-composer.vala:104
+msgid "Send with Ctrl+Enter"
+msgstr "Отправить (Ctrl+Enter)"
+
+#: src/vala/ui/comment-composer.vala:280
 msgid "Comment cannot be empty"
 msgstr "Комментарий не может быть пустым"
 
-#: src/vala/ui/comment-composer.vala:120
+#: src/vala/ui/comment-composer.vala:312
 msgid "Failed to post comment"
 msgstr "Не удалось отправить комментарий"
 
-#: src/vala/ui/comment-row.vala:49
+#: src/vala/ui/comment-row.vala:35
+msgid "Unknown author"
+msgstr "Неизвестный автор"
+
+#: src/vala/ui/comment-row.vala:63
 msgid "Comment deleted"
 msgstr "Комментарий удалён"
 
-#: src/vala/ui/comment-row.vala:57
+#: src/vala/ui/comment-row.vala:63
 msgid "Hidden by moderator"
 msgstr "Скрыто модератором"
 
-#: src/vala/ui/comment-row.vala:64
+#: src/vala/ui/comment-row.vala:67 src/vala/ui/comment-row.vala:279
 msgid "Show spoiler"
 msgstr "Показать спойлер"
 
-#: src/vala/ui/comment-row.vala:90
+#: src/vala/ui/comment-row.vala:148
 msgid "Reply"
 msgstr "Ответить"
 
-#: src/vala/ui/comment-row.vala:180
+#: src/vala/ui/comment-row.vala:213
+#, c-format
+msgid "%d like"
+msgid_plural "%d likes"
+msgstr[0] "%d отметка «Нравится»"
+msgstr[1] "%d отметки «Нравится»"
+msgstr[2] "%d отметок «Нравится»"
+
+#: src/vala/ui/comment-row.vala:220
+msgid "Remove like"
+msgstr "Убрать отметку «Нравится»"
+
+#: src/vala/ui/comment-row.vala:220
+msgid "Like"
+msgstr "Нравится"
+
+#: src/vala/ui/comment-row.vala:264
 msgid "Failed to update like"
 msgstr "Не удалось обновить отметку «Нравится»"
 
+#: src/vala/ui/comment-row.vala:290
+msgid "Hide spoiler"
+msgstr "Скрыть спойлер"
+
+#: src/vala/ui/comment-thread.vala:187
+msgid "Show replies"
+msgstr "Показать ответы"
+
+#: src/vala/ui/comment-thread.vala:189
+msgid "Hide replies"
+msgstr "Скрыть ответы"
+
+#: src/vala/ui/comment-thread.vala:194
+#, c-format
+msgid "%d more reply"
+msgid_plural "%d more replies"
+msgstr[0] "Ещё %d ответ"
+msgstr[1] "Ещё %d ответа"
+msgstr[2] "Ещё %d ответов"
+
+#: src/vala/ui/comment-thread.vala:230
+msgid "Failed to load replies"
+msgstr "Не удалось загрузить ответы"
+
 #: src/vala/ui/comments-section.vala:53
 msgid "Sign in to comment"
-msgstr "Войдите, чтобы комментировать"
+msgstr "Войти, чтобы комментировать"
 
-#: src/vala/ui/comments-section.vala:58
+#: src/vala/ui/comments-section.vala:59
 msgid "Comments are closed"
 msgstr "Комментарии закрыты"
 
-#: src/vala/ui/comments-section.vala:91
+#: src/vala/ui/comments-section.vala:90 src/vala/ui/comments-section.vala:177
+#: src/vala/ui/comments-section.vala:348
 msgid "Load more"
 msgstr "Загрузить ещё"
 
-#: src/vala/ui/comments-section.vala:344
+#: src/vala/ui/comments-section.vala:378
 msgid "No comments yet"
 msgstr "Комментариев пока нет"
 
-#: src/vala/ui/comments-section.vala:360
+#: src/vala/ui/comments-section.vala:399
 msgid "Failed to load comments"
 msgstr "Не удалось загрузить комментарии"
-
-#: src/vala/ui/comments-section.vala:428
-msgid "Show replies"
-msgstr "Показать ответы"
 
 #: src/vala/ui/confirmation-dialog.vala:16
 msgid "Confirm"
@@ -1266,14 +1320,14 @@ msgstr "Осталось: %d мин из %d мин"
 msgid "%d min"
 msgstr "%d мин"
 
-#: src/vala/ui/episode-preview-card.vala:224
-#: src/vala/ui/episode-preview-card.vala:235 src/vala/ui/player-view.vala:267
+#: src/vala/ui/episode-preview-card.vala:230 src/vala/ui/player-view.vala:287
 #: src/vala/ui/search-dialog.vala:921
 #, c-format
 msgid "Episode %s"
 msgstr "Серия %s"
 
-#: src/vala/ui/episode-preview-card.vala:244
+#. At large text sizes a third line would reach the top badges.
+#: src/vala/ui/episode-preview-card.vala:274
 #, c-format
 msgid "Remaining: %d min"
 msgstr "Осталось: %d мин"
@@ -1298,7 +1352,7 @@ msgstr "Год (сначала старые)"
 msgid "By rating"
 msgstr "По рейтингу"
 
-#: src/vala/ui/filter-dialog.vala:218 src/vala/ui/release-view.vala:565
+#: src/vala/ui/filter-dialog.vala:218 src/vala/ui/release-view.vala:605
 msgid "Type"
 msgstr "Тип"
 
@@ -1314,7 +1368,7 @@ msgstr "Дорама"
 msgid "Special"
 msgstr "Спешл"
 
-#: src/vala/ui/filter-dialog.vala:221 src/vala/ui/release-view.vala:571
+#: src/vala/ui/filter-dialog.vala:221 src/vala/ui/release-view.vala:611
 msgid "Season"
 msgstr "Сезон"
 
@@ -1342,7 +1396,7 @@ msgstr "Возрастной рейтинг"
 msgid "Release status"
 msgstr "Статус релиза"
 
-#: src/vala/ui/filter-dialog.vala:229 src/vala/ui/release-view.vala:579
+#: src/vala/ui/filter-dialog.vala:229 src/vala/ui/release-view.vala:619
 msgid "Ongoing"
 msgstr "Онгоинг"
 
@@ -1382,7 +1436,7 @@ msgid "With the same rating"
 msgstr "С такой же оценкой"
 
 #: src/vala/ui/desktop-rating-editor.vala:125 src/vala/ui/rating-grid.vala:13
-#: src/vala/ui/own-rating-control.vala:69
+#: src/vala/ui/own-rating-control.vala:78
 msgid "Your rating"
 msgstr "Ваша оценка"
 
@@ -1433,39 +1487,46 @@ msgstr[2] "%d тайтлов"
 msgid "%d out of 10"
 msgstr "%d из 10"
 
-#: src/vala/ui/own-rating-control.vala:189
+#: src/vala/ui/own-rating-control.vala:199
 msgid "Failed to load rating"
 msgstr "Не удалось загрузить оценку"
 
-#: src/vala/ui/own-rating-control.vala:230
-#: src/vala/ui/own-rating-control.vala:294
+#: src/vala/ui/own-rating-control.vala:244
+#: src/vala/ui/own-rating-control.vala:308
 msgid "Failed to save rating"
 msgstr "Не удалось сохранить оценку"
 
-#: src/vala/ui/own-rating-control.vala:293
-#: src/vala/ui/own-rating-control.vala:346
+#: src/vala/ui/own-rating-control.vala:307
+#: src/vala/ui/own-rating-control.vala:361
 msgid "Sign in to rate releases"
 msgstr "Войдите, чтобы оценивать релизы"
 
-#: src/vala/ui/player-view.vala:167
+#. Keep the episode number next to the viewing stats when
+#. there is only enough room for part of the title.
+#: src/vala/ui/player-view.vala:186
+#, c-format
+msgid "Episode %s — %s"
+msgstr "Серия %s · %s"
+
+#: src/vala/ui/player-view.vala:187
 #, c-format
 msgid "%s — Episode %s"
 msgstr "%s — серия %s"
 
-#: src/vala/ui/player-view.vala:296
+#: src/vala/ui/player-view.vala:316
 msgid "Player backend unavailable"
 msgstr "Бэкенд плеера недоступен"
 
-#: src/vala/ui/player-view.vala:304
+#: src/vala/ui/player-view.vala:324
 msgid "No playable stream for this episode"
 msgstr "Нет доступного стрима для этой серии"
 
-#: src/vala/ui/player-view.vala:492
+#: src/vala/ui/player-view.vala:512
 #, c-format
 msgid "Playback error: %s"
 msgstr "Ошибка воспроизведения: %s"
 
-#: src/vala/ui/player-view.vala:900
+#: src/vala/ui/player-view.vala:925
 msgid "Skip Outro"
 msgstr "Пропустить эндинг"
 
@@ -1525,7 +1586,7 @@ msgstr "Поисковый индекс очищен"
 msgid "Failed to clear search index"
 msgstr "Не удалось очистить поисковый индекс"
 
-#: src/vala/ui/preferences-window.vala:528 src/vala/ui/release-view.vala:1937
+#: src/vala/ui/preferences-window.vala:528 src/vala/ui/release-view.vala:1951
 msgid "Clear Watch Progress?"
 msgstr "Очистить прогресс просмотра?"
 
@@ -1579,64 +1640,64 @@ msgstr[2] "%d оценок"
 msgid "AniLiberty rating"
 msgstr "Рейтинг AniLiberty"
 
-#: src/vala/ui/release-view.vala:96 src/vala/ui/release-view.vala:1747
+#: src/vala/ui/release-view.vala:101 src/vala/ui/release-view.vala:1761
 msgid "All"
 msgstr "Все"
 
-#: src/vala/ui/release-view.vala:96 src/vala/ui/release-view.vala:1749
+#: src/vala/ui/release-view.vala:101 src/vala/ui/release-view.vala:1763
 msgid "Unwatched"
 msgstr "Непросмотренные"
 
-#: src/vala/ui/release-view.vala:186 src/vala/ui/release-view.vala:1550
+#: src/vala/ui/release-view.vala:190 src/vala/ui/release-view.vala:1564
 msgid "Comments"
 msgstr "Комментарии"
 
-#: src/vala/ui/release-view.vala:568
+#: src/vala/ui/release-view.vala:608
 msgid "Year"
 msgstr "Год"
 
-#: src/vala/ui/release-view.vala:574
+#: src/vala/ui/release-view.vala:614
 msgid "Age rating"
 msgstr "Возрастной рейтинг"
 
-#: src/vala/ui/release-view.vala:579
+#: src/vala/ui/release-view.vala:619
 msgid "Status"
 msgstr "Статус"
 
-#: src/vala/ui/release-view.vala:579
+#: src/vala/ui/release-view.vala:619
 msgid "Completed"
 msgstr "Завершён"
 
-#: src/vala/ui/release-view.vala:581
+#: src/vala/ui/release-view.vala:621
 msgid "Release day"
 msgstr "День выхода"
 
-#: src/vala/ui/release-view.vala:706
+#: src/vala/ui/release-view.vala:763
 msgid "Play episode"
 msgstr "Смотреть серию"
 
-#: src/vala/ui/release-view.vala:719
+#: src/vala/ui/release-view.vala:776
 msgid "No episodes match your search or filter"
 msgstr "По запросу или фильтру серий не найдено"
 
-#: src/vala/ui/release-view.vala:802
+#: src/vala/ui/release-view.vala:859
 #, c-format
 msgid "Episodes: %s"
 msgstr "Серии: %s"
 
-#: src/vala/ui/release-view.vala:821
+#: src/vala/ui/release-view.vala:878
 msgid "Hardsub"
 msgstr "Хардсаб"
 
-#: src/vala/ui/release-view.vala:831
+#: src/vala/ui/release-view.vala:888
 msgid "Download torrent"
 msgstr "Скачать торрент"
 
-#: src/vala/ui/release-view.vala:838
+#: src/vala/ui/release-view.vala:895
 msgid "Open magnet link"
 msgstr "Открыть магнет-ссылку"
 
-#: src/vala/ui/release-view.vala:895
+#: src/vala/ui/release-view.vala:952
 #, c-format
 msgid "%d season"
 msgid_plural "%d seasons"
@@ -1644,7 +1705,7 @@ msgstr[0] "%d сезон"
 msgstr[1] "%d сезона"
 msgstr[2] "%d сезонов"
 
-#: src/vala/ui/release-view.vala:899 src/vala/ui/release-view.vala:1016
+#: src/vala/ui/release-view.vala:956 src/vala/ui/release-view.vala:1073
 #, c-format
 msgid "%d episode"
 msgid_plural "%d episodes"
@@ -1652,81 +1713,81 @@ msgstr[0] "%d серия"
 msgstr[1] "%d серии"
 msgstr[2] "%d серий"
 
-#: src/vala/ui/release-view.vala:1096
+#: src/vala/ui/release-view.vala:1153
 msgid "Torrent saved"
 msgstr "Торрент сохранён"
 
-#: src/vala/ui/release-view.vala:1101
+#: src/vala/ui/release-view.vala:1158
 msgid "Download failed"
 msgstr "Не удалось скачать"
 
-#: src/vala/ui/release-view.vala:1114
+#: src/vala/ui/release-view.vala:1171
 msgid "No magnet link"
 msgstr "Нет магнет-ссылки"
 
-#: src/vala/ui/release-view.vala:1127
+#: src/vala/ui/release-view.vala:1184
 msgid "Magnet link opened"
 msgstr "Магнет-ссылка открыта"
 
-#: src/vala/ui/release-view.vala:1128
+#: src/vala/ui/release-view.vala:1185
 msgid "Magnet launch failed"
 msgstr "Не удалось открыть магнет-ссылку"
 
-#: src/vala/ui/release-view.vala:1383
+#: src/vala/ui/release-view.vala:1442
 msgid "Failed to load"
 msgstr "Не удалось загрузить"
 
-#: src/vala/ui/release-view.vala:1550
+#: src/vala/ui/release-view.vala:1564
 #, c-format
 msgid "Comments (%d)"
 msgstr "Комментарии (%d)"
 
-#: src/vala/ui/release-view.vala:1551
+#: src/vala/ui/release-view.vala:1565
 msgid "Related"
 msgstr "Связанные"
 
-#: src/vala/ui/release-view.vala:1552
+#: src/vala/ui/release-view.vala:1566
 msgid "Team"
 msgstr "Команда"
 
-#: src/vala/ui/release-view.vala:1553
+#: src/vala/ui/release-view.vala:1567
 msgid "Torrents"
 msgstr "Торренты"
 
-#: src/vala/ui/release-view.vala:1642
+#: src/vala/ui/release-view.vala:1656
 msgid "Remove from favorites"
 msgstr "Убрать из избранного"
 
-#: src/vala/ui/release-view.vala:1686
+#: src/vala/ui/release-view.vala:1700
 #, c-format
 msgid "Moved to \"%s\" (removed from \"%s\")"
 msgstr "Перемещено в «%s» (убрано из «%s»)"
 
-#: src/vala/ui/release-view.vala:1756
+#: src/vala/ui/release-view.vala:1770
 msgid "Filter episodes"
 msgstr "Фильтр серий"
 
-#: src/vala/ui/release-view.vala:1783 src/vala/ui/release-view.vala:1790
+#: src/vala/ui/release-view.vala:1797 src/vala/ui/release-view.vala:1804
 msgid "Newest first"
 msgstr "Сначала новые"
 
-#: src/vala/ui/release-view.vala:1790
+#: src/vala/ui/release-view.vala:1804
 msgid "Oldest first"
 msgstr "Сначала старые"
 
-#: src/vala/ui/release-view.vala:1805
+#: src/vala/ui/release-view.vala:1819
 msgid "Grid view"
 msgstr "Сетка"
 
-#: src/vala/ui/release-view.vala:1814
+#: src/vala/ui/release-view.vala:1828
 msgid "Mark all as watched"
 msgstr "Отметить все как просмотренные"
 
-#: src/vala/ui/release-view.vala:1818
+#: src/vala/ui/release-view.vala:1832
 msgid "Unmark all"
 msgstr "Снять отметки"
 
-#: src/vala/ui/release-view.vala:1939
+#: src/vala/ui/release-view.vala:1953
 #, c-format
 msgid ""
 "Progress for %d episode will be removed, including partially watched "
@@ -1744,11 +1805,11 @@ msgstr[2] ""
 "Прогресс для всех %d серий будет удалён, включая недосмотренные позиции. Это "
 "действие нельзя отменить."
 
-#: src/vala/ui/release-view.vala:1974
+#: src/vala/ui/release-view.vala:1988
 msgid "Remove this title from “Watched”?"
 msgstr "Убрать тайтл из «Просмотрено»?"
 
-#: src/vala/ui/release-view.vala:1975
+#: src/vala/ui/release-view.vala:1989
 msgid "Remove"
 msgstr "Убрать"
 
@@ -1842,6 +1903,14 @@ msgstr "Удалить тег?"
 #, c-format
 msgid "Tag \"%s\" will be removed. This cannot be undone."
 msgstr "Тег «%s» будет удалён. Это действие нельзя отменить."
+
+#: src/vala/ui/watching-indicator.vala:73
+#, c-format
+msgid "%d person is watching this episode"
+msgid_plural "%d people are watching this episode"
+msgstr[0] "Сейчас эту серию смотрит %d человек"
+msgstr[1] "Сейчас эту серию смотрят %d человека"
+msgstr[2] "Сейчас эту серию смотрят %d человек"
 
 #: src/vala/ui/widgets/content-grid.vala:110
 msgid "Failed to load content"
