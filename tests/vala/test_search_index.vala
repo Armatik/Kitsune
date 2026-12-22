@@ -179,6 +179,10 @@ private void test_search_index_ttl_and_casefold () {
         assert (index.search_franchises ("суд").length == 1);
         assert (index.search_genres (" ").length == 0);
 
+        now--;
+        assert (index.get_genres () == null && index.get_franchises () == null);
+        assert (index.get_genres (false).length == 1 && index.get_franchises (false).length == 1);
+        now++;
         now += 604800;
         assert (index.get_genres () != null);
         now += 1;
@@ -362,6 +366,91 @@ private void test_library_derived_failures_preserve_raw_and_warn () {
     }
 }
 
+private void test_index_stores_only_public_poster_urls () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "index.json");
+    var writer = new Kitsune.AtomicFileWriter ();
+    var index = new Kitsune.SearchIndex (target, writer);
+    try {
+        index.index_release (42, search_json ("""{"id":42,"name":{"main":"Static"},
+            "poster":{"src":"/origin.jpg","optimized":{"preview":"https://cdn.example/preview.jpg"}}}"""));
+        index.index_release (43, search_json ("""{"id":43,"name":{"main":"Signed"},
+            "poster":{"src":"/private.png?token=transient","preview":"https://user@cdn.example/thumb.png"}}"""));
+        index.index_release (44, search_json ("""{"id":44,"name":{"main":"Fragment"},
+            "poster":{"preview":"/preview.png#transient"}}"""));
+        var persisted = StoreTest.parse_file (target).get_object ();
+        var entries = persisted.get_object_member ("releases");
+        var public_release = entries.get_object_member ("42");
+        assert (public_release.get_string_member ("poster") == "https://anilibria.top/origin.jpg");
+        assert (public_release.get_string_member ("poster_preview") == "https://cdn.example/preview.jpg");
+        var signed = entries.get_object_member ("43");
+        assert (signed.get_null_member ("poster") && signed.get_null_member ("poster_preview"));
+        assert (entries.get_object_member ("44").get_null_member ("poster_preview"));
+        // Reading a previous version-1 index must apply the same policy.
+        signed.set_string_member ("poster_preview", "https://cdn.example/preview.png?token=transient");
+        StoreTest.write_file (target, search_json_text (persisted));
+        var reloaded = new Kitsune.SearchIndex (target, writer);
+        assert (reloaded.get_release_meta (43).poster_preview == null);
+        assert (reloaded.get_release_meta (42).poster_preview == "https://cdn.example/preview.jpg");
+        var genre = search_genre (1, "Drama");
+        genre.image = "https://cdn.example/poster.jpg?expires=temporary";
+        var franchise = search_franchise ("a", "Story", "Story");
+        franchise.image = "https://viewer@cdn.example/thumb.jpg";
+        reloaded.update_genres ({genre});
+        reloaded.update_franchises ({franchise});
+        assert (reloaded.get_genres ()[0].image == null);
+        assert (reloaded.get_franchises ()[0].image == null);
+        string contents = StoreTest.read_file (target);
+        assert (!contents.contains ("temporary") && !contents.contains ("viewer@"));
+        assert (genre.image != null && franchise.image != null);
+    } catch (GLib.Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_index_preserves_newer_data () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "index.json");
+    var operations = new SearchIndexOperations ();
+    var writer = new Kitsune.AtomicFileWriter (operations);
+    var index = new Kitsune.SearchIndex (target, writer);
+    try {
+        index.index_release (42, search_json (SEARCH_RELEASE));
+        string original = StoreTest.read_file (target);
+        operations.fail_search = true;
+        try {
+            index.update_colors (42, new GenericArray<Kitsune.IndexedColor> ());
+            assert_not_reached ();
+        } catch (IOError.FAILED error) {
+            assert (index.get_release_meta (42).colors == null);
+        }
+        try {
+            index.remove_release (42);
+            assert_not_reached ();
+        } catch (IOError.FAILED error) {
+            assert (index.get_count () == 1);
+        }
+        assert (StoreTest.read_file (target) == original);
+        operations.fail_search = false;
+        string future = """{"version":2,"releases":{},"future":true}""";
+        StoreTest.write_file (target, future);
+        try {
+            index.update_genres ({search_genre (1, "New")});
+            assert_not_reached ();
+        } catch (IOError.WRONG_ETAG error) {}
+        var newer = new Kitsune.SearchIndex (target, writer);
+        try {
+            newer.clear_all ();
+            assert_not_reached ();
+        } catch (IOError.NOT_SUPPORTED error) {}
+        assert (StoreTest.read_file (target) == future);
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/search-index/reload-invalid", test_search_index_reload_and_invalid_files);
@@ -372,5 +461,7 @@ public int main (string[] args) {
     Test.add_func ("/search-index/clear-scopes", test_search_index_remove_count_size_and_clear_scopes);
     Test.add_func ("/search-index/library-integration", test_library_raw_save_both_indexes_and_clear);
     Test.add_func ("/search-index/derived-failures", test_library_derived_failures_preserve_raw_and_warn);
+    Test.add_func ("/search-index/public-posters", test_index_stores_only_public_poster_urls);
+    Test.add_func ("/search-index/protect-newer-data", test_index_preserves_newer_data);
     return Test.run ();
 }

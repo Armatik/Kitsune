@@ -97,6 +97,46 @@ private void test_cache_count_size_clear () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_clear_preserves_non_cache_files () {
+    var root = File.new_for_path (StoreTest.make_directory ());
+    var releases = root.get_child ("releases");
+    var cache = new Kitsune.ReleaseCache (releases,
+        new Kitsune.EpisodeIndexStore (root.get_child ("episode_index.json")));
+    try {
+        cache.save (42, parse_raw (RAW_RELEASE));
+        int64 actual = cache.get_size ();
+        string[] others = { "notes.json", "042.json", "-1.json", "0.json", "3.tmp.json", "1.json.bak" };
+        foreach (var name in others) {
+            StoreTest.write_file (releases.get_child (name), "keep");
+        }
+        var outside = root.get_child ("outside");
+        outside.make_directory ();
+        StoreTest.write_file (outside.get_child ("45.json"), "keep");
+        releases.get_child ("43.json").make_symbolic_link (outside.get_child ("45.json").get_path ());
+        assert (cache.get_count () == 1 && cache.get_size () == actual);
+        cache.clear_all ();
+        assert (cache.get_count () == 0 && cache.get_size () == 0);
+        foreach (var name in others) {
+            assert (StoreTest.read_file (releases.get_child (name)) == "keep");
+        }
+        assert (releases.get_child ("43.json").query_exists ());
+        releases.move (root.get_child ("original"), FileCopyFlags.NONE);
+        releases.make_symbolic_link (outside.get_path ());
+        assert (cache.get_count () == 0 && cache.get_size () == 0);
+        bool failed = false;
+        try {
+            cache.clear_all ();
+        } catch (IOError error) {
+            failed = true;
+        }
+        assert (failed);
+        assert (StoreTest.read_file (outside.get_child ("45.json")) == "keep");
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (root);
+}
+
 private void test_cache_save_with_blocked_index () {
     var directory = StoreTest.make_directory ();
     var releases = GLib.File.new_for_path (directory).get_child ("releases");
@@ -119,6 +159,7 @@ public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/release-cache/raw-roundtrip", test_cache_raw_roundtrip);
     Test.add_func ("/release-cache/corrupt-miss", test_cache_corrupt_is_a_miss);
+    Test.add_func ("/release-cache/clear-preserves-non-cache", test_clear_preserves_non_cache_files);
     Test.add_func ("/release-cache/count-size-clear", test_cache_count_size_clear);
     Test.add_func ("/release-cache/blocked-index", test_cache_save_with_blocked_index);
     return Test.run ();
