@@ -58,6 +58,8 @@ namespace Kitsune {
         private Episode episode;
         private Library? library;
         private SyncEngine? sync;
+        private uint64 playback_epoch;
+        private int playback_uid;
         private GLib.Settings settings;
         private PlayerBackend player;
         public PlayerBackend? player_backend { get { return player; } }
@@ -85,6 +87,10 @@ namespace Kitsune {
         private bool rotate_setting_on = false;
         private double last_known_position = 0.0;
         private double? restore_position = null;
+        // A backward save is valid only for the position from which the
+        // user chose to rewind or reopen a completed episode.
+        private double? rewind_source = null;
+        private double? pending_rewind_from = null;
         private bool buffering = false;
         private uint start_idle = 0;
         private bool playback_started = false;
@@ -107,6 +113,10 @@ namespace Kitsune {
             this.episode = episode;
             this.library = library;
             this.sync = sync;
+            if (sync != null) {
+                playback_epoch = sync.epoch;
+                playback_uid = sync.current_uid ();
+            }
             this.settings = settings;
             try {
                 this.player = backend ?? new GstPlayer ();
@@ -271,6 +281,12 @@ namespace Kitsune {
             });
         }
 
+        // The player can outlive logout or account replacement. Even the
+        // same UID after a new login must not inherit late backend events.
+        private bool current_playback_account () {
+            return sync == null || !sync.late_completion (playback_epoch, playback_uid);
+        }
+
         private void start_playback () {
             if (playback_started || !get_mapped ()) {
                 return;
@@ -288,8 +304,9 @@ namespace Kitsune {
                 on_error (player, _("No playable stream for this episode"));
                 return;
             }
-            if (library != null) {
+            if (library != null && current_playback_account ()) {
                 double saved = library.positions.get_position (release.id, episode.ordinal);
+                rewind_source = saved == -1 ? (double?) saved : null;
                 if (saved > 5) {
                     restore_position = saved;
                     seeking = true;
@@ -392,7 +409,7 @@ namespace Kitsune {
             if (restore_position != null && duration > 0) {
                 double pos = restore_position;
                 restore_position = null;
-                do_seek (pos);
+                do_seek (pos, false);
                 return;
             }
             if (!seeking) {
@@ -458,7 +475,7 @@ namespace Kitsune {
                 media_keys.clear ();
             }
 #endif
-            if (library != null) {
+            if (library != null && current_playback_account ()) {
                 library.mark_completed (release.id, episode.ordinal, episode.id, release);
             }
             if (current_idx >= 0 && current_idx < episodes.length - 1) {
@@ -489,14 +506,29 @@ namespace Kitsune {
         }
 
         private void save_watch_position () {
-            if (eos_handled || library == null || player == null) {
+            if (eos_handled || library == null || player == null || !current_playback_account ()) {
                 return;
             }
             double pos = player.get_position ();
+            // A flushing seek is asynchronous. A pause can still return the
+            // pre-seek position and consume the user's rewind prematurely.
+            if (pending_rewind_from != null && pos >= pending_rewind_from) {
+                return;
+            }
             double dur = player.get_duration ();
             if (dur > 0 && pos > 5 && !WatchPositions.is_completed (pos, dur)) {
-                library.save_position (release.id, episode.ordinal, pos, episode.id, release);
+                double stored = library.positions.get_position (release.id, episode.ordinal);
+                // A background pull can advance or finish this episode
+                // without seeking the open player. Do not undo it on pause,
+                // the next timer tick or close.
+                if ((stored == -1 || stored > pos) && (rewind_source == null || rewind_source != stored)) {
+                    return;
+                }
+                if (library.save_position (release.id, episode.ordinal, pos, episode.id, release)) {
+                    rewind_source = null;
+                }
             } else if (dur > 0 && WatchPositions.is_completed (pos, dur)) {
+                rewind_source = null;
                 library.mark_completed (release.id, episode.ordinal, episode.id, release);
             }
         }
@@ -580,7 +612,7 @@ namespace Kitsune {
             if (seek_debounce != 0) { GLib.Source.remove (seek_debounce); seek_debounce = 0; }
             if (fade_anim != null) { fade_anim.skip (); fade_anim = null; }
             save_watch_position ();
-            if (sync != null) {
+            if (sync != null && current_playback_account ()) {
                 sync.flush_timecodes (release.id);
             }
 #if DARWIN
@@ -695,6 +727,7 @@ namespace Kitsune {
         private void switch_episode (Episode next_episode) {
             save_watch_position ();
             restore_position = null;
+            pending_rewind_from = null;
             seeking = false;
             if (seek_debounce != 0) {
                 GLib.Source.remove (seek_debounce);
@@ -811,13 +844,19 @@ namespace Kitsune {
             return false;
         }
 
-        private void do_seek (double position) {
+        private void do_seek (double position, bool user_action = true) {
+            pending_rewind_from = null;
+            if (user_action && position < last_known_position && library != null && current_playback_account ()) {
+                pending_rewind_from = last_known_position;
+                rewind_source = library.positions.get_position (release.id, episode.ordinal);
+            }
             seeking = true;
             last_known_position = position;
             if (player != null) { player.seek (position); }
             if (seek_reset_timer != 0) { GLib.Source.remove (seek_reset_timer); }
             seek_reset_timer = GLib.Timeout.add (1000, () => {
                 seeking = false;
+                pending_rewind_from = null;
                 seek_reset_timer = 0;
                 return GLib.Source.REMOVE;
             });
