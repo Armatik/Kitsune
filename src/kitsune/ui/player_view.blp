@@ -20,9 +20,95 @@ template $KitsunePlayerView: Adw.NavigationPage {
 
       styles ["player-shade"]
 
-      Gtk.Box {
+      Adw.BreakpointBin {
         hexpand: true;
         vexpand: true;
+        width-request: 300;
+        height-request: 64;
+
+        // A single row keeps the five touch targets from overlapping.
+        child: Gtk.CenterBox {
+          [start]
+          Gtk.Button prev_btn {
+            icon-name: "net.armatik.Kitsune.media-skip-backward-symbolic";
+            focusable: false;
+            halign: start;
+            valign: center;
+            margin-start: 24;
+            tooltip-text: _("Previous episode");
+            clicked => $on_prev_episode();
+
+            styles ["flat", "player-center-btn"]
+          }
+
+          [center]
+          Gtk.Box center_controls {
+            halign: center;
+            valign: center;
+            spacing: 24;
+
+            Gtk.Button {
+              icon-name: "net.armatik.Kitsune.seek-backward-10-symbolic";
+              focusable: false;
+              valign: center;
+              tooltip-text: _("Rewind 10 seconds");
+              clicked => $on_rewind();
+
+              styles ["flat", "player-center-btn"]
+            }
+
+            Gtk.Button play_btn {
+              icon-name: "net.armatik.Kitsune.media-playback-start-symbolic";
+              focusable: false;
+              valign: center;
+              tooltip-text: _("Play / Pause");
+              clicked => $on_play_pause();
+
+              styles ["flat", "player-play-btn"]
+            }
+
+            Gtk.Button {
+              icon-name: "net.armatik.Kitsune.seek-forward-10-symbolic";
+              focusable: false;
+              valign: center;
+              tooltip-text: _("Forward 10 seconds");
+              clicked => $on_forward();
+
+              styles ["flat", "player-center-btn"]
+            }
+          }
+
+          [end]
+          Gtk.Button next_btn {
+            icon-name: "net.armatik.Kitsune.media-skip-forward-symbolic";
+            focusable: false;
+            halign: end;
+            valign: center;
+            margin-end: 24;
+            tooltip-text: _("Next episode");
+            clicked => $on_next_episode();
+
+            styles ["flat", "player-center-btn"]
+          }
+        };
+
+        Adw.Breakpoint {
+          condition ("max-width: 640sp")
+          setters {
+            viewers_caption.visible: false;
+          }
+        }
+
+        Adw.Breakpoint {
+          condition ("max-width: 375px or max-width: 360sp")
+          setters {
+            viewers_caption.visible: false;
+            prev_btn.margin-start: 10;
+            next_btn.margin-end: 10;
+            center_controls.spacing: 12;
+            volume_scale.width-request: 56;
+          }
+        }
       }
 
       // Top bar
@@ -68,71 +154,6 @@ template $KitsunePlayerView: Adw.NavigationPage {
             styles ["circular", "osd"]
           }
         }
-      }
-
-      // Center controls — centered relative to entire window
-      [overlay]
-      Gtk.Box center_controls {
-        halign: center;
-        valign: center;
-        spacing: 24;
-
-        Gtk.Button {
-          icon-name: "net.armatik.Kitsune.seek-backward-10-symbolic";
-          focusable: false;
-          valign: center;
-          tooltip-text: _("Rewind 10 seconds");
-          clicked => $on_rewind();
-
-          styles ["flat", "player-center-btn"]
-        }
-
-        Gtk.Button play_btn {
-          icon-name: "net.armatik.Kitsune.media-playback-start-symbolic";
-          focusable: false;
-          valign: center;
-          tooltip-text: _("Play / Pause");
-          clicked => $on_play_pause();
-
-          styles ["flat", "player-play-btn"]
-        }
-
-        Gtk.Button {
-          icon-name: "net.armatik.Kitsune.seek-forward-10-symbolic";
-          focusable: false;
-          valign: center;
-          tooltip-text: _("Forward 10 seconds");
-          clicked => $on_forward();
-
-          styles ["flat", "player-center-btn"]
-        }
-      }
-
-      // Episode navigation
-      [overlay]
-      Gtk.Button prev_btn {
-        icon-name: "net.armatik.Kitsune.media-skip-backward-symbolic";
-        focusable: false;
-        halign: start;
-        valign: center;
-        margin-start: 24;
-        tooltip-text: _("Previous episode");
-        clicked => $on_prev_episode();
-
-        styles ["flat", "player-center-btn"]
-      }
-
-      [overlay]
-      Gtk.Button next_btn {
-        icon-name: "net.armatik.Kitsune.media-skip-forward-symbolic";
-        focusable: false;
-        halign: end;
-        valign: center;
-        margin-end: 24;
-        tooltip-text: _("Next episode");
-        clicked => $on_next_episode();
-
-        styles ["flat", "player-center-btn"]
       }
 
       // Bottom bar
@@ -195,6 +216,17 @@ template $KitsunePlayerView: Adw.NavigationPage {
             xalign: 0;
 
             styles ["caption", "player-text", "numeric"]
+          }
+
+          Gtk.Box viewers_slot {
+            valign: center;
+            visible: false;
+            spacing: 6;
+
+            Gtk.Label viewers_caption {
+              label: _("Watching now");
+              styles ["caption", "player-text"]
+            }
           }
 
           Gtk.Box {

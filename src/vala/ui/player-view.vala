@@ -42,6 +42,7 @@ namespace Kitsune {
         [GtkChild] private unowned Gtk.Box bottom_box;
         [GtkChild] private unowned Gtk.Scale progress;
         [GtkChild] private unowned Gtk.Label position_label;
+        [GtkChild] private unowned Gtk.Box viewers_slot;
         [GtkChild] private unowned Gtk.Label duration_label;
         [GtkChild] private unowned Gtk.Button volume_btn;
         [GtkChild] private unowned Gtk.Scale volume_scale;
@@ -56,6 +57,9 @@ namespace Kitsune {
 
         private Release release;
         private Episode episode;
+        private WatchingIndicator viewers;
+        private WatchingCounts? watching_counts;
+        public int release_id { get { return release.id; } }
         private Library? library;
         private SyncEngine? sync;
         private uint64 playback_epoch;
@@ -111,6 +115,9 @@ namespace Kitsune {
             Object (title: release.name.main);
             this.release = release;
             this.episode = episode;
+            viewers = new WatchingIndicator (episode.id);
+            viewers_slot.append (viewers);
+            viewers.bind_property ("visible", viewers_slot, "visible", BindingFlags.SYNC_CREATE);
             this.library = library;
             this.sync = sync;
             if (sync != null) {
@@ -158,6 +165,11 @@ namespace Kitsune {
             buffering = true;
             play_btn.set_child (spinner);
             map.connect (on_first_map);
+        }
+
+        public void set_watching_counts (WatchingCounts? counts) {
+            watching_counts = counts;
+            viewers.update (counts);
         }
 
         private void setup_title () {
@@ -742,6 +754,7 @@ namespace Kitsune {
             seek_label.visible = false;
             last_known_position = 0;
             episode = next_episode;
+            viewers.set_episode (episode.id, watching_counts);
             current_idx = -1;
             for (int i = 0; i < episodes.length; i++) {
                 if (episodes[i].ordinal == next_episode.ordinal) {

@@ -808,6 +808,56 @@ int main (string[] args) {
         }
     });
 
+    Test.add_func ("/player-view/viewers", () => {
+        try {
+            var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
+                player_memory_settings_backend ());
+            var release = make_release ();
+            release.episodes[0].id = "436d35b1-7163-42b9-b20c-4dbccec62e51";
+            release.episodes[1].id = "b9e8fd69-18ff-44a4-966a-62f26a46a913";
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0], null, null, settings, backend);
+            var badge = find_child<Kitsune.WatchingIndicator> (view);
+            assert (badge != null && !badge.visible);
+            var parser = new Json.Parser ();
+            parser.load_from_data ("""{"page":304,"watching":52,"episodes":{"%s":15,"%s":37}}"""
+                .printf (release.episodes[0].id, release.episodes[1].id));
+            view.set_watching_counts (new Kitsune.WatchingCounts.from_json (parser.get_root ()));
+            var window = new Gtk.Window () { child = view, decorated = false };
+            window.set_default_size (320, 720);
+            window.present ();
+            var loop = new MainLoop ();
+            Timeout.add (150, () => { loop.quit (); return Source.REMOVE; });
+            loop.run ();
+            assert (badge.viewer_count == 15 && badge.get_mapped ());
+            Graphene.Rect counter;
+            assert (badge.compute_bounds (view, out counter));
+            assert (counter.origin.y > view.get_height () / 2);
+            double right = 0;
+            foreach (var tip in new string[] {"Previous episode", "Rewind 10 seconds", "Play / Pause",
+                                               "Forward 10 seconds", "Next episode"}) {
+                var button = find_button_by_tooltip (view, tip);
+                Graphene.Rect bounds;
+                assert (button != null);
+                assert (button.compute_bounds (view, out bounds));
+                assert (bounds.origin.x >= right);
+                right = bounds.origin.x + bounds.size.width;
+            }
+            assert (right <= view.get_width ());
+            find_button_by_tooltip (view, "Next episode").clicked ();
+            assert (badge.viewer_count == 37);
+            find_button_by_tooltip (view, "Previous episode").clicked ();
+            assert (badge.viewer_count == 15);
+            backend.emit_eos ();
+            assert (badge.viewer_count == 37);
+            view.set_watching_counts (null);
+            assert (!badge.visible && !badge.get_parent ().visible);
+            window.destroy ();
+        } catch (GLib.Error error) {
+            Test.fail_printf ("%s", error.message);
+        }
+    });
+
     Test.add_func ("/player-view/episodes-and-cadence", () => {
         try {
             var directory = StoreTest.make_directory ();
