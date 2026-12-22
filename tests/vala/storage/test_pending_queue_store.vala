@@ -137,6 +137,38 @@ private void test_pending_queue_rejects_out_of_range_integers_before_cast () {
     assert_out_of_range_integer_is_corrupt ("attempt_count", "1e300");
 }
 
+private void test_nested_payloads_and_snapshot_are_detached () {
+    try {
+        var parser = new Json.Parser ();
+        parser.load_from_data ("""{"array":[{"int":11,"string":"ok","bool":true,"float":0.5,"null":null}]}""");
+        var data = parser.get_root ();
+        var op = new Kitsune.PendingOperation ("id", "future", 42, 7, data, 1000, 0, 0, null, data);
+        var input = new Kitsune.PendingOperationInput ("future", 42, data);
+        Kitsune.PendingOperation[] source = {op};
+        var snapshot = new Kitsune.PendingQueueSnapshot (source);
+        source[0] = new Kitsune.PendingOperation ("other", "future", 4, 5, data, 20);
+        var detached = snapshot.get_operations ();
+        detached[0] = source[0];
+        assert (snapshot.get_operations ()[0].id == "id");
+        Json.Node[] values = {data, op.payload, op.extra_fields, input.payload};
+        foreach (var value in values) {
+            var object = value.get_object ().get_array_member ("array").get_object_element (0);
+            object.get_member ("int").set_int (22);
+            object.get_member ("string").set_string ("changed");
+            object.set_boolean_member ("bool", false);
+            object.set_double_member ("float", 0.1);
+            object.remove_member ("null");
+        }
+        var expected = new Json.Parser ();
+        expected.load_from_data ("""{"array":[{"int":11,"string":"ok","bool":true,"float":0.5,"null":null}]}""");
+        assert (op.payload.equal (expected.get_root ()));
+        assert (op.extra_fields.equal (expected.get_root ()));
+        assert (input.payload.equal (expected.get_root ()));
+    } catch (GLib.Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/pending-queue/missing", test_pending_queue_missing);
@@ -144,5 +176,6 @@ public int main (string[] args) {
     Test.add_func ("/pending-queue/unknown-operation-fields", test_pending_queue_preserves_unknown_operation_fields);
     Test.add_func ("/pending-queue/payload-deep-copy", test_pending_queue_payload_is_deep_copied);
     Test.add_func ("/pending-queue/out-of-range-integers", test_pending_queue_rejects_out_of_range_integers_before_cast);
+    Test.add_func ("/pending-queue/nested-detached", test_nested_payloads_and_snapshot_are_detached);
     return Test.run ();
 }
