@@ -251,9 +251,9 @@ namespace Kitsune {
                 return false;
             }
             var previous = entries.lookup (release.id);
-            // Do not reorder or rebuild the editor's rows on an unchanged
-            // background GET. Persist its age and still invalidate older GETs.
-            if (background && previous != null && previous.score == score &&
+            // Opening a title from the comparison list also reads its rating.
+            // A read must not move that title to the front of the list.
+            if (previous != null && previous.score == score &&
                 (previous.state == RatingState.NONE || previous.state == RatingState.RATED) &&
                 previous.same_summary (release)) {
                 previous.checked_at = (int64) clock.now ();
@@ -262,7 +262,7 @@ namespace Kitsune {
                     previous.serialized.set_int_member ("checked_at", previous.checked_at);
                 }
                 missing.remove (release.id);
-                mark_dirty (true);
+                mark_dirty (background);
                 return true;
             }
             var entry = new RatingEntry (release, score, (int64) clock.now ());

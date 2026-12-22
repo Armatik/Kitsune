@@ -49,6 +49,30 @@ private void test_rating_history_omits_signed_posters () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_read_keeps_comparison_order () {
+    var directory = StoreTest.make_directory ();
+    try {
+        var file = StoreTest.data_file (directory, "ratings.json");
+        var history = new Kitsune.RatingHistoryStore (file);
+        history.record (rated_release (12, "Older"), 8);
+        history.record (rated_release (13, "Newer"), 8);
+        var revision = history.revision_for (12);
+        int changes = 0;
+        history.changed.connect (() => { changes++; });
+        assert (history.apply_remote (rated_release (12, "Older"), 8, revision));
+        assert (changes == 0 && history.revision_for (12) != revision);
+        assert (!history.apply_remote (rated_release (12, "Older"), 6, revision));
+        var matches = new Kitsune.RatingHistoryStore (file).matching (8, 0);
+        assert (matches.length == 2 && matches[0].release.id == 13 && matches[1].release.id == 12);
+        assert (history.apply_remote (rated_release (12, "Older"), 6, history.revision_for (12)));
+        assert (changes == 1 && history.matching (8, 0).length == 1);
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        StoreTest.remove_tree (GLib.File.new_for_path (directory));
+    }
+}
+
 private void test_rating_history_clear_all () {
     var directory = StoreTest.make_directory ();
     var store = new Kitsune.RatingHistoryStore (StoreTest.data_file (directory, "ratings.json"));
@@ -168,6 +192,7 @@ private void test_rating_history_legacy_and_future_versions () {
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/rating-history/omits-signed-posters", test_rating_history_omits_signed_posters);
+    Test.add_func ("/rating-history/read-order", test_read_keeps_comparison_order);
     Test.add_func ("/rating-history/persist-filter-remove", test_rating_history_persists_filters_and_removes);
     Test.add_func ("/rating-history/clear", test_rating_history_clear_all);
     Test.add_func ("/rating-history/library-wipe", test_library_wipe_clears_rating_history);
