@@ -1961,9 +1961,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void present_search_dialog (SearchDialog dialog) {
         dialog.prepare_for_present ();
         dialog.present (this);
-#if ANDROID
-        dialog.focus_on_open ();
-#else
+#if !ANDROID
         dialog.focus_search_entry ();
 #endif
     }
@@ -1992,6 +1990,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             connect_search_dialog (active_search_dialog);
         }
         present_search_dialog (active_search_dialog);
+#if ANDROID
+        active_search_dialog.focus_on_open ();
+#endif
     }
 
     [GtkCallback]

@@ -75,6 +75,7 @@ namespace Kitsune {
         private string[] section_categories = {};
         private Gtk.ListBoxRow[] section_headers = {};
         private int[] section_loaded = {};
+        private Genre[]? row_genres;
         private uint append_idle;
         private ulong size_handler;
         private const int ROW_BATCH = 16;
@@ -207,7 +208,12 @@ namespace Kitsune {
 #if ANDROID
         internal void focus_on_open () {
             set_focus (search_entry);
+            var reference = WeakRef (this);
             search_entry.add_tick_callback ((widget, clock) => {
+                var dialog = reference.get () as SearchDialog;
+                if (dialog == null || dialog.disposed || dialog.is_closed) {
+                    return Source.REMOVE;
+                }
                 var entry = (Gtk.SearchEntry) widget;
                 if (entry.get_mapped () && entry.grab_focus ()) {
                     entry.set_position (-1);
@@ -481,7 +487,7 @@ namespace Kitsune {
                     return;
                 }
                 if (ongoing) {
-                    target.update_ongoing (id);
+                    if (saved) { target.update_ongoing (id); }
                 } else {
                     if (saved && !contains_id (target.refreshed_ids, id)) {
                         // This response already contains the latest episodes.
@@ -576,11 +582,30 @@ namespace Kitsune {
                         var refreshed = results.anime;
                         refreshed[index] = meta;
                         results.anime = refreshed;
-                        break;
+                        refresh_anime_row (index, meta);
+                        return;
                     }
                 }
             }
-            render_results ();
+        }
+
+        private void refresh_anime_row (int index, ReleaseMeta meta) {
+            for (int section = 0; section < section_categories.length; section++) {
+                if (section_categories[section] != "anime" || index >= section_loaded[section]) {
+                    continue;
+                }
+                int at = section_headers[section].get_index () + 1 + index;
+                var row = listbox.get_row_at_index (at);
+                for (uint i = 0; i < poster_bindings.length; i++) {
+                    if (poster_bindings.get (i).picture.is_ancestor (row)) {
+                        poster_bindings.remove_index (i);
+                        break;
+                    }
+                }
+                listbox.remove (row);
+                listbox.insert (make_anime_row (meta), at);
+                return;
+            }
         }
 
         private static bool contains_id (GLib.GenericArray<int> ids, int value) {
@@ -676,6 +701,7 @@ namespace Kitsune {
             while ((child = listbox.get_first_child ()) != null) {
                 listbox.remove ((Gtk.ListBoxRow) child);
             }
+            row_genres = null;
             section_categories = {};
             section_headers = {};
             section_loaded = {};
@@ -867,7 +893,10 @@ namespace Kitsune {
             }
 
             if (library != null && meta.genre_ids.length > 0) {
-                var genres = library.search_index.get_genres (false);
+                if (row_genres == null) {
+                    row_genres = library.search_index.get_genres (false) ?? new Genre[0];
+                }
+                unowned Genre[] genres = row_genres;
                 if (genres != null) {
                     string[] names = {};
                     foreach (var id in meta.genre_ids) {
