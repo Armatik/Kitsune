@@ -55,6 +55,8 @@ public class Kitsune.ProfileView : Gtk.Box {
     private ulong[] transport_handlers = {};
     private ulong start_handler;
     private ulong progress_handler;
+    private uint retry_tick;
+    private string import_status = "";
     private bool disposed;
     private bool manual_sync;
 
@@ -139,6 +141,7 @@ public class Kitsune.ProfileView : Gtk.Box {
             return;
         }
         disposed = true;
+        stop_retry_tick ();
         foreach (var handler in transport_handlers) {
             GLib.SignalHandler.disconnect (sync.transport, handler);
         }
@@ -375,7 +378,7 @@ public class Kitsune.ProfileView : Gtk.Box {
             lines += _("Full sync · %s").printf (format_time (sync.last_full));
         }
         if (sync.last_light > 0) {
-            lines += _("Periodic sync · %s").printf (format_time (sync.last_light));
+            lines += _("Quick sync · %s").printf (format_time (sync.last_light));
         }
         sync_detail_label.label = string.joinv ("\n", lines);
         sync_detail_label.visible = lines.length > 0;
@@ -387,8 +390,8 @@ public class Kitsune.ProfileView : Gtk.Box {
         }
         import_progress.fraction = ((double) page / total).clamp (0.0, 1.0);
         import_progress.visible = true;
-        sync_status_label.label = _("Importing · %d of %d").printf (page, total);
-        sync_status_label.visible = true;
+        import_status = _("Importing · %d of %d").printf (page, total);
+        refresh_status ();
     }
 
     private void on_sync_started () {
@@ -396,19 +399,46 @@ public class Kitsune.ProfileView : Gtk.Box {
         refresh_indicator ();
     }
 
+    private void stop_retry_tick () {
+        if (retry_tick != 0) {
+            Source.remove (retry_tick);
+            retry_tick = 0;
+        }
+    }
+
+    private static SourceFunc retry_callback (ProfileView owner) {
+        var reference = WeakRef (owner);
+        return () => {
+            var view = reference.get () as ProfileView;
+            if (view != null && !view.disposed) {
+                view.retry_tick = 0;
+                view.refresh_status ();
+            }
+            return Source.REMOVE;
+        };
+    }
+
     private void refresh_status () {
         string status = "";
         var transport = sync.transport;
+        uint remaining = transport.retry_after_seconds;
+        if (remaining == 0 || transport.offline || session.is_expired) {
+            stop_retry_tick ();
+        }
         if (transport.offline) {
             status = transport.probing ? _("Checking the connection…") : _("Offline · Sync paused");
         } else if (session.is_expired) {
             status = _("Sign in again to sync");
-        } else if (transport.retry_after_seconds > 0) {
-            status = _("Request limit reached. Sync will resume automatically.");
-        } else if (sync.is_syncing) {
-            if (import_progress.visible) {
-                return;
+        } else if (remaining > 0) {
+            status = sync.is_syncing
+                ? _("Request limit reached. Retrying in %u s.").printf (remaining)
+                : _("Request limit reached. Try again in %u s.").printf (remaining);
+            if (retry_tick == 0) {
+                retry_tick = Timeout.add (1000, retry_callback (this));
             }
+        } else if (sync.is_syncing && import_progress.visible) {
+            status = import_status;
+        } else if (sync.is_syncing) {
             status = sync.recovering ? _("Checking for changes after reconnecting…") : _("Syncing…");
         } else if (sync.awaiting_import) {
             status = _("Select Sync to choose how to import your local library.");

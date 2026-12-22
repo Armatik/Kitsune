@@ -60,6 +60,8 @@ private class ProfileEndpoints : Object {
         }
     }
 
+    internal bool throttle_history;
+
     internal int count_path (string method, string path) {
         int count = 0;
         foreach (var request in requests) {
@@ -106,6 +108,12 @@ private class ProfileEndpoints : Object {
         if (method == "GET" && fail_gets && path.has_prefix ("/accounts/")) {
             message.set_status (500, null);
             message.set_response (null, Soup.MemoryUse.COPY, null);
+            return;
+        }
+        if (throttle_history && path == "/accounts/users/me/views/history") {
+            throttle_history = false;
+            message.get_response_headers ().replace ("Retry-After", "2");
+            respond (message, 429, "{}");
             return;
         }
         if (path == "/accounts/users/auth/login") {
@@ -554,6 +562,30 @@ private void test_private_queue_error_is_redacted () {
     window.destroy ();
 }
 
+private void test_rate_limit_countdown () {
+    critical_count = 0;
+    var f = new ProfileFixture ();
+    f.login ();
+    var view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
+    var window = host_view (view);
+    var button = button_by_tooltip (view, "Sync now");
+    f.endpoints.throttle_history = true;
+    button.clicked ();
+    assert (spin_until (() => f.transport.retry_after_seconds > 0));
+    assert (button.child is Adw.Spinner);
+    var label = find_label_containing (view, "Retrying in 2 s.");
+    assert (label != null && label.visible && !button.sensitive);
+    assert (spin_until (() => label.label.contains ("Retrying in 1 s.")));
+    assert (!button.sensitive);
+    assert (spin_until (() => !label.visible && button.sensitive));
+    assert (!(button.child is Adw.Spinner) && f.engine.last_full > 0);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/history") == 2);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/collections/ids") == 1);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_ambiguous_collection_status () {
     critical_count = 0;
     var f = new ProfileFixture ();
@@ -709,7 +741,7 @@ private void test_sync_spinner_restores_on_success_and_failure () {
         light_done = f.engine.pull_from_server.end (res);
     });
     assert (spin_until (() => light_done));
-    assert (find_label_containing (view, "Periodic sync") != null);
+    assert (find_label_containing (view, "Quick sync") != null);
     assert ((find_label_containing (view, "HTTP requests") != null) == Kitsune.ApplicationProfile.DEVELOPMENT);
     var toggle = view.get_template_child (typeof (Kitsune.ProfileView), "diagnostics_button") as Gtk.ToggleButton;
     assert (toggle.visible == Kitsune.ApplicationProfile.DEVELOPMENT && !toggle.active);
@@ -989,6 +1021,7 @@ public int main (string[] args) {
     Test.add_func ("/profile/navigate-tag", test_collection_click_emits_navigate_tag);
     Test.add_func ("/profile/redact-queue-details", test_private_queue_error_is_redacted);
     Test.add_func ("/profile/pending-error-retry", test_pending_error_retry_visibility_and_attempts);
+    Test.add_func ("/profile/rate-limit-countdown", test_rate_limit_countdown);
     Test.add_func ("/profile/collection-sync-paused", test_ambiguous_collection_status);
     Test.add_func ("/profile/large-import", test_large_profile_import_keeps_main_context_live);
     Test.add_func ("/profile/sync-spinner", test_sync_spinner_restores_on_success_and_failure);
