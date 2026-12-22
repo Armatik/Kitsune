@@ -64,6 +64,21 @@ private void test_release_card_template () {
     assert (critical_count == 0);
 }
 
+private void test_bundled_rating_icon () {
+    // An installed copy can hide a broken GResource path. A missing icon
+    // also returns a Gtk.SymbolicPaintable, so verify its source.
+    var display_theme = Gtk.IconTheme.get_for_display (Gdk.Display.get_default ());
+    var theme = new Gtk.IconTheme ();
+    theme.set_search_path ({});
+    theme.set_resource_path (display_theme.get_resource_path ());
+    string name = "net.armatik.Kitsune.starred-symbolic";
+    assert (theme.has_icon (name));
+    var star = theme.lookup_icon (name, null, 16, 1, Gtk.TextDirection.NONE, 0);
+    var file = star.get_file ();
+    assert (file != null && file.has_uri_scheme ("resource"));
+    assert (file.get_basename () == name + ".svg");
+}
+
 private void test_static_css_parses () {
     var provider = new Gtk.CssProvider ();
     int errors = 0;
@@ -84,6 +99,7 @@ public int main (string[] args) {
     Test.add_func ("/ui-resources/release-view", test_release_view_template);
     Test.add_func ("/ui-resources/content-grid", test_content_grid_template);
     Test.add_func ("/ui-resources/release-card", test_release_card_template);
+    Test.add_func ("/ui-resources/rating-star", test_bundled_rating_icon);
     Test.add_func ("/ui-resources/static-css", test_static_css_parses);
     return Test.run ();
 }

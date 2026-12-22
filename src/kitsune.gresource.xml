@@ -15,6 +15,6 @@
     <file preprocess="xml-stripblanks">genre_card.ui</file>
     <file preprocess="xml-stripblanks">franchise_card.ui</file>
     <file preprocess="xml-stripblanks">tag_card.ui</file>
-    <file alias="icons/hicolor/scalable/actions/net.armatik.Kitsune.starred-symbolic.svg">net.armatik.Kitsune.starred-symbolic.svg</file>
+    <file alias="icons/scalable/actions/net.armatik.Kitsune.starred-symbolic.svg">net.armatik.Kitsune.starred-symbolic.svg</file>
   </gresource>
 </gresources>
