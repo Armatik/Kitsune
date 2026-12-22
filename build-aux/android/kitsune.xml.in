@@ -5,7 +5,7 @@
       <id>net.armatik.Kitsune</id>
       <name>Kitsune</name>
       <summary>Watch anime from AniLiberty</summary>
-      <releases><release version="2.0.0"/></releases>
+      <releases><release version="@VERSION@"/></releases>
     </component>
   </metainfo>
   <style>
@@ -25,6 +25,7 @@
   <build target="kitsune">
     <architectures><arch>aarch64</arch></architectures>
     <configure-options>
+      <option>-Dprofile=@PROFILE@</option>
       <option>-Dc_link_args=-Wl,-z,max-page-size=16384</option>
       <option>-Dcpp_link_args=-Wl,-z,max-page-size=16384</option>
       <option>-Dgtk:media-gstreamer=disabled</option>

@@ -1,6 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
+export PROFILE=${PROFILE:-stable}
+case $PROFILE in
+    stable|development) ;;
+    *) echo "Invalid Android profile" >&2; exit 1 ;;
+esac
 cd /work
 mkdir -p "$HOME" sdk/{platforms,build-tools} project/{build-aux,subprojects,vapi}
 export ANDROID_HOME=/work/sdk ANDROID_NDK_ROOT=/work/android-ndk-r27c
@@ -60,6 +65,13 @@ cp "$aux"/subprojects/{glib-networking,json-glib,libpsl,libsoup,nghttp2,sqlite3}
 cp "$aux"/vapi/* vapi/
 ln -sfn ../openssl openssl
 pw=/work/pixiewood/pixiewood
+version=$(sed -n "s/^ *version: '\([^']*\)',/\1/p" meson.build)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+sed -e "s/@VERSION@/$version/g" -e "s/@PROFILE@/$PROFILE/g" \
+    build-aux/android/kitsune.xml.in > build-aux/android/kitsune.xml
+if [[ $PROFILE == development ]]; then
+    sed -i 's|<name>Kitsune</name>|<name>Kitsune Devel</name>|' build-aux/android/kitsune.xml
+fi
 "$pw" prepare --release --sdk="$ANDROID_HOME" --toolchain="$ANDROID_NDK_ROOT" \
     --android-studio=/work/mini-studio build-aux/android/kitsune.xml
 for patch in "$aux"/patches/gtk-android-{choreographer,system-keys}.patch "$PWD/build-aux/android/gtk-surface-lifetime.patch"; do

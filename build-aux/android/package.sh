@@ -8,7 +8,24 @@ out=.pixiewood/package
 aux=build-aux/android
 assets=.pixiewood/android/app/src/main/assets
 mkdir -p "$assets/share/glib-2.0/schemas" "$assets/share/locale/ru/LC_MESSAGES"
-cp .pixiewood/bin-aarch64/data/net.armatik.Kitsune.gschema.xml .pixiewood/root/share/glib-2.0/schemas/
+package=net.armatik.kitsune
+app=net.armatik.Kitsune
+version=$(python3 -c 'import json; print(json.load(open(".pixiewood/bin-aarch64/meson-info/intro-projectinfo.json"))["version"])')
+IFS=. read -r major minor patch <<< "$version"
+(( minor < 100 && patch < 100 ))
+code=$((major * 10000 + minor * 100 + patch))
+bundle=Kitsune-$version
+if [[ ${PROFILE:-stable} == development ]]; then
+    package+=.devel
+    app+=.Devel
+    bundle=Kitsune-Devel
+    code=${GITHUB_RUN_NUMBER:-$code}
+    version+=-devel.$code
+fi
+[[ $code =~ ^[1-9][0-9]*$ ]] && (( code <= 2100000000 )) || exit 1
+schemas=.pixiewood/root/share/glib-2.0/schemas
+rm -f "$schemas"/net.armatik.Kitsune*.gschema.xml
+cp ".pixiewood/bin-aarch64/data/$app.gschema.xml" .pixiewood/root/share/glib-2.0/schemas/
 glib-compile-schemas --strict --targetdir="$assets/share/glib-2.0/schemas" .pixiewood/root/share/glib-2.0/schemas
 cp .pixiewood/bin-aarch64/po/ru/LC_MESSAGES/kitsune.mo \
     .pixiewood/bin-aarch64/subprojects/gtk/po/ru/LC_MESSAGES/gtk40.mo \
@@ -66,7 +83,7 @@ head -c 128 /dev/urandom > "$assets/afpr"
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/tmp.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-sed -e 's/<manifest /<manifest package="net.armatik.kitsune" /' \
+sed -e "s/<manifest /<manifest package=\"$package\" /" \
     -e 's/org.gtk.android.RuntimeApplication/net.armatik.kitsune.KitsuneApplication/' \
     -e 's/android:allowBackup="true"/android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="false"/' \
     -e '/<application /i\  <uses-permission android:name="android.permission.INTERNET"/>' \
@@ -98,7 +115,7 @@ done < "$aux/media3.lock"
 aapt2 compile --dir "$src/res" -o "$tmp/res.zip"
 aapt2 compile --dir "$tmp/exoplayer/res" -o "$tmp/exoplayer.zip"
 aapt2 link -I "$jar" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 31 \
-    --target-sdk-version 36 --version-code 20000 --version-name 2.0.0 \
+    --target-sdk-version 36 --version-code "$code" --version-name "$version" \
     --java "$tmp/gen" --extra-packages androidx.media3.exoplayer \
     -A "$src/assets" -o "$tmp/base.apk" "$tmp/res.zip" "$tmp/exoplayer.zip"
 javac --release 11 -cp "$jar:/work/annotation.jar:$tmp/libs/*" -d "$tmp/classes" \
@@ -118,13 +135,21 @@ with zipfile.ZipFile(tmp/'base.apk', 'a', compression=zipfile.ZIP_DEFLATED) as a
         apk.write(lib, 'lib/arm64-v8a/'+lib.name)
 PY
 zipalign -f -P 16 4 "$tmp/base.apk" "$tmp/aligned.apk"
+apk="$out/$bundle-arm64-v8a.apk"
+zipalign -c -P 16 4 "$tmp/aligned.apk"
+aapt2 dump badging "$tmp/aligned.apk" > "$tmp/badging"
+grep -F "package: name='$package' versionCode='$code' versionName='$version'" "$tmp/badging"
+unzip -tq "$tmp/aligned.apk" lib/arm64-v8a/libkitsune.so
+if [[ ${ANDROID_UNSIGNED:-0} == 1 ]]; then
+    cp "$tmp/aligned.apk" "${apk%.apk}-unsigned.apk"
+    exit 0
+fi
 key=/work/debug.keystore
 if [[ ! -e $key ]]; then
     (umask 077; keytool -genkeypair -keystore "$key" -alias androiddebugkey \
         -storepass android -keypass android -keyalg RSA -keysize 3072 \
         -dname 'CN=Kitsune Android Test' -validity 3650)
 fi
-apk="$out/Kitsune-2.0.0-arm64-v8a.apk"
 apksigner sign --ks "$key" --ks-pass pass:android --out "$apk" "$tmp/aligned.apk"
 apksigner verify --verbose "$apk"
 zipalign -c -P 16 4 "$apk"
