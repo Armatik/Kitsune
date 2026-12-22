@@ -36,8 +36,6 @@ public class Kitsune.CatalogView : Gtk.Box, Kitsune.RefreshableView {
     private Cancellable? badge_read;
     private ulong tags_handler;
     private GenericArray<ReleaseCard> cached_cards = new GenericArray<ReleaseCard> ();
-    // Pull-to-refresh state (oracle parity: edge-overshot at the top edge,
-    // mouse-wheel rejection, two-second debounce, one-second deliberate hold).
     private Gdk.InputSource? last_scroll_source = null;
     private bool pull_refresh_active = false;
     private uint pull_timer_id = 0;

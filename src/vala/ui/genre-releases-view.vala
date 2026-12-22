@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Nested paginated release list for a single genre. Port of
-// src/kitsune/ui/genre_releases_view.py; derives from the shared
-// NestedReleasesView contract so ItemsGridView can forward activation,
-// retry and narrow without concrete references.
-
 namespace Kitsune {
     public class GenreReleasesView : NestedReleasesView {
         private const int PAGE_SIZE = 20;

@@ -104,9 +104,7 @@ namespace Kitsune {
             this.settings = settings;
             this.wiper = wiper;
             _rejected_handler = client.transport.token_rejected.connect (on_token_rejected);
-            // Synchronous, like the Python oracle: a stable device ID must exist
-            // before the window is shown, so an OTP requested while the async
-            // token load is still suspended never carries an empty or duplicate ID.
+            // OTP requests need a stable device ID even while the token is loading.
             _device_id = load_or_create_device_id ();
         }
 

@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Shared base for discovery views showing a grid of items (genres,
-// franchises) with drill-down to a nested releases view. Port of
-// src/kitsune/ui/items_grid_view.py; the Python callback lists become typed
-// GObject signals and the abstract hooks stay abstract so concrete views can
-// supply their own item loading, cards and releases views.
-
 namespace Kitsune {
-    // Typed contract for the nested releases view swapped into the stack.
-    // Concrete Genres/Franchises releases views derive from this so the base
-    // can forward activation, retry and narrow without concrete references.
     public abstract class NestedReleasesView : Gtk.Box, RefreshableView {
         public signal void release_activated (Release release);
 
@@ -107,8 +98,6 @@ namespace Kitsune {
 
         protected void items_loaded (Object[] items) {
             refresh_failed = false;
-            // Single reload boundary: a successful result cancels pending
-            // batching and replaces the old grid content instead of appending.
             cancel_batch ();
             pending_items = new Queue<Object> ();
             grid.clear ();
@@ -131,7 +120,6 @@ namespace Kitsune {
             grid.show_error ();
         }
 
-        // Helper for subclasses: swap in a freshly created releases view.
         protected void show_releases (Object item, NestedReleasesView view) {
             detach_releases ();
             current_item_name = item_name_of (item);

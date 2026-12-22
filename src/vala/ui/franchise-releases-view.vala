@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Nested release list for one franchise. Port of
-// src/kitsune/ui/franchise_releases_view.py: preloaded releases render
-// immediately without a detail request, otherwise the franchise detail is
-// fetched once and populated exactly once.
-
 public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
     private const int BATCH_SIZE = 4;
 

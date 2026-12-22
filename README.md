@@ -39,7 +39,7 @@ After the first sync, Kitsune remembers the last confirmed state of each title. 
 
 When two devices play the same episode forward, Kitsune keeps the furthest known position. Completion takes priority over partial progress. You can still rewind or start the episode again. The API has no revision for conditional writes, so simultaneous changes between a check and a save can still overwrite each other.
 
-Kitsune checks for changes every five minutes. It runs a full sync on the first import, on request and 24 hours after the last successful full sync. Personal ratings load gradually. The editor lists only ratings already known on this device.
+Kitsune checks for changes every five minutes. It runs a full sync on the first import and after 24 hours. A manual refresh can reuse a recent complete history if the server still reports the same history markers. Personal ratings load gradually. The editor lists only ratings already known on this device.
 
 When offline, you can still browse cached content, edit local tags, change settings and sign out locally. Account changes and progress updates pause until the connection returns. Guests can keep using the local library. Kitsune checks outstanding changes against the server before retrying uncertain writes.
 

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// valac 0.56 does not generate [GtkTemplateCallback] bindings, so the shared
-// template's handlers are registered on the widget class manually before the
-// first instance is initialized (same seam as AuthDialog).
+// Register the shared template callbacks manually for valac 0.56.
 [CCode (cname = "gtk_widget_class_bind_template_callback_full", cheader_filename = "gtk/gtk.h")]
 private extern void profile_bind_template_callback (
     [CCode (type = "GtkWidgetClass*")] GLib.TypeClass widget_class,
@@ -10,7 +8,6 @@ private extern void profile_bind_template_callback (
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/profile_view.ui")]
 public class Kitsune.ProfileView : Gtk.Box {
-    // Collection, total and action styling for the flat profile layout.
     private const string PROFILE_CSS = """
         .collection-card { border-radius: 14px; padding: 14px 8px; border: 1px solid alpha(currentColor, 0.06); transition: border-color 200ms, box-shadow 200ms; }
         .collection-card:hover { border-color: alpha(currentColor, 0.15); box-shadow: 0 2px 8px alpha(black, 0.1); }

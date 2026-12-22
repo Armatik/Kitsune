@@ -17,13 +17,8 @@ namespace Kitsune {
         }
     }
 
-    // Queue-backed library writer and bounded drain. Every authenticated or
-    // expired mutation is persisted as durable intent before Library writes
-    // local state; offline authenticated mutations are rejected, logged-out
-    // mutations stay purely local. Dispatch mirrors
-    // the Python SyncManager: non-timecode ops one at a time, then ready
-    // timecodes in batches of at most 50, one queue snapshot save per HTTP
-    // response, exponential backoff owned by PendingQueue.
+    // Persist account mutations before applying local changes. Dispatch
+    // individual operations first, then batches of up to 50 timecodes.
     public class SyncEngine : Object, LibraryWriter, AccountDataWiper {
         public const int FULL_INTERVAL_SECONDS = 24 * 60 * 60;
         private const uint RETRY_INTERVAL_SECONDS = 10;
