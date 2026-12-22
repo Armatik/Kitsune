@@ -108,6 +108,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private bool suppress_sidebar_callback = false;
     private bool narrow = false;
     private Kitsune.PlayerView? active_player_view = null;
+    private WatchingNavigation? watching;
     private Kitsune.PlayerBackend? active_player = null;
     private bool close_flush_running = false;
     private AdultContentPolicy? adult_policy = null;
@@ -125,7 +126,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                    PeriodicSyncScheduler? periodic_scheduler = null,
                    IdleScanScheduler? idle_scheduler = null,
                    PositionClock? idle_clock = null,
-                   PositionClock? sync_clock = null) {
+                   PositionClock? sync_clock = null,
+                   RealtimeTransport? realtime = null) {
         Object (client: client, image_loader: image_loader, library: library, settings: settings,
                 session: session, sync: sync, preview_image_loader: preview_image_loader,
                 player_backend: player_backend,
@@ -133,6 +135,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 idle_scan_scheduler: idle_scheduler ?? new TimeoutIdleScanScheduler (),
                 idle_scan_clock: idle_clock ?? new PositionClock (),
                 sync_clock: sync_clock ?? new PositionClock ());
+        var source = realtime ?? SoupRealtimeTransport.for_api (client.transport);
+        if (source != null) {
+            watching = new WatchingNavigation (nav_view, client.transport, source);
+        }
     }
 
     construct {
@@ -278,6 +284,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 return true;
             }
             close_flush_running = true;
+            watching?.close ();
             stop_active_player ();
             if (settings != null && !is_maximized ()) {
                 settings.set_int ("window-width", default_width);
@@ -1712,6 +1719,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     public override void dispose () {
         periodic_sync_disposed = true;
+        watching?.close ();
+        watching = null;
         stop_periodic_sync ();
         stop_idle_scans ();
         restorer?.close ();

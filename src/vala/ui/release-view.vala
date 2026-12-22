@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
-public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
+public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, Kitsune.WatchingPage {
     private const string LIST_PROGRESS_CSS = """
         .list-progress { margin-top: 4px; }
         .list-progress trough { min-height: 4px; }
@@ -76,6 +76,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private ulong adult_policy_handler = 0;
     private string episodes_view_mode = "list";
     private WatchingCounts? watching_counts;
+    private int watching_id;
+    public int watching_release_id { get { return watching_id; } }
+    private bool release_pending = true;
+    private bool related_pending;
     private GenericArray<WatchingIndicator> episode_viewers = new GenericArray<WatchingIndicator> ();
     private TagPopover? tag_popover = null;
     private Gtk.Button? favorite_button = null;
@@ -202,6 +206,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             library == null ? null : library.rating_history);
         connect_own_rating_toast (own_rating_control, this);
         own_rating_control.login_requested.connect (forward_login_request);
+        comments_section.notify["initial-load-pending"].connect (check_watching_ready);
+        own_rating_control.notify["initial-load-pending"].connect (check_watching_ready);
         connect_own_rating_release (own_rating_control, this);
         rating_summary.append (rating_section);
         rating_summary.append (own_rating_control);
@@ -364,9 +370,27 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (release.episodes.length == 0) {
             episodes_spinner.visible = true;
         }
-        // CommentsSection already requested the first page at construction.
-        start_refresh (true);
-        load_related ();
+        start_refresh (true, true);
+    }
+
+    // Resolve the release, franchise, first discussion page and personal
+    // rating before doing optional realtime work. A cache hit is provisional.
+    private void check_watching_ready () {
+        if (disposed || !deferred_done || release_pending || related_pending ||
+            comments_section.initial_load_pending || own_rating_control.initial_load_pending) {
+            return;
+        }
+        int id = 0;
+        foreach (var episode in release.episodes) {
+            if (Uuid.string_is_valid (episode.id)) {
+                id = release.id;
+                break;
+            }
+        }
+        if (id != watching_id) {
+            watching_id = id;
+            notify_property ("watching-release-id");
+        }
     }
 
     private void cancel_requests () {
@@ -386,20 +410,26 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     public void retry () {
-        refresh ();
-        load_related ();
+        start_refresh (false, true);
     }
 
     public void refresh () {
-        comments_section.refresh ();
-        start_refresh (false);
+        start_refresh (false, related_pending);
     }
 
-    private void start_refresh (bool initial) {
+    private void start_refresh (bool initial, bool load_related) {
+        // Closing the previous discussion request can synchronously
+        // notify us. Mark its replacement pending before any cancellation.
+        release_pending = true;
+        related_pending = load_related;
         cancel_requests ();
         request_cancellable = new GLib.Cancellable ();
         clear_refresh_error ();
-        related_spinner.visible = false;
+        // CommentsSection already requested the first page at construction.
+        if (!initial) {
+            comments_section.refresh ();
+        }
+        related_spinner.visible = load_related;
         if (release.episodes.length == 0) {
             episodes_spinner.visible = true;
         } else {
@@ -410,6 +440,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         request.failed.connect (show_refresh_error);
         request.fetch.begin (client, library == null ? null : library.release_cache,
             release.id, release.alias, initial && release.episodes.length == 0, request_cancellable);
+        if (load_related) {
+            fetch_related (this, client, release.id, request_cancellable);
+        }
     }
 
     private void display_release (Release updated, bool cached) {
@@ -419,6 +452,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         load_poster_if_needed ();
         if (!cached) {
             show_refresh_done ();
+            release_pending = false;
+            check_watching_ready ();
         }
     }
 
@@ -471,11 +506,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
     }
 
-    private void load_related () {
-        related_spinner.visible = true;
-        fetch_related (this, client, release.id, request_cancellable);
-    }
-
     private static void fetch_related (ReleaseView view, ApiClient client, int id, Cancellable cancel) {
         var reference = WeakRef (view);
         client.get_franchise_for_release.begin (id, cancel, (source, result) => {
@@ -495,6 +525,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 target.has_related = true;
                 target.sync_tabs ();
             } catch (ApiError error) {
+            } finally {
+                target.related_pending = false;
+                target.check_watching_ready ();
             }
         });
     }
@@ -1371,6 +1404,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void show_refresh_error () {
+        release_pending = false;
+        check_watching_ready ();
         episodes_spinner.visible = false;
         header_spinner.visible = false;
         header_check.opacity = 0;

@@ -19,6 +19,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     public signal void toast_requested (Adw.Toast toast);
     public signal void login_requested ();
     public signal void release_activated (Release release);
+    internal bool initial_load_pending { get; private set; }
 
     private ApiClient client;
     private Release release;
@@ -166,6 +167,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         uint64 revision = history == null ? 0 : history.revision_for (id);
         var cancellable = new Cancellable ();
         control.request_cancellable = cancellable;
+        control.initial_load_pending = true;
         var weak_control = WeakRef (control);
         control.client.get_own_rating.begin (id, cancellable, (source, result) => {
             var target = weak_control.get () as OwnRatingControl;
@@ -195,6 +197,10 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         } catch (ApiError error) {
             if (error.code != ApiError.CANCELLED) {
                 toast_requested (new Adw.Toast (_("Failed to load rating")));
+            }
+        } finally {
+            if (generation == request_generation) {
+                initial_load_pending = false;
             }
         }
     }
@@ -309,6 +315,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             request_cancellable.cancel ();
             request_cancellable = null;
         }
+        initial_load_pending = false;
     }
 
     private void render_score (int? score) {

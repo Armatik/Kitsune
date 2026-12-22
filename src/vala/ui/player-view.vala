@@ -2,7 +2,7 @@
 
 namespace Kitsune {
     [GtkTemplate (ui = "/net/armatik/Kitsune/player_view.ui")]
-    public class PlayerView : Adw.NavigationPage {
+    public class PlayerView : Adw.NavigationPage, WatchingPage {
         private const string PLAYER_CSS = """
             .player-bg { background: black; }
             .player-shade {
@@ -59,7 +59,9 @@ namespace Kitsune {
         private Episode episode;
         private WatchingIndicator viewers;
         private WatchingCounts? watching_counts;
-        public int release_id { get { return release.id; } }
+        public int watching_release_id {
+            get { return Uuid.string_is_valid (episode.id) ? release.id : 0; }
+        }
         private Library? library;
         private SyncEngine? sync;
         private uint64 playback_epoch;
@@ -753,8 +755,12 @@ namespace Kitsune {
             seek_base = 0;
             seek_label.visible = false;
             last_known_position = 0;
+            int previous_channel = watching_release_id;
             episode = next_episode;
             viewers.set_episode (episode.id, watching_counts);
+            if (previous_channel != watching_release_id) {
+                notify_property ("watching-release-id");
+            }
             current_idx = -1;
             for (int i = 0; i < episodes.length; i++) {
                 if (episodes[i].ordinal == next_episode.ordinal) {

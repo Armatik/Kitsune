@@ -701,6 +701,222 @@ private Kitsune.Release playable_release (bool adult = false) {
     }
 }
 
+private const string VIEWER_EPISODE = "12345678-9000-4000-8000-123456789012";
+
+private class WindowWatchingTransport : Object, Kitsune.RealtimeTransport {
+    public int current;
+    public int starts;
+    public int stops;
+
+    public async void subscribe_release (int id, GLib.Object? cancellable = null) throws Error {
+        assert (current == 0 && id > 0);
+        current = id;
+        starts++;
+    }
+
+    public void close () {
+        assert (current > 0);
+        stops++;
+        current = 0;
+    }
+
+    public void emit_snapshot (int count) {
+        try {
+            string json = """{"page":321,"watching":123,"episodes":{"%s":%d}}""".printf (VIEWER_EPISODE, count);
+            var parser = new Json.Parser ();
+            parser.load_from_data (json);
+            counts_received (new Kitsune.WatchingCounts.from_json (parser.get_root ()));
+        } catch (Error error) {
+            assert_not_reached ();
+        }
+    }
+}
+
+private class WindowReleaseRequests : Object {
+    internal const string[] PATHS = {
+        "/anime/releases/42", "/anime/franchises/release/42", "/anime/releases/42/comments", "/anime/releases/42/rating"
+    };
+    internal HashTable<string, Soup.ServerMessage> requests = new HashTable<string, Soup.ServerMessage> (str_hash, str_equal);
+
+    internal WindowReleaseRequests (Soup.Server server) {
+        server.add_handler (PATHS[0], hold);
+        server.add_handler (PATHS[1], hold);
+    }
+
+    private void hold (Soup.Server server, Soup.ServerMessage message, string path, HashTable? query) {
+        assert (message.get_method () == "GET" && !requests.contains (path));
+        message.pause ();
+        requests[path] = message;
+    }
+
+    internal void finish (int index, bool fail = false, bool empty = false) {
+        string path = PATHS[index];
+        var message = requests[path];
+        requests.remove (path);
+        string[] payloads = {
+            empty ? """{"id":42,"name":{"main":"Empty"},"episodes":[]}""" :
+                """{"id":42,"name":{"main":"Ready"},"episodes":[{"id":"%s","ordinal":1,"duration":600}]}""".printf (VIEWER_EPISODE),
+            "[]",
+            """{"data":[],"meta":{"next":null,"has_more":false,"comments_count":0}}""",
+            """{"release_id":42,"score":7}"""
+        };
+        message.set_status (fail ? 500 : 200, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, payloads[index].data);
+        message.unpause ();
+    }
+}
+
+private void test_watchers_wait_for_release (int last, bool fail = false) {
+    var f = new WindowSessionFixture ();
+    f.transport.token = "fixture-token";
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    var release = playable_release ();
+    release.episodes[0].id = VIEWER_EPISODE;
+    window.show_release (release);
+    assert (spin_until (() => requests.requests.size () == 4));
+    for (int i = 0; i < 4; i++) {
+        if (i != last) {
+            requests.finish (i);
+        }
+    }
+    assert (!spin_until (() => source.starts != 0, 100));
+    requests.finish (last, fail);
+    assert (spin_until (() => source.current == 42));
+    assert (source.starts == 1);
+    window.close ();
+    assert (spin_until (() => source.stops == 1));
+}
+
+private void test_watchers_refresh_while_waiting () {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    window.show_release (playable_release ());
+    var page = navigation_view (window).visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    requests.finish (0);
+    requests.finish (1);
+    assert (spin_until (() => page.title == "Ready"));
+    assert (!spin_until (() => source.starts != 0, 60));
+    // Supersede the old request before its callback runs.
+    requests.finish (2);
+    page.refresh ();
+    assert (spin_until (() => requests.requests.size () == 2));
+    requests.finish (2);
+    assert (!spin_until (() => source.starts != 0, 60));
+    requests.finish (0);
+    assert (spin_until (() => source.current == 42));
+    assert (source.starts == 1);
+    window.destroy ();
+}
+
+private void test_watchers_follow_visible_page () {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    var nav = navigation_view (window);
+    nav.animate_transitions = false;
+    var release = playable_release ();
+    release.episodes[0].id = VIEWER_EPISODE;
+    window.show_release (release);
+    var page = nav.visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    requests.finish (0);
+    requests.finish (1);
+    requests.finish (2);
+    assert (spin_until (() => source.current == 42));
+    var card = find_descendant (page, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+    source.emit_snapshot (7);
+    assert (card.visible && card.viewer_count == 7);
+    window.play_episode (page.release, page.release.episodes[0]);
+    var player = nav.visible_page as Kitsune.PlayerView;
+    var badge = find_descendant (player, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+    assert (spin_until (() => badge.visible && badge.viewer_count == 7));
+    assert (!card.visible);
+    source.emit_snapshot (9);
+    assert (badge.viewer_count == 9);
+    nav.pop ();
+    assert (spin_until (() => nav.visible_page == page && card.visible && card.viewer_count == 9));
+    assert (source.starts == 1 && source.stops == 0);
+    window.visible = false;
+    assert (spin_until (() => source.current == 0 && !card.visible));
+    source.emit_snapshot (99);
+    assert (!card.visible);
+    window.present ();
+    assert (spin_until (() => source.current == 42));
+    assert (!card.visible);
+    source.emit_snapshot (12);
+    assert (card.viewer_count == 12);
+    var other = new Kitsune.Release () { id = 1, alias = "release-1" };
+    other.name.main = "Release 1";
+    window.show_release (other);
+    assert (spin_until (() => source.current == 0 && !card.visible));
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/anime/releases/release-1") == 1));
+    assert (source.starts == 2 && source.stops == 2);
+    nav.pop ();
+    assert (spin_until (() => source.current == 42));
+    assert (!card.visible);
+    page.refresh ();
+    assert (spin_until (() => requests.requests.size () == 2));
+    requests.finish (0, false, true);
+    requests.finish (2);
+    assert (spin_until (() => source.current == 0));
+    assert (source.starts == 3 && source.stops == 3);
+    window.destroy ();
+}
+
+private void test_watchers_hidden_page_and_offline () {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    var nav = navigation_view (window);
+    nav.animate_transitions = false;
+    window.show_release (playable_release ());
+    var page = nav.visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    nav.push (new Adw.NavigationPage (new Gtk.Box (Gtk.Orientation.VERTICAL, 0), "Other page"));
+    requests.finish (0);
+    requests.finish (1);
+    requests.finish (2);
+    assert (spin_until (() => page.watching_release_id == 42));
+    assert (!spin_until (() => source.starts != 0, 60));
+    nav.pop ();
+    assert (spin_until (() => source.current == 42));
+    var card = find_descendant (page, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+    source.emit_snapshot (52);
+    assert (card.visible && card.viewer_count == 52);
+
+    foreach (bool offline in new bool[] { true, false }) {
+        f.endpoints.fail_catalog_transport = offline;
+        bool done = false;
+        f.transport.request_json.begin ("GET", "/anime/catalog/releases", null, null, (source, result) => {
+            try {
+                f.transport.request_json.end (result);
+            } catch (Kitsune.ApiError error) {
+            }
+            done = true;
+        });
+        assert (spin_until (() => done && f.transport.offline == offline &&
+            source.current == (offline ? 0 : 42)));
+        assert (!card.visible);
+    }
+    assert (source.starts == 2 && source.stops == 1);
+    source.emit_snapshot (4);
+    assert (card.viewer_count == 4);
+    var reference = WeakRef (window);
+    window.destroy ();
+    window = null;
+    nav = null;
+    card = null;
+    page = null;
+    assert (spin_until (() => source.stops == 2 && reference.get () == null));
+}
+
 private class WindowPlayerFixture : Object {
     public Kitsune.Library library;
     public Adw.NavigationView nav;
@@ -1770,7 +1986,8 @@ private class WindowSessionFixture : Object {
 
     public Kitsune.Window show_window (Kitsune.PeriodicSyncScheduler? periodic_scheduler = null,
                                        Kitsune.IdleScanScheduler? idle_scheduler = null,
-                                       Kitsune.PositionClock? idle_clock = null) {
+                                       Kitsune.PositionClock? idle_clock = null,
+                                       Kitsune.RealtimeTransport? realtime = null) {
         var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
         var loader = new Kitsune.ImageLoader (cache);
         try {
@@ -1784,7 +2001,7 @@ private class WindowSessionFixture : Object {
         }
         var window = new Kitsune.Window (client, loader,
             library, settings, session, engine, null, null, periodic_scheduler, idle_scheduler, idle_clock,
-            sync_clock);
+            sync_clock, realtime);
         window.present ();
         return window;
     }
@@ -3925,6 +4142,15 @@ public int run_tests (string[] args) {
     Test.add_func ("/window/close-releases-session", test_close_releases_session_and_writer);
     Test.add_func ("/window/development-style", test_development_window_style);
     Test.add_func ("/window/navigation", test_catalog_release_related_and_back_navigation);
+    Test.add_func ("/window/watchers/release", () => { test_watchers_wait_for_release (0); });
+    Test.add_func ("/window/watchers/related", () => { test_watchers_wait_for_release (1); });
+    Test.add_func ("/window/watchers/comments", () => { test_watchers_wait_for_release (2); });
+    Test.add_func ("/window/watchers/rating", () => { test_watchers_wait_for_release (3); });
+    Test.add_func ("/window/watchers/failed-refresh", () => { test_watchers_wait_for_release (0, true); });
+    Test.add_func ("/window/watchers/failed-comments", () => { test_watchers_wait_for_release (2, true); });
+    Test.add_func ("/window/watchers/navigation", test_watchers_follow_visible_page);
+    Test.add_func ("/window/watchers/refresh", test_watchers_refresh_while_waiting);
+    Test.add_func ("/window/watchers/offline", test_watchers_hidden_page_and_offline);
     Test.add_func ("/window/release-rating-login", test_release_rating_login_opens_auth_dialog);
     Test.add_func ("/window/rating-match/back", () => { test_rating_match_back (); });
     Test.add_func ("/window/rating-match/confirmation", () => { test_rating_match_back (true); });
