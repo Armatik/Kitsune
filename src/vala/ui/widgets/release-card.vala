@@ -2,6 +2,12 @@
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_card.ui")]
 public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
+#if ANDROID
+    [GtkChild] private unowned Gtk.Box card_box;
+    [GtkChild] private unowned Adw.Clamp poster_clamp;
+    [GtkChild] private unowned Adw.Clamp text_clamp;
+    [GtkChild] private unowned Gtk.Overlay poster_overlay;
+#endif
     [GtkChild] private unowned Gtk.Picture picture;
     [GtkChild] private unowned Gtk.Box picture_clipper;
     [GtkChild] private unowned Gtk.Picture ambilight;
@@ -26,6 +32,15 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
                         Kitsune.AdultContentPolicy? adult_policy = null,
                         Kitsune.Library? library = null) {
         Object (release: release);
+#if ANDROID
+        const int width = 150;
+        const int height = 210;
+        card_box.width_request = width;
+        poster_clamp.maximum_size = text_clamp.maximum_size = width;
+        poster_overlay.set_size_request (width, height);
+        ambilight.set_size_request (width, height);
+        picture.set_size_request (width, height);
+#endif
         this.library = library;
         register_badge_css ();
         refresh_tag_badges ();

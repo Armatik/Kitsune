@@ -69,7 +69,11 @@ public class Kitsune.ContentGrid : Gtk.Box {
     public void set_narrow (bool narrow) {
         if (narrow) {
             flowbox.set_min_children_per_line (1);
+#if ANDROID
+            flowbox.set_max_children_per_line (2);
+#else
             flowbox.set_max_children_per_line (1);
+#endif
             content_box.set_margin_bottom (52);
         } else {
             flowbox.set_min_children_per_line (2);
