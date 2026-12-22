@@ -188,7 +188,15 @@ private class ClearRecordingWriter : Object, Kitsune.LibraryWriter {
     }
     public bool timecode_saved (int release_id, string episode_id, double position, bool is_watched) {
         calls += "tc:%d:%s".printf (release_id, episode_id);
-        return enqueue_one ("save_timecode", release_id, empty_object ());
+        return enqueue_one ("save_timecode", release_id, timecode_payload (episode_id, position, is_watched));
+    }
+
+    private static Json.Node timecode_payload (string episode_id, double position, bool watched) {
+        var node = empty_object ();
+        node.get_object ().set_string_member ("episode_id", episode_id);
+        node.get_object ().set_double_member ("time", position);
+        node.get_object ().set_boolean_member ("is_watched", watched);
+        return node;
     }
     public bool timecodes_saved (Kitsune.TimecodeMutation[] items) {
         bulk_timecode_calls++;
@@ -201,12 +209,7 @@ private class ClearRecordingWriter : Object, Kitsune.LibraryWriter {
         }
         Kitsune.PendingOperationInput[] inputs = {};
         foreach (var item in items) {
-            var object = new Json.Object ();
-            object.set_string_member ("episode_id", item.episode_id);
-            object.set_double_member ("time", item.position);
-            object.set_boolean_member ("is_watched", item.is_watched);
-            var node = new Json.Node (Json.NodeType.OBJECT);
-            node.set_object (object);
+            var node = timecode_payload (item.episode_id, item.position, item.is_watched);
             inputs += new Kitsune.PendingOperationInput ("save_timecode", item.release_id, node);
         }
         try {
@@ -325,14 +328,24 @@ private Kitsune.PendingQueue make_clear_queue (Kitsune.Library library) {
         null, library.file_writer);
 }
 
-private int queue_timecode_ops (Kitsune.PendingQueue queue) {
-    int count = 0;
+private void assert_queued_positions (Kitsune.PendingQueue queue, bool cleared) {
+    var seen = new GenericSet<string> (str_hash, str_equal);
+    int memberships = 0;
     foreach (var operation in queue.peek_ready (0.0)) {
         if (operation.operation == "save_timecode") {
-            count++;
+            var data = operation.payload.get_object ();
+            var id = data.get_string_member ("episode_id");
+            assert (id in new string[] {"e1", "e2", "e7"});
+            assert (seen.add (id));
+            double expected = id == "e1" ? 60 : id == "e2" ? 90 : 30;
+            assert (data.get_double_member ("time") == (cleared ? 0 : expected));
+            assert (!data.get_boolean_member ("is_watched"));
+        } else {
+            assert (operation.operation == "add_collection");
+            memberships++;
         }
     }
-    return count;
+    assert (seen.length == 3 && memberships == 2 && queue.size == 5);
 }
 
 private int quarantine_count (GLib.File directory, string basename) {
@@ -430,19 +443,14 @@ private void test_clear_positions_success () {
     }
     assert (bulk_index >= 0);
     assert (writer.calls[bulk_index] == "tc-bulk:3");
-    // Real queue state after coalescing: the four seed operations
-    // (42_e1, 42_e2, 7_e7, 7_3.0) stay distinct, and the three clear
-    // mutations replace the three seeded operations that carried episode
-    // IDs; the episode-less 7_3.0 entry is untouched.
-    assert (queue.size == 7);
-    assert (queue_timecode_ops (queue) == 5);
+    // The three resets replace their own playback updates. Both automatic
+    // collection edits survive, and the unidentified episode stays local.
+    assert_queued_positions (queue, true);
     assert (library.positions.get_episode_id (42, 1.0) == null);
     assert (library.positions.get_position (42, 1.0) == 0.0);
     assert (position_signals == 1 && signal_id == 0);
     assert (warnings == 0);
-    // Every valid entry was cleared to zero-position; the episode-less
-    // entry survives untouched.
-    assert (library.positions.get_position (42, 1.0) == 0.0);
+    // The local clear includes the episode without an ID.
     assert (library.positions.get_position (42, 2.0) == 0.0);
     assert (library.positions.get_position (7, 1.0) == 0.0);
     assert (library.positions.get_position (7, 3.0) == 0.0);
@@ -468,7 +476,7 @@ private void test_clear_positions_cancelled_no_byte_change () {
     assert (!library.clear_all_positions ());
     assert (writer.bulk_timecode_calls == 1);
     // Seeded operations stay; the rejected clear adds nothing.
-    assert (queue.size == 4);
+    assert_queued_positions (queue, false);
     assert (position_signals == 0);
     // Cancelled: store and queue stay byte-identical.
     assert (read_file_or_sentinel (positions_file) == before);
@@ -632,10 +640,7 @@ private void test_clear_positions_malformed_keys () {
     assert (bulk_index >= 0);
     // Only the three valid episode-bearing entries are enqueued.
     assert (writer.calls[bulk_index] == "tc-bulk:3");
-    // Seed queue (4 distinct: 42_e1, 42_e2, 7_e7, 7_3.0) plus the three
-    // clear mutations; the malformed key adds nothing.
-    assert (queue.size == 7);
-    assert (queue_timecode_ops (queue) == 5);
+    assert_queued_positions (queue, true);
     // The local clear deletes the whole store file.
     assert (!positions_file.query_exists ());
     remove_tree (directory);
@@ -685,7 +690,7 @@ private void test_clear_positions_malformed_keys () {
     assert (library.clear_all_positions ());
     assert (writer.bulk_timecode_calls == 0);
     assert (writer.calls.length == seed_calls);
-    assert (queue.size == 4);
+    assert_queued_positions (queue, false);
     assert (!positions_file.query_exists ());
     assert (position_signals == 1 && signal_id == 0);
     remove_tree (directory);
@@ -749,7 +754,7 @@ private void test_clear_positions_local_failure () {
     assert (!library.clear_all_positions ());
     assert (writer.bulk_timecode_calls == 1);
     // The queue landed before the local failure.
-    assert (queue.size == 7);
+    assert_queued_positions (queue, true);
     assert (position_signals == 0);
     assert (warnings >= 1);
     assert (library.positions.get_position (42, 1.0) > 0.0);
@@ -1265,8 +1270,9 @@ private void seed_preferences_storage (Kitsune.Library library) {
         var previews = library.paths.cache_dir.get_child ("previews");
         posters.make_directory_with_parents ();
         previews.make_directory_with_parents ();
-        write_file (posters.get_child ("poster.jpg"), "poster");
-        write_file (previews.get_child ("preview.jpg"), "preview");
+        // Use the same on-disk key shape as ImageLoader.disk_name().
+        write_file (posters.get_child ("0123456789abcdef.jpg"), "poster");
+        write_file (previews.get_child ("abcdef0123456789.jpg"), "preview");
         var raw = new Json.Node (Json.NodeType.OBJECT);
         var object = new Json.Object ();
         object.set_int_member ("id", 42);
@@ -1432,6 +1438,79 @@ private void test_native_storage_counts_and_cache_clears () {
     fixture.cleanup ();
 }
 
+private void test_native_public_pages_usage_and_clear () {
+    var f = new PreferencesFixture (true);
+    try {
+        var root = f.library.paths.cache_dir.get_child ("public-v1");
+        foreach (string kind in new string[] {"catalog", "search"}) {
+            var directory = root.get_child (kind);
+            directory.make_directory_with_parents ();
+            write_file (directory.get_child (string.nfill (64, 'a') + ".json"), "data");
+            write_file (directory.get_child (string.nfill (64, 'x') + ".json"), "unrelated");
+            directory.get_child (string.nfill (64, 'b') + ".json").make_symbolic_link (
+                directory.get_child (string.nfill (64, 'x') + ".json").get_path ());
+            directory.get_child ("nested").make_directory ();
+            write_file (directory.resolve_relative_path ("nested/42.json"), "unrelated");
+        }
+        // A successful clear refreshes the other rows as well.
+        var unknown = f.library.paths.cache_dir.resolve_relative_path ("posters/unrelated.jpg");
+        write_file (unknown, "keep");
+        pref_clear_button (f.dialog, "Posters").clicked ();
+        assert (unknown.query_exists ());
+        assert (pref_widget<Adw.ActionRow> (f.dialog, "Posters").subtitle == "0 — 0 B");
+        var row = pref_widget<Adw.ActionRow> (f.dialog, "Releases");
+        assert (row.subtitle == Kitsune.StorageUsage.format_usage (1, f.library.release_cache.get_size () + 8));
+        pref_clear_button (f.dialog, "Releases").clicked ();
+        assert (row.subtitle == "0 — 0 B");
+        assert (f.library.release_cache.get_count () == 0);
+        foreach (string kind in new string[] {"catalog", "search"}) {
+            var directory = root.get_child (kind);
+            assert (!directory.get_child (string.nfill (64, 'a') + ".json").query_exists ());
+            assert (directory.get_child (string.nfill (64, 'x') + ".json").query_exists ());
+            assert (directory.get_child (string.nfill (64, 'b') + ".json").query_exists ());
+            assert (directory.resolve_relative_path ("nested/42.json").query_exists ());
+        }
+        assert (f.library.positions.get_position (42, 1) == 30);
+        assert (f.library.is_favorited (42));
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    f.cleanup ();
+}
+
+private void test_native_clear_refuses_linked_scopes () {
+    var f = new PreferencesFixture ();
+    try {
+        var cache = f.library.paths.cache_dir;
+        var outside = f.library.paths.data_dir;
+        var outside_pages = outside.get_child ("catalog");
+        outside_pages.make_directory ();
+        var page = outside_pages.get_child (string.nfill (64, 'a') + ".json");
+        write_file (page, "keep");
+        var root = cache.get_child ("public-v1");
+        root.make_symbolic_link (outside.get_path ());
+        var linked = cache.get_child ("posters");
+        linked.make_symbolic_link (outside_pages.get_path ());
+        pref_clear_button (f.dialog, "Releases").clicked ();
+        pref_clear_button (f.dialog, "Posters").clicked ();
+        assert (page.query_exists ());
+        assert (f.toasts.length == 2 && f.toasts[0].down ().contains ("failed") &&
+            f.toasts[1].down ().contains ("failed"));
+        root.delete ();
+        linked.delete ();
+        root.make_directory ();
+        var search = root.get_child ("search");
+        search.make_symbolic_link (outside_pages.get_path ());
+        pref_clear_button (f.dialog, "Releases").clicked ();
+        assert (page.query_exists ());
+        assert (f.toasts.length == 3 && f.toasts[2].down ().contains ("failed"));
+        search.delete ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    f.cleanup ();
+}
+
 private void test_native_positions_confirmation_cancel_failure_success () {
     var writer = new ClearRecordingWriter ();
     var fixture = new PreferencesFixture (true, writer);
@@ -1487,7 +1566,7 @@ private void test_native_clear_failure_does_not_refresh_or_report_success () {
     string before = pref_widget<Adw.ActionRow> (fixture.dialog, "Posters").subtitle;
     assert (before.has_prefix ("1 — "));
     try {
-        posters.get_child ("poster.jpg").delete ();
+        posters.get_child ("0123456789abcdef.jpg").delete ();
         posters.delete ();
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
@@ -1830,6 +1909,8 @@ public int main (string[] args) {
         test_order_search_last_visible_fallback);
     Test.add_func ("/preferences/native-settings-roundtrips", test_native_settings_roundtrips);
     Test.add_func ("/preferences/native-only-template-defaults", test_native_only_template_defaults);
+    Test.add_func ("/preferences/native-public-pages", test_native_public_pages_usage_and_clear);
+    Test.add_func ("/preferences/native-linked-cache-scopes", test_native_clear_refuses_linked_scopes);
     Test.add_func ("/preferences/native-storage-counts-cache-clears",
         test_native_storage_counts_and_cache_clears);
     Test.add_func ("/preferences/native-positions-confirmation",
