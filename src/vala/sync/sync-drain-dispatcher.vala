@@ -50,6 +50,9 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         }
         bool success = true;
         bool dispatched_any = false;
+        // Timecode coalescing reuses IDs but replaces immutable operations.
+        // A successor added during POST needs its own preflight.
+        var checked_progress = new GenericSet<PendingOperation> (direct_hash, direct_equal);
         while (engine.can_dispatch && !engine.late_completion (epoch, uid) &&
                generation == engine.transport.token_generation) {
             var ready = engine.queue.peek_ready (engine.clock.now ());
@@ -115,6 +118,30 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                 if (batch.length == 0) {
                     // Nothing dispatchable left (empty or unknown-only).
                     break;
+                }
+                if (state.applied_progress.get_size () > 0) {
+                    try {
+                        if (engine.clear_applied_progress (state)) {
+                            dispatched_any = true;
+                            continue;
+                        }
+                    } catch (Error error) {
+                        success = false;
+                        engine.start_retry_timer ();
+                        break;
+                    }
+                }
+                var advances = TimecodePlan.advances (state, ready, checked_progress, uncertain);
+                if (advances.size () != 0) {
+                    if (!yield engine.check_advances (state, advances)) {
+                        success = false;
+                        engine.start_retry_timer ();
+                        break;
+                    }
+                    // One read covers the whole ready set, including
+                    // subsequent batches. Reselect after local ACKs.
+                    dispatched_any = true;
+                    continue;
                 }
                 dispatched_any = true;
                 dispatched = yield dispatch_batch (batch, state);

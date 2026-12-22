@@ -14,6 +14,9 @@ namespace Kitsune {
         // A crash between those writes must never turn the old local copy
         // into an apparent edit. Explicit queued intent still wins.
         internal Json.Object membership_repairs = new Json.Object ();
+        // Transient receipts for server progress accepted before the
+        // matching pending operation could be removed from its own file.
+        internal Json.Object applied_progress = new Json.Object ();
         internal Json.Object progress = new Json.Object ();
         internal Json.Object progress_dates = new Json.Object ();
         internal Json.Object recent_sends = new Json.Object ();
@@ -85,7 +88,7 @@ namespace Kitsune {
                 return;
             }
             foreach (string key in new string[] { "favorites", "collections", "collection_activity", "progress", "conflicts",
-                                                   "unverified", "progress_dates", "recent_sends",
+                                                   "unverified", "progress_dates", "recent_sends", "applied_progress",
                                                    "history_progress", "new_titles", "titles", "membership_repairs" }) {
                 if (root.has_member (key) && JsonUtils.object_member (root, key) == null) {
                     throw new IOError.INVALID_DATA ("Invalid sync checkpoint");
@@ -97,6 +100,13 @@ namespace Kitsune {
             validate_map (collections, false);
             collection_activity = JsonUtils.object_member (root, "collection_activity") ?? new Json.Object ();
             membership_repairs = JsonUtils.object_member (root, "membership_repairs") ?? new Json.Object ();
+            applied_progress = JsonUtils.object_member (root, "applied_progress") ?? new Json.Object ();
+            foreach (var id in applied_progress.get_members ()) {
+                if (id.strip () == "" || !JsonUtils.has_type (applied_progress, id, typeof (int64)) ||
+                    applied_progress.get_int_member (id) < 0 || applied_progress.get_int_member (id) > int.MAX) {
+                    throw new IOError.INVALID_DATA ("Invalid progress acknowledgement");
+                }
+            }
             progress = JsonUtils.object_member (root, "progress") ?? new Json.Object ();
             progress_dates = JsonUtils.object_member (root, "progress_dates") ?? new Json.Object ();
             recent_sends = JsonUtils.object_member (root, "recent_sends") ?? new Json.Object ();
@@ -293,6 +303,9 @@ namespace Kitsune {
             }
             if (membership_repairs.get_size () != 0) {
                 root.set_object_member ("membership_repairs", membership_repairs);
+            }
+            if (applied_progress.get_size () > 0) {
+                root.set_object_member ("applied_progress", applied_progress);
             }
             root.set_object_member ("progress", progress);
             if (progress_dates.get_size () > 0) {

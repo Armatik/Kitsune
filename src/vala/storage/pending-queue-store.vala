@@ -256,6 +256,11 @@ namespace Kitsune {
             }
             unowned var data = payload.get_object ();
             if (kind == "save_timecode") {
+                if (data.has_member ("edit_revision") &&
+                    (!JsonUtils.has_type (data, "edit_revision", typeof (int64)) ||
+                     data.get_int_member ("edit_revision") < 0 || data.get_int_member ("edit_revision") > int.MAX)) {
+                    return false;
+                }
                 double position = 0;
                 return JsonUtils.string_member (data, "episode_id").strip () != "" &&
                     JsonUtils.has_type (data, "is_watched", typeof (bool)) &&

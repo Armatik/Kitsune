@@ -749,7 +749,9 @@ private class WatermarkCase : EngineCase {
         assert (f.queue.size == 0);
         snapshot = f.library.positions.snapshot ();
         assert (snapshot != null && snapshot.last_push_at == 2000.0);
-        root = wire_root (f.server.requests[3]);
+        assert (f.server.requests[3].method == "GET" && f.server.requests[3].path == PROGRESS_ENDPOINT);
+        assert (f.server.requests[4].method == "POST" && f.server.requests[4].path == PROGRESS_ENDPOINT);
+        root = wire_root (f.server.requests[4]);
         array = root.get_array ();
         assert (array.get_object_element (0).get_double_member ("time") == 150.0);
         f.cleanup ();

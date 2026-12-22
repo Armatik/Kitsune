@@ -287,6 +287,8 @@ namespace Kitsune {
         internal static Json.Node timecode_payload (string episode_id, double position, bool is_watched) {
             var object = new Json.Object ();
             object.set_string_member ("episode_id", episode_id);
+            // Queue-local identity, excluded from the three-field wire body.
+            object.set_int_member ("edit_revision", 0);
             object.set_double_member ("time", position);
             object.set_boolean_member ("is_watched", is_watched);
             var node = new Json.Node (Json.NodeType.OBJECT);
@@ -496,6 +498,47 @@ namespace Kitsune {
             return yield drain_dispatcher.drain_ready ();
         }
 
+        // Complete the second half of a queue acknowledgement after an
+        // interrupted save. Never clear a newer value with the same queue ID.
+        internal bool clear_applied_progress (SyncCheckpoint state) throws Error {
+            if (state.applied_progress.get_size () == 0) {
+                return false;
+            }
+            string[] finished = {};
+            foreach (var op in queue.for_user (state.uid)) {
+                if (op.operation == "save_timecode" && state.applied_progress.has_member (op.id) &&
+                    state.applied_progress.get_int_member (op.id) ==
+                        JsonUtils.int_member (op.read_payload ().get_object (), "edit_revision")) {
+                    finished += op.id;
+                }
+            }
+            if (finished.length > 0) {
+                queue.mark_success_many (finished);
+                queue_changed (queue_size);
+            }
+            state.applied_progress = new Json.Object ();
+            return finished.length > 0;
+        }
+
+        internal async bool check_advances (SyncCheckpoint state, HashTable<string, double?> desired) {
+            // Draining and pulling are exclusive. Use the same cancellation
+            // boundary for an account change or closing during a preflight.
+            var cancel = new Cancellable ();
+            pull_cancel = cancel;
+            try {
+                if (!(yield pull_merger.check_advances (state, desired, cancel)) || !can_dispatch ||
+                    cancel.is_cancelled ()) {
+                    return false;
+                }
+                conflicts = state.conflicts.get_size ();
+                return true;
+            } catch (Error error) {
+                return false;
+            } finally {
+                pull_cancel = null;
+            }
+        }
+
         public void flush_timecodes (int? release_id = null) {
             if (awaiting_import || session == null || !session.is_logged_in) {
                 return;
@@ -701,6 +744,8 @@ namespace Kitsune {
                 }
                 if (resetting) {
                     state = new SyncCheckpoint (captured_uid);
+                } else {
+                    clear_applied_progress (state);
                 }
                 bool full = force_full || state.history_page > 1 || state.last_full <= 0 ||
                     clock.now () < state.last_full ||
@@ -766,6 +811,7 @@ namespace Kitsune {
                 if (!verified_account () || uid != current_uid () || pull_cancel.is_cancelled ()) {
                     throw new IOError.CANCELLED ("Reindex cancelled");
                 }
+                clear_applied_progress (state);
                 ok = yield pull_merger.run_reindex (pull_cancel, state);
                 if (ok) {
                     yield state.save_async (this, pull_cancel);

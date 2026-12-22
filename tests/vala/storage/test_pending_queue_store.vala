@@ -131,6 +131,21 @@ private void assert_out_of_range_integer_is_corrupt (string field, string number
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_pending_queue_invalid_edit_revision () {
+    foreach (var value in new string[] {"null", "0.5", "0.0", "true", "-1", "2147483648", "\"0\""}) {
+        var directory = StoreTest.make_directory ();
+        var target = StoreTest.data_file (directory, "pending_ops.json");
+        var raw = """{"version":1,"ops":[{"id":"op","op":"save_timecode","release_id":42,"user_id":7,
+            "payload":{"episode_id":"ep","time":10,"is_watched":false,"edit_revision":%s},
+            "created_at":1,"attempt_count":0,"next_retry_at":0,"last_error":null}]}""".printf (value);
+        StoreTest.write_file (target, raw);
+        var result = Kitsune.PendingQueueStore.load (target);
+        assert (result.status == Kitsune.StorageStatus.CORRUPT && result.sync_blocked);
+        assert (StoreTest.children_with_prefix (directory, "pending_ops.json.corrupt-").length == 1);
+        StoreTest.remove_tree (GLib.File.new_for_path (directory));
+    }
+}
+
 private void test_pending_queue_rejects_out_of_range_integers_before_cast () {
     assert_out_of_range_integer_is_corrupt ("release_id", "2147483648");
     assert_out_of_range_integer_is_corrupt ("user_id", "-2147483649");
@@ -171,6 +186,7 @@ private void test_nested_payloads_and_snapshot_are_detached () {
 
 public int main (string[] args) {
     Test.init (ref args);
+    Test.add_func ("/pending-queue/invalid-edit-revision", test_pending_queue_invalid_edit_revision);
     Test.add_func ("/pending-queue/missing", test_pending_queue_missing);
     Test.add_func ("/pending-queue/fifo-all-fields", test_pending_queue_fifo_and_all_fields_survive_roundtrip);
     Test.add_func ("/pending-queue/unknown-operation-fields", test_pending_queue_preserves_unknown_operation_fields);

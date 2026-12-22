@@ -261,12 +261,9 @@ namespace Kitsune {
                 return false;
             }
             plan.accept ();
-            if (plan.confirmed.length > 0) {
-                // Receipt before queue removal, without an intervening await:
-                // a new local edit can reuse an existing timecode operation ID.
+            if (checkpoint.applied_progress.get_size () > 0) {
                 checkpoint.save (engine.library);
-                engine.queue.mark_success_many (plan.confirmed);
-                engine.queue_changed (engine.queue_size);
+                engine.clear_applied_progress (checkpoint);
             }
             return true;
         }
@@ -289,7 +286,8 @@ namespace Kitsune {
                 } else {
                     plan.prepare (cancel);
                 }
-                if (stale (epoch, checkpoint.uid, cancel) || generation != engine.transport.token_generation) {
+                if (stale (epoch, checkpoint.uid, cancel) || generation != engine.transport.token_generation ||
+                    (engine.draining && (!engine.can_dispatch || revision != engine.queue.revision))) {
                     return false;
                 }
                 if (revision == engine.queue.revision && positions == engine.library.positions.snapshot ()) {
@@ -314,6 +312,37 @@ namespace Kitsune {
             }
             engine.queue_changed (engine.queue_size);
             return true;
+        }
+
+        // The bulk list sees changes earlier than the history and
+        // episode endpoints. Keep only the pending advances on which
+        // another device has already reached the same or a later point.
+        internal async bool check_advances (SyncCheckpoint state, HashTable<string, double?> desired,
+                                            Cancellable cancel) throws Error {
+            uint64 epoch = engine.epoch;
+            uint64 generation = engine.transport.token_generation;
+            uint64 revision = engine.queue.revision;
+            var body = yield reader.get_timecodes (cancel);
+            var decoded = new TimecodeBatch (body, state.uid, desired);
+            yield decoded.decode (cancel);
+            if (!decoded.valid || stale (epoch, state.uid, cancel) || !engine.can_dispatch ||
+                generation != engine.transport.token_generation || revision != engine.queue.revision) {
+                return false;
+            }
+            // The service can silently skip a save for ten seconds after
+            // another device's write. A newly observed smaller advance is a
+            // candidate for verification, never a reason to rewind locally.
+            double observed_at = engine.clock.now ();
+            foreach (var item in decoded.behind) {
+                string id = item.episode_id;
+                var receipt = JsonUtils.object_member (state.unverified, id);
+                if (item.time > JsonUtils.double_member (state.progress, id) &&
+                    (receipt == null || item.time > JsonUtils.double_member (receipt, "position")) &&
+                    (item.updated_at <= 0 || item.updated_at >= JsonUtils.double_member (state.progress_dates, id))) {
+                    state.recent_sends.set_object_member (id, SyncCheckpoint.attempt (item.time, observed_at));
+                }
+            }
+            return yield apply_timecodes ((owned) decoded.items, state, cancel, epoch);
         }
 
         private async bool pull_timecodes (GLib.Cancellable? cancellable,

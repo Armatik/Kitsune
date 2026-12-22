@@ -815,8 +815,46 @@ private void test_queue_normalize_move_history () {
     queue_remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_queue_timecode_edit_revision () {
+    var directory = queue_tmpdir ();
+    var target = queue_target (directory);
+    var queue = queue_new (target, new FixedQueueClock (1000.0));
+    try {
+        // Standalone callers using the original v1 payload keep its exact shape.
+        var id = queue.enqueue ("save_timecode", 42, 7, queue_timecode ("ep", 10));
+        queue.enqueue ("save_timecode", 42, 7, queue_timecode ("ep", 20));
+        var payload = queue.peek_ready (1000.0)[0].payload;
+        assert (payload.equal (queue_timecode ("ep", 20)));
+        payload.get_object ().set_int_member ("edit_revision", 0);
+        queue.enqueue ("save_timecode", 42, 7, payload);
+        var latest = queue.peek_ready (1000.0)[0];
+        assert (latest.id == id && latest.payload.get_object ().get_int_member ("edit_revision") == 1);
+
+        queue.clear ();
+        payload.get_object ().set_int_member ("edit_revision", int.MAX);
+        id = queue.enqueue ("save_timecode", 42, 7, payload);
+        queue.enqueue ("save_timecode", 42, 7, queue_timecode ("ep", 30));
+        latest = queue.peek_ready (1000.0)[0];
+        assert (latest.id != id && latest.payload.get_object ().get_int_member ("edit_revision") == 0);
+
+        foreach (var value in new string[] {"null", "0.5", "0.0", "true", "-1", "2147483648", "\"0\""}) {
+            var invalid = Json.from_string ("""{"episode_id":"ep","time":10,"is_watched":false,"edit_revision":%s}"""
+                .printf (value));
+            try {
+                queue.enqueue ("save_timecode", 42, 7, invalid);
+                assert_not_reached ();
+            } catch (IOError.INVALID_ARGUMENT error) {}
+            assert (queue.size == 1);
+        }
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    queue_remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
+    Test.add_func ("/pending-queue/timecode-edit-revision", test_queue_timecode_edit_revision);
     Test.add_func ("/pending-queue/normalize-move-history", test_queue_normalize_move_history);
     Test.add_func ("/pending-queue/rejected-move-history", test_queue_rejected_move_history);
     Test.add_func ("/pending-queue/preserves-move-origin", test_queue_preserves_move_origin);

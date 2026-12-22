@@ -12,7 +12,6 @@ namespace Kitsune {
         private double now;
         private MergeStrategy strategy;
         internal PositionUpdate update;
-        internal string[] confirmed = {};
         internal PendingOperationInput[] retry = {};
 
         internal TimecodePlan (ServerTimecodeEntry[] items, SyncCheckpoint checkpoint,
@@ -38,6 +37,48 @@ namespace Kitsune {
             unowned var payload = op.read_payload ().get_object ();
             return JsonUtils.bool_member (payload, "is_watched")
                 ? -1.0 : JsonUtils.double_member (payload, "time");
+        }
+
+        // Only ordinary playback can be resolved by choosing the larger
+        // position. A new episode has an implicit zero after a full pull.
+        // Compare a rewind with the last acknowledged POST, even when it
+        // has not yet been reflected in a GET.
+        internal static HashTable<string, double?> advances (SyncCheckpoint state, PendingOperation[] ready,
+                                                            GenericSet<PendingOperation> checked,
+                                                            HashTable<string, bool> uncertain) {
+            var targets = new HashTable<string, double?> (str_hash, str_equal);
+            foreach (var op in ready) {
+                if (op.user_id != state.uid || op.operation != "save_timecode" || !checked.add (op)) {
+                    continue;
+                }
+                if (uncertain.size () > 0) {
+                    var key = PendingQueue.resource_key (op);
+                    if (key != null && uncertain.contains (key)) {
+                        continue;
+                    }
+                }
+                double desired = requested_position (op);
+                if (desired <= 5) {
+                    continue;
+                }
+                string id = JsonUtils.string_member (op.read_payload ().get_object (), "episode_id");
+                double prior;
+                bool known = StorageJson.number_member (state.progress, id, out prior);
+                var receipt = JsonUtils.object_member (state.unverified, id);
+                if (receipt != null && JsonUtils.double_member (receipt, "position") != desired) {
+                    prior = JsonUtils.double_member (receipt, "position");
+                    known = true;
+                }
+                if ((known && prior >= 0 && desired >= prior) || (!known && state.last_full > 0)) {
+                    targets[id] = desired;
+                }
+            }
+            return targets;
+        }
+
+        private void confirm (PendingOperation op) {
+            int revision = JsonUtils.int_member (op.read_payload ().get_object (), "edit_revision");
+            delta.applied_progress.set_int_member (op.id, revision);
         }
 
         private static bool matches_previous_send (Json.Object receipt, double remote) {
@@ -144,7 +185,7 @@ namespace Kitsune {
                         known = true;
                     }
                     if (desired == remote) {
-                        confirmed += op.id;
+                        confirm (op);
                         // The operation may have reached disk just before the
                         // local position write failed. Repair it before ACK.
                         if (!matches_local (existing, remote)) {
@@ -153,11 +194,13 @@ namespace Kitsune {
                     } else if (known && prior != remote) {
                         // Only ordinary concurrent forward playback is monotone.
                         // A rewind, reset or rewatch is an explicit distinct intent.
-                        delta.conflict ("episode:" + id, prior.to_string (),
-                            desired.to_string (), remote.to_string ());
+                        if (desired != prior) {
+                            delta.conflict ("episode:" + id, prior.to_string (),
+                                desired.to_string (), remote.to_string ());
+                        }
                         if (strategy != MergeStrategy.PREFER_LOCAL && prior >= 0 &&
-                            desired > prior && (remote == -1 || remote > desired)) {
-                            confirmed += op.id;
+                            desired > 5 && desired >= prior && (remote == -1 || remote > desired)) {
+                            confirm (op);
                             apply += item.authoritative ();
                         }
                     }
@@ -215,6 +258,7 @@ namespace Kitsune {
         }
 
         internal void accept () {
+            checkpoint.applied_progress = delta.applied_progress;
             checkpoint.progress = delta.progress;
             checkpoint.progress_dates = delta.progress_dates;
             checkpoint.recent_sends = delta.recent_sends;

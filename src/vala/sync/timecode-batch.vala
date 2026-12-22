@@ -9,9 +9,13 @@ namespace Kitsune {
         internal ServerTimecodeEntry[] items = {};
         internal bool valid = true;
 
-        internal TimecodeBatch (Json.Node body, int uid) {
+        private HashTable<string, double?>? advances;
+        internal ServerTimecodeEntry[] behind = {};
+
+        internal TimecodeBatch (Json.Node body, int uid, HashTable<string, double?>? advances = null) {
             this.body = body;
             this.uid = uid;
+            this.advances = advances;
         }
 
         internal async void decode (Cancellable? cancel) throws Error {
@@ -134,6 +138,19 @@ namespace Kitsune {
                     throw new ApiError.DECODE ("Ambiguous episode progress");
                 }
                 seen[item.episode_id] = true;
+                // A preflight is not a full pull. Isolate other episodes
+                // and leave a prior receipt intact while sending a later
+                // advance within the service's silent-skip window.
+                if (advances != null) {
+                    double? desired = advances.lookup (item.episode_id);
+                    if (desired == null) {
+                        continue;
+                    }
+                    if (!item.is_watched && item.time < desired) {
+                        behind += item;
+                        continue;
+                    }
+                }
                 items += item;
             }
         }

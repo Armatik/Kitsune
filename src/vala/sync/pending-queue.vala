@@ -375,8 +375,21 @@ namespace Kitsune {
                 int index = chain.pending.peek_head ();
                 var existing = slots[index];
                 if (kind == "save_timecode") {
+                    // A queued timecode keeps its ID when coalesced. A receipt
+                    // for the original value must never clear a later edit,
+                    // even when a user explicitly re-enters the same position.
+                    unowned var prior = existing.read_payload ().get_object ();
+                    string id = existing.id;
+                    if (payload.get_object ().has_member ("edit_revision") || prior.has_member ("edit_revision")) {
+                        int revision = JsonUtils.int_member (prior, "edit_revision");
+                        if (revision == int.MAX) {
+                            id = Uuid.string_random ();
+                            revision = -1;
+                        }
+                        payload.get_object ().set_int_member ("edit_revision", revision + 1);
+                    }
                     slots[index] = new PendingOperation.take (
-                        existing.id, kind, existing.release_id, user_id, payload.copy (),
+                        id, kind, existing.release_id, user_id, payload.copy (),
                         existing.created_at, 0, 0.0, null, existing.extra_fields);
                 } else if (existing.operation != kind) {
                     if (chain.uncertain) {
