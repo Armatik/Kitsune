@@ -151,6 +151,9 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
         dialog.content_width = 850;
         dialog.content_height = 600;
         dialog.default_widget = confirm;
+        // Replacing a sheet can move focus to the scroller during the first
+        // allocation, even when the new editor starts in its wide layout.
+        add_tick_callback (restore_layout_focus);
     }
 
     internal Gtk.Widget initial_focus () {
@@ -199,6 +202,9 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
         var editor = (DesktopRatingEditor) widget;
         var dialog = widget.get_ancestor (typeof (Adw.Dialog)) as Adw.Dialog;
         if (dialog != null && dialog.get_mapped ()) {
+            if (widget.get_width () == 0) {
+                return Source.CONTINUE;
+            }
             var focus = dialog.get_focus ();
             if (focus == null || !focus.get_mapped () || focus is Gtk.ScrolledWindow) {
                 var target = editor.back.visible ? editor.back : editor.grid.selected_button ();

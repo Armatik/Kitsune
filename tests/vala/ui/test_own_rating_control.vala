@@ -726,7 +726,9 @@ private void test_resize_keeps_active_editor () {
         assert (dialog.presentation_mode == Adw.DialogPresentationMode.FLOATING);
         var current = own_find_named (dialog, "desktop-rating-current") as Gtk.Label;
         assert (current != null && current.label == "8");
-        assert (own_spin_until (() => dialog.get_focus () == own_score_button (dialog, 8)));
+        int frames = 0;
+        dialog.add_tick_callback ((widget, clock) => ++frames < 3);
+        assert (own_spin_until (() => frames == 3 && dialog.get_focus () == own_score_button (dialog, 8)));
         assert (own_find_descendant (dialog, typeof (Adw.Carousel)) == null);
         assert (dialog.get_default_widget () == own_labeled_button (dialog, "Set rating"));
         assert (endpoints.get_requests == 1 && endpoints.post_requests == 0 && endpoints.delete_requests == 0);
