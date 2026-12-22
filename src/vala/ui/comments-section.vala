@@ -122,6 +122,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
         sign_in.visible = !closed && !signed_in ();
         if (signed_in () && !client.transport.account_pending) {
             composer = new CommentComposer (client, release_id);
+            composer.set_narrow (has_css_class ("narrow"));
             composer.set_closed (closed);
             composer.comment_created.connect (on_comment_created);
             content.prepend (composer);
@@ -216,6 +217,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             remove_css_class ("narrow");
         }
         content.margin_start = content.margin_end = narrow ? 12 : 24;
+        composer?.set_narrow (narrow);
         foreach (var draft in drafts.get_values ()) {
             draft.set_narrow (narrow);
         }
@@ -293,6 +295,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
                 optimistic_roots.set (comment.id, true);
                 roots.insert (0, comment);
                 append_comment (comment, 0);
+                threads[comment.id].header.add_css_class ("comment-published");
             }
             list.visible = true;
             hide_status ();
@@ -312,7 +315,9 @@ public class Kitsune.CommentsSection : Gtk.Box {
         if (thread == null || thread.has_reply (comment.id)) {
             return;
         }
-        thread.add_reply (comment.id, make_comment_row (comment, true), true);
+        var reply = make_comment_row (comment, true);
+        reply.add_css_class ("comment-published");
+        thread.add_reply (comment.id, reply, true);
     }
 
     private void load_more () {

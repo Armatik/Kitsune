@@ -10,6 +10,15 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private const string CSS = """
         .comment-composer textview, .comment-composer textview text { background: transparent; }
         .comment-composer:focus-within { outline: 2px solid @accent_color; outline-offset: -2px; }
+        .comment-composer { transition: background-color 150ms ease-out; }
+        .comment-composer.marked-spoiler { background-color: alpha(@accent_color, 0.11); }
+        .comment-composer checkbutton:checked { color: @accent_color; }
+        .comment-composer button.sending > label, .comment-composer button.sending > image { opacity: 0; }
+        @keyframes comment-published {
+            from { opacity: 0.4; background-color: alpha(@accent_color, 0.18); transform: translateY(4px); }
+            to { opacity: 1; background-color: transparent; transform: translateY(0); }
+        }
+        .comment-published { animation: comment-published 360ms ease-out; border-radius: 8px; }
         .comment-reply-composer { background: alpha(currentColor, 0.06); border-radius: 10px; }
     """;
     private static bool css_registered;
@@ -26,6 +35,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private Gtk.TextView editor;
     private Gtk.Label placeholder;
     private Gtk.CheckButton spoiler;
+    private Gtk.Revealer spoiler_hint;
     private Gtk.Button send_button;
     private bool narrow;
     private Gtk.Button? cancel_button;
@@ -98,16 +108,33 @@ public class Kitsune.CommentComposer : Gtk.Box {
         var controls = new Adw.WrapBox () { child_spacing = 8, line_spacing = 4 };
         spoiler = new Gtk.CheckButton.with_label (_("Spoiler"));
         controls.append (spoiler);
-        var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { hexpand = true, halign = Gtk.Align.END };
-        sending = new Adw.Spinner () {
-            visible = false, width_request = 20, height_request = 20, valign = Gtk.Align.CENTER
+        var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { hexpand = true };
+        // Use the space between the checkbox and Send without contributing
+        // a minimum width or another line to the mobile layout.
+        var space = new Gtk.Overlay () { hexpand = true };
+        spoiler_hint = new Gtk.Revealer () {
+            can_target = false, transition_type = Gtk.RevealerTransitionType.CROSSFADE, transition_duration = 150,
+            child = new Gtk.Label (_("Text will be hidden")) {
+                ellipsize = Pango.EllipsizeMode.END, xalign = 0, css_classes = { "caption", "accent" }
+            }
         };
-        actions.append (sending);
+        space.add_overlay (spoiler_hint);
+        space.set_clip_overlay (spoiler_hint, true);
+        actions.append (space);
+        spoiler.toggled.connect (update_spoiler);
+
+        sending = new Adw.Spinner () {
+            visible = false, can_target = false, width_request = 18, height_request = 18,
+            halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER
+        };
+
         send_button = new Gtk.Button.with_label (parent_id == null ? _("Send") : _("Send reply")) {
             css_classes = { "suggested-action" }, tooltip_text = _("Send with Ctrl+Enter"), focus_on_click = false
         };
         send_button.clicked.connect (submit);
-        actions.append (send_button);
+        var submit_overlay = new Gtk.Overlay () { child = send_button, valign = Gtk.Align.CENTER };
+        submit_overlay.add_overlay (sending);
+        actions.append (submit_overlay);
         controls.append (actions);
         content.append (controls);
 
@@ -141,8 +168,18 @@ public class Kitsune.CommentComposer : Gtk.Box {
             transport.token != null && transport.token.length > 0;
     }
 
+    private void update_spoiler () {
+        spoiler_hint.reveal_child = spoiler.active && !narrow;
+        if (spoiler.active) {
+            add_css_class ("marked-spoiler");
+        } else {
+            remove_css_class ("marked-spoiler");
+        }
+    }
+
     public void set_narrow (bool narrow) {
         this.narrow = narrow;
+        update_spoiler ();
         if (parent_id != null && send_button.icon_name == null) {
             send_button.label = narrow ? _("Send") : _("Send reply");
         }
@@ -397,6 +434,9 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private void show_error (string message) {
         status_label.label = message;
         status_label.visible = true;
+        var fade = new Adw.TimedAnimation (status_label, 0, 1, 150,
+            new Adw.PropertyAnimationTarget (status_label, "opacity"));
+        fade.play ();
         queue_text_resize ();
         status_label.announce (message, Gtk.AccessibleAnnouncementPriority.MEDIUM);
     }
@@ -409,6 +449,11 @@ public class Kitsune.CommentComposer : Gtk.Box {
         spoiler.sensitive = available;
         send_button.sensitive = available && editor.buffer.text.strip ().length > 0;
         sending.visible = request_cancellable != null;
+        if (sending.visible) {
+            send_button.add_css_class ("sending");
+        } else {
+            send_button.remove_css_class ("sending");
+        }
         if (cancel_button != null) {
             cancel_button.sensitive = request_cancellable == null;
         }

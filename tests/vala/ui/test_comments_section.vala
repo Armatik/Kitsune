@@ -663,6 +663,9 @@ private void test_authenticated_submit_spoiler_double_click_and_reconcile () {
     endpoints.release_create ();
     assert (spin_until (() => endpoints.page_requests == 2 && has_text (section, "created root")));
     assert (text_occurrences (section, "created root") == 1);
+    var created = find_label_widget (section, "created root").get_ancestor (typeof (Kitsune.CommentRow));
+    assert (created.has_css_class ("comment-published"));
+    assert (!spoiler.active && !send.has_css_class ("sending"));
     var parser = new Json.Parser ();
     try {
         parser.load_from_data (endpoints.request_body, -1);
@@ -1554,11 +1557,25 @@ private void test_failed_keyboard_submit_keeps_focus () {
         var main = comment_input (section);
         assert (main.grab_focus ());
         main.buffer.text = "One\ntwo";
+        var composer = main.get_ancestor (typeof (Kitsune.CommentComposer));
+        var send = find_button_widget (composer, "Send");
+        var spoiler = find_check_button (composer, "Spoiler");
+        spoiler.active = true;
+        assert (composer.has_css_class ("marked-spoiler"));
+        assert (spin_until (() => send.get_width () > 0));
+        int width = send.get_width ();
         assert (editor_key (main, Gdk.Key.KP_Enter, Gdk.ModifierType.CONTROL_MASK));
         assert (spin_until (() => endpoints.create_pending && !main.editable));
+        var spinner = find_type (send.get_parent (), typeof (Adw.Spinner));
+        assert (spinner != null && spinner.get_mapped () && send.has_css_class ("sending"));
+        assert (send.get_width () == width);
         endpoints.release_create ();
         assert (spin_until (() => main.editable && has_text (section, "Failed to post comment")));
         assert (window.get_focus () == main && main.buffer.text == "One\ntwo");
+        assert (!spinner.visible && !send.has_css_class ("sending") && send.sensitive);
+        assert (spoiler.active && composer.has_css_class ("marked-spoiler"));
+        spoiler.active = false;
+        assert (!composer.has_css_class ("marked-spoiler"));
         window.destroy ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);

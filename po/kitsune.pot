@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 08:03+0300\n"
+"POT-Creation-Date: 2026-12-22 10:53+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -548,7 +548,7 @@ msgid "No internet connection. App is working in limited mode."
 msgstr ""
 
 #: src/kitsune/ui/window.blp:272 src/vala/ui/comment-thread.vala:191
-#: src/vala/ui/comments-section.vala:81 src/vala/ui/comments-section.vala:408
+#: src/vala/ui/comments-section.vala:81 src/vala/ui/comments-section.vala:413
 #: src/vala/ui/release-view.vala:1413 src/vala/ui/release-view.vala:1435
 #: src/vala/ui/search-dialog.vala:267 src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
@@ -1111,42 +1111,46 @@ msgstr ""
 msgid "Nothing matches the current filters"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:60 src/vala/ui/comment-composer.vala:86
+#: src/vala/ui/comment-composer.vala:70 src/vala/ui/comment-composer.vala:96
 msgid "Write a comment"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:60
+#: src/vala/ui/comment-composer.vala:70
 #, c-format
 msgid "Reply to %s"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:68
+#: src/vala/ui/comment-composer.vala:78
 msgid "Cancel reply"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:99
+#: src/vala/ui/comment-composer.vala:109
 msgid "Spoiler"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:106 src/vala/ui/comment-composer.vala:147
-#: src/vala/ui/comment-composer.vala:330
+#: src/vala/ui/comment-composer.vala:117
+msgid "Text will be hidden"
+msgstr ""
+
+#: src/vala/ui/comment-composer.vala:131 src/vala/ui/comment-composer.vala:184
+#: src/vala/ui/comment-composer.vala:367
 msgid "Send"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:106 src/vala/ui/comment-composer.vala:147
-#: src/vala/ui/comment-composer.vala:330
+#: src/vala/ui/comment-composer.vala:131 src/vala/ui/comment-composer.vala:184
+#: src/vala/ui/comment-composer.vala:367
 msgid "Send reply"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:107
+#: src/vala/ui/comment-composer.vala:132
 msgid "Send with Ctrl+Enter"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:355
+#: src/vala/ui/comment-composer.vala:392
 msgid "Comment cannot be empty"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:392
+#: src/vala/ui/comment-composer.vala:429
 msgid "Failed to post comment"
 msgstr ""
 
@@ -1220,16 +1224,16 @@ msgstr ""
 msgid "Comments are closed"
 msgstr ""
 
-#: src/vala/ui/comments-section.vala:90 src/vala/ui/comments-section.vala:188
-#: src/vala/ui/comments-section.vala:359
+#: src/vala/ui/comments-section.vala:90 src/vala/ui/comments-section.vala:189
+#: src/vala/ui/comments-section.vala:364
 msgid "Load more"
 msgstr ""
 
-#: src/vala/ui/comments-section.vala:389
+#: src/vala/ui/comments-section.vala:394
 msgid "No comments yet"
 msgstr ""
 
-#: src/vala/ui/comments-section.vala:410
+#: src/vala/ui/comments-section.vala:415
 msgid "Failed to load comments"
 msgstr ""
 
@@ -1862,7 +1866,7 @@ msgstr ""
 msgid "Tag \"%s\" will be removed. This cannot be undone."
 msgstr ""
 
-#: src/vala/ui/watching-indicator.vala:73
+#: src/vala/ui/watching-indicator.vala:141
 #, c-format
 msgid "%d person is watching this episode"
 msgid_plural "%d people are watching this episode"
