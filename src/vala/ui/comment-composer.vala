@@ -6,12 +6,14 @@ public class Kitsune.CommentComposer : Gtk.Box {
 
     private const int MIN_HEIGHT = 42;
     private const int MAX_HEIGHT = 156;
+    private const int SHORT_VIEWPORT = 210;
     private const string CSS = """
         .comment-composer textview, .comment-composer textview text { background: transparent; }
         .comment-composer:focus-within { outline: 2px solid @accent_color; outline-offset: -2px; }
         .comment-reply-composer { background: alpha(currentColor, 0.06); border-radius: 10px; }
     """;
     private static bool css_registered;
+    private Gtk.Box content;
     private Gtk.ScrolledWindow scroll;
     private uint resize_idle;
     private bool input_ready;
@@ -25,6 +27,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private Gtk.Label placeholder;
     private Gtk.CheckButton spoiler;
     private Gtk.Button send_button;
+    private bool narrow;
     private Gtk.Button? cancel_button;
     private Adw.Spinner sending;
     private Gtk.Label status_label;
@@ -50,7 +53,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
         }
         add_css_class ("comment-composer");
         add_css_class (parent_id == null ? "card" : "comment-reply-composer");
-        var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) {
+        content = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) {
             margin_top = 10, margin_bottom = 10, margin_start = 12, margin_end = 12
         };
         append (content);
@@ -101,7 +104,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
         };
         actions.append (sending);
         send_button = new Gtk.Button.with_label (parent_id == null ? _("Send") : _("Send reply")) {
-            css_classes = { "suggested-action" }, tooltip_text = _("Send with Ctrl+Enter")
+            css_classes = { "suggested-action" }, tooltip_text = _("Send with Ctrl+Enter"), focus_on_click = false
         };
         send_button.clicked.connect (submit);
         actions.append (send_button);
@@ -115,6 +118,9 @@ public class Kitsune.CommentComposer : Gtk.Box {
         focus.enter.connect (watch_viewport);
         focus.leave.connect (unwatch_viewport);
         add_controller (focus);
+        var editor_focus = new Gtk.EventControllerFocus ();
+        editor_focus.enter.connect (on_editor_focus);
+        editor.add_controller (editor_focus);
         editor.buffer.changed.connect (on_changed);
         scroll.vadjustment.changed.connect (queue_text_resize);
         editor.map.connect (on_editor_mapped);
@@ -136,7 +142,8 @@ public class Kitsune.CommentComposer : Gtk.Box {
     }
 
     public void set_narrow (bool narrow) {
-        if (parent_id != null) {
+        this.narrow = narrow;
+        if (parent_id != null && send_button.icon_name == null) {
             send_button.label = narrow ? _("Send") : _("Send reply");
         }
     }
@@ -149,6 +156,13 @@ public class Kitsune.CommentComposer : Gtk.Box {
 
     internal void focus_editor () {
         editor.grab_focus ();
+        queue_reveal ();
+    }
+
+    private void on_editor_focus () {
+        // Tab can return from the controls without re-entering the
+        // composer or changing the size of the text view.
+        revealed_height = 0;
         queue_reveal ();
     }
 
@@ -168,6 +182,8 @@ public class Kitsune.CommentComposer : Gtk.Box {
         if (outer_scroll != null) {
             outer_scroll.changed.disconnect (queue_reveal);
             outer_scroll = null;
+            // The input method may hide after focus has already moved.
+            queue_text_resize ();
         }
         if (reveal_tick != 0) {
             remove_tick_callback (reveal_tick);
@@ -214,6 +230,14 @@ public class Kitsune.CommentComposer : Gtk.Box {
                 var adjustment = viewport.vadjustment;
                 double top = bounds.origin.y;
                 double bottom = top + bounds.size.height;
+                if (target == composer.editor) {
+                    // If the header does not fit, prefer the editable line
+                    // and the controls below it over the reply heading.
+                    Graphene.Rect all;
+                    if (widget.compute_bounds (viewport.child, out all)) {
+                        bottom = double.min (all.origin.y + all.size.height, top + adjustment.page_size);
+                    }
+                }
                 adjustment.value = adjustment.value.clamp (double.min (top, bottom - adjustment.page_size), top);
             }
         }
@@ -270,18 +294,47 @@ public class Kitsune.CommentComposer : Gtk.Box {
             Gdk.Rectangle rect;
             editor.buffer.get_end_iter (out end);
             editor.get_iter_location (end, out rect);
+            int padding = editor.top_margin + editor.bottom_margin;
             int limit = MAX_HEIGHT;
+            update_compact_layout ();
             if (outer_scroll != null && outer_scroll.page_size > 0) {
-                // Leave room for the reply header and Send when possible.
-                // With even less space, keep the caret in the viewport.
+                // In a short viewport keep one line for editing while
+                // reserving space for the error and the retry action.
                 int height = (int) outer_scroll.page_size;
                 int available = height - (get_height () - scroll.get_height ());
-                limit = (available >= MIN_HEIGHT ? available : height).clamp (MIN_HEIGHT, MAX_HEIGHT);
+                limit = available.clamp (rect.height + padding, MAX_HEIGHT);
             }
-            scroll.min_content_height = (rect.y + rect.height + editor.top_margin +
-                editor.bottom_margin).clamp (MIN_HEIGHT, limit);
+            scroll.min_content_height = int.min (limit, int.max (MIN_HEIGHT, rect.y + rect.height + padding));
         }
         return Source.REMOVE;
+    }
+
+    private void update_compact_layout () {
+        bool short_view = outer_scroll != null && outer_scroll.page_size > 0 &&
+            outer_scroll.page_size < SHORT_VIEWPORT;
+        bool compact_error = short_view && status_label.visible;
+        if (status_label.has_css_class ("caption") != compact_error) {
+            content.margin_top = content.margin_bottom = compact_error ? 4 : 10;
+            content.spacing = compact_error ? 2 : 6;
+            if (compact_error) {
+                status_label.add_css_class ("caption");
+            } else {
+                status_label.remove_css_class ("caption");
+            }
+        }
+        bool icon_only = short_view && get_width () > 0 &&
+            Adw.LengthUnit.SP.from_px (get_width (), get_settings ()) < 220;
+        if (icon_only == (send_button.icon_name != null)) {
+            return;
+        }
+        var title = parent_id == null || narrow ? _("Send") : _("Send reply");
+        if (icon_only) {
+            send_button.icon_name = "mail-send-symbolic";
+            send_button.update_property (Gtk.AccessibleProperty.LABEL, title);
+        } else {
+            send_button.label = title;
+            send_button.reset_property (Gtk.AccessibleProperty.LABEL);
+        }
     }
 
     private void on_changed () {
@@ -303,6 +356,11 @@ public class Kitsune.CommentComposer : Gtk.Box {
             return;
         }
         status_label.visible = false;
+        // All controls except the editor will become insensitive.
+        var focus = get_root ()?.get_focus ();
+        if (focus != null && focus != editor && focus.is_ancestor (this)) {
+            editor.grab_focus ();
+        }
         var cancellable = new Cancellable ();
         request_cancellable = cancellable;
         update_sensitivity ();
@@ -339,6 +397,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private void show_error (string message) {
         status_label.label = message;
         status_label.visible = true;
+        queue_text_resize ();
         status_label.announce (message, Gtk.AccessibleAnnouncementPriority.MEDIUM);
     }
 

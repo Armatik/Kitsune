@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 07:35+0300\n"
+"POT-Creation-Date: 2026-12-22 07:58+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1111,40 +1111,42 @@ msgstr ""
 msgid "Nothing matches the current filters"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:57 src/vala/ui/comment-composer.vala:83
+#: src/vala/ui/comment-composer.vala:60 src/vala/ui/comment-composer.vala:86
 msgid "Write a comment"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:57
+#: src/vala/ui/comment-composer.vala:60
 #, c-format
 msgid "Reply to %s"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:65
+#: src/vala/ui/comment-composer.vala:68
 msgid "Cancel reply"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:96
+#: src/vala/ui/comment-composer.vala:99
 msgid "Spoiler"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:140
+#: src/vala/ui/comment-composer.vala:106 src/vala/ui/comment-composer.vala:147
+#: src/vala/ui/comment-composer.vala:330
 msgid "Send"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:140
+#: src/vala/ui/comment-composer.vala:106 src/vala/ui/comment-composer.vala:147
+#: src/vala/ui/comment-composer.vala:330
 msgid "Send reply"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:104
+#: src/vala/ui/comment-composer.vala:107
 msgid "Send with Ctrl+Enter"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:302
+#: src/vala/ui/comment-composer.vala:355
 msgid "Comment cannot be empty"
 msgstr ""
 
-#: src/vala/ui/comment-composer.vala:334
+#: src/vala/ui/comment-composer.vala:392
 msgid "Failed to post comment"
 msgstr ""
 

@@ -1511,6 +1511,15 @@ private void test_reply_focus_in_scrolled_page () {
         assert (inner.vadjustment.value == 0 && !comment_cursor_visible (reply));
         assert (reply.buffer.get_selection_bounds (out first, out last));
         assert (first.equal (anchor) && last.equal (end));
+        // Moving focus within the composer does not change its height.
+        // Shift+Tab back into the text still needs to reveal the cursor.
+        var spoiler = find_check_button (box, "Spoiler");
+        assert (spoiler.grab_focus ());
+        assert (box.child_focus (Gtk.DirectionType.TAB_BACKWARD));
+        assert (window.get_focus () == reply);
+        assert (spin_until (() => comment_cursor_visible (reply)));
+        assert (reply.buffer.get_selection_bounds (out first, out last));
+        assert (first.equal (anchor) && last.equal (end));
         keyboard.height_request = 460;
         assert (spin_until (() => viewport.get_height () <= 140 && inside_comments_viewport (reply, viewport)));
         keyboard.visible = false;
@@ -1520,7 +1529,6 @@ private void test_reply_focus_in_scrolled_page () {
         reply.buffer.text = "Unfocused draft";
         spin_for (350);
         assert (viewport.vadjustment.value == 0 && window.get_focus () == null);
-        var spoiler = find_check_button (box, "Spoiler");
         assert (spoiler.grab_focus ());
         assert (!editor_key (spoiler, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
         assert (editor_key (spoiler, Gdk.Key.Escape));

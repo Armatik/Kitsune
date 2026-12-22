@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 07:35+0300\n"
+"POT-Creation-Date: 2026-12-22 07:58+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -1138,42 +1138,44 @@ msgstr "Осталось: <span font_family=\"monospace\">%d:%02d</span>"
 msgid "Nothing matches the current filters"
 msgstr "По текущим фильтрам ничего не найдено"
 
-#: src/vala/ui/comment-composer.vala:57 src/vala/ui/comment-composer.vala:83
+#: src/vala/ui/comment-composer.vala:60 src/vala/ui/comment-composer.vala:86
 msgid "Write a comment"
 msgstr "Написать комментарий"
 
-#: src/vala/ui/comment-composer.vala:57
+#: src/vala/ui/comment-composer.vala:60
 #, c-format
 msgid "Reply to %s"
 msgstr "Ответ · %s"
 
-#: src/vala/ui/comment-composer.vala:65
+#: src/vala/ui/comment-composer.vala:68
 msgid "Cancel reply"
 msgstr "Отменить ответ"
 
-#: src/vala/ui/comment-composer.vala:96
+#: src/vala/ui/comment-composer.vala:99
 msgid "Spoiler"
 msgstr "Спойлер"
 
-#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:140
+#: src/vala/ui/comment-composer.vala:106 src/vala/ui/comment-composer.vala:147
+#: src/vala/ui/comment-composer.vala:330
 msgid "Send"
 msgstr "Отправить"
 
-#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:140
+#: src/vala/ui/comment-composer.vala:106 src/vala/ui/comment-composer.vala:147
+#: src/vala/ui/comment-composer.vala:330
 msgid "Send reply"
 msgstr "Отправить ответ"
 
-#: src/vala/ui/comment-composer.vala:104
+#: src/vala/ui/comment-composer.vala:107
 msgid "Send with Ctrl+Enter"
 msgstr "Отправить (Ctrl+Enter)"
 
-#: src/vala/ui/comment-composer.vala:302
+#: src/vala/ui/comment-composer.vala:355
 msgid "Comment cannot be empty"
 msgstr "Комментарий не может быть пустым"
 
-#: src/vala/ui/comment-composer.vala:334
+#: src/vala/ui/comment-composer.vala:392
 msgid "Failed to post comment"
-msgstr "Не удалось отправить комментарий"
+msgstr "Не удалось отправить"
 
 #: src/vala/ui/comment-row.vala:35
 msgid "Unknown author"

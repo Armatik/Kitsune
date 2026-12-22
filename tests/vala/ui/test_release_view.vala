@@ -206,6 +206,10 @@ private class ReleaseEndpoints : Object {
             return;
         }
         if (path.has_suffix ("/comments")) {
+            if (message.get_method () == "POST") {
+                message.set_status (500, null);
+                return;
+            }
             comment_requests++;
             message.set_status (200, null);
             string body = """{"data":%s,"meta":{"next":null,"has_more":false,"comments_count":%d}}""".printf (
@@ -690,9 +694,28 @@ private void test_reply_above_keyboard () {
     editor.buffer.place_cursor (end);
     assert (spin_until (() => editor.get_height () > 42 && fits_release_view (composer, view)));
     assert (window.get_focus () == editor);
-    window.set_default_size (390, 700);
-    assert (spin_until (() => editor.get_height () >= 150 && fits_release_view (composer, view)));
-    window.destroy ();
+    var send = find_button (composer, "Send");
+    assert (send.grab_focus ());
+    send.clicked ();
+    assert (spin_until (() => has_label (composer, "Failed to post comment") && send.sensitive));
+    var status = find_label (composer, "Failed to post comment");
+    assert (spin_until (() => fits_release_view (status, view) && fits_release_view (send, view) &&
+        fits_release_view (editor, view)));
+    assert (editor.buffer.get_char_count () == 600 && window.get_focus () == editor);
+    var settings = Gtk.Settings.get_default ();
+    int old_dpi = settings.gtk_xft_dpi;
+    try {
+        settings.gtk_xft_dpi = 192 * 1024;
+        assert (spin_until (() => send.icon_name != null && fits_release_view (status, view) &&
+            fits_release_view (send, view) && fits_release_view (editor, view)));
+        assert (editor.buffer.get_char_count () == 600 && window.get_focus () == editor);
+        window.set_default_size (390, 700);
+        assert (spin_until (() => send.label == "Send" && editor.get_height () >= 150 &&
+            fits_release_view (composer, view)));
+    } finally {
+        window.destroy ();
+        settings.gtk_xft_dpi = old_dpi;
+    }
 }
 
 private void test_large_text_comments_fit_phone () {
