@@ -598,13 +598,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
     }
 
     private void cancel_request () {
+        // A refresh replaces the request synchronously. Only its final
+        // result may tell the release page that loading is complete.
         generation++;
         if (request_cancellable != null) {
             request_cancellable.cancel ();
             request_cancellable = null;
-        }
-        if (initial_load_pending) {
-            initial_load_pending = false;
         }
     }
 
@@ -617,6 +616,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
         SignalHandler.disconnect (client.transport, account_handler);
         SignalHandler.disconnect (client.transport, offline_handler);
         cancel_request ();
+        initial_load_pending = false;
         if (composer != null) {
             composer.cancel_pending ();
         }

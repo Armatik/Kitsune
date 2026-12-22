@@ -813,6 +813,38 @@ private void test_watchers_refresh_while_waiting () {
     window.destroy ();
 }
 
+private void test_watchers_session_refresh_while_waiting (bool verifying = false) {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    window.show_release (playable_release ());
+    var page = navigation_view (window).visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    requests.finish (0);
+    requests.finish (1);
+    assert (spin_until (() => page.title == "Ready" && f.transport.scheduler.active == 1));
+    assert (page.watching_release_id == 0 && source.starts == 0);
+
+    // Replacing a guest request also starts a private rating request.
+    // Wait for both, even if cancellation notifies the page synchronously.
+    requests.finish (2);
+    f.transport.token = "fixture-token";
+    if (verifying) {
+        f.transport.set ("account-pending", true);
+        assert (!spin_until (() => source.starts != 0, 60));
+        f.transport.set ("account-pending", false);
+    }
+    assert (spin_until (() => requests.requests.size () == 2));
+    assert (!spin_until (() => source.starts != 0, 60));
+    requests.finish (2);
+    assert (!spin_until (() => source.starts != 0, 60));
+    requests.finish (3);
+    assert (spin_until (() => source.current == 42));
+    assert (source.starts == 1);
+    window.destroy ();
+}
+
 private void test_watchers_follow_visible_page () {
     var f = new WindowSessionFixture ();
     var requests = new WindowReleaseRequests (f.endpoints.server);
@@ -4148,6 +4180,8 @@ public int run_tests (string[] args) {
     Test.add_func ("/window/watchers/rating", () => { test_watchers_wait_for_release (3); });
     Test.add_func ("/window/watchers/failed-refresh", () => { test_watchers_wait_for_release (0, true); });
     Test.add_func ("/window/watchers/failed-comments", () => { test_watchers_wait_for_release (2, true); });
+    Test.add_func ("/window/watchers/session-refresh", () => { test_watchers_session_refresh_while_waiting (); });
+    Test.add_func ("/window/watchers/verification", () => { test_watchers_session_refresh_while_waiting (true); });
     Test.add_func ("/window/watchers/navigation", test_watchers_follow_visible_page);
     Test.add_func ("/window/watchers/refresh", test_watchers_refresh_while_waiting);
     Test.add_func ("/window/watchers/offline", test_watchers_hidden_page_and_offline);

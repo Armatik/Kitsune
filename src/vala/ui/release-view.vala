@@ -377,6 +377,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     // rating before doing optional realtime work. A cache hit is provisional.
     private void check_watching_ready () {
         if (disposed || !deferred_done || release_pending || related_pending ||
+            (client.transport.account_pending && client.transport.token != null && client.transport.token.length > 0) ||
             comments_section.initial_load_pending || own_rating_control.initial_load_pending) {
             return;
         }
