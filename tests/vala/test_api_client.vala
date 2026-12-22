@@ -1330,6 +1330,275 @@ private void test_timecode_batch_limits () {
     }
 }
 
+private void check_contract (AccountContract contract, string? failure_step = null, bool history_only = false) {
+    bool done = false;
+    bool ok = false;
+    contract.inspect.begin (history_only, (obj, result) => {
+        try {
+            contract.inspect.end (result);
+            ok = true;
+        } catch (Error error) {
+            assert (error is IOError.INVALID_DATA || error is Kitsune.ApiError.DECODE);
+        }
+        done = true;
+    });
+    while (!done) {
+        MainContext.default ().iteration (true);
+    }
+    assert (ok == (failure_step == null));
+    if (failure_step != null) {
+        assert (contract.step == failure_step);
+    }
+}
+
+private void test_account_contract_pagination () {
+    try {
+        var fixture = new ApiTestServer ();
+        string pagination = "";
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            string body = """{"data":[],"meta":{"pagination":{""" + pagination + "}}}";
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport);
+        foreach (var invalid in new string[] {
+            """"current_page":"1","total_pages":1""",
+            """"current_page":1,"total_pages":1,"count":3""",
+            """"current_page":1,"total_pages":1,"total":4"""
+        }) {
+            pagination = invalid;
+            check_contract (contract, "history");
+        }
+        assert (fixture.requests.length == 3);
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract pagination fixture failed");
+    }
+}
+
+private void test_account_contract_filter_totals () {
+    try {
+        var fixture = new ApiTestServer ();
+        int scenario = 0;
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            string args = message.get_uri ().get_query () ?? "";
+            bool empty = args.has_suffix ("=yesterday") || args.has_suffix ("=unwatched");
+            string row = empty ? "" : """{"user_id":7,"time":15,"is_watched":true,
+                "release_episode_id":"example","updated_at":"2026-03-01T10:00:00Z"}""";
+            int expected = scenario == 1 ? 1 : 0;
+            string total = empty && scenario == 2 ? "" : ""","total":%d""".printf (empty ? 0 : 1);
+            string body = """{"data":[%s],"meta":{"counts":{"today":1,"yesterday":%d,"week":1,
+                "month":1,"watched":1,"unwatched":%d},"pagination":{"current_page":1,"total_pages":1%s}}}"""
+                .printf (row, expected, expected, total);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport, new DateTime.utc (2026, 3, 1, 13, 0, 0));
+        for (scenario = 0; scenario < 3; scenario++) {
+            check_contract (contract, null, true);
+            assert (contract.results["history.complete_counts"]);
+            assert (!contract.results["history.all_period_samples_available"]);
+            assert (!contract.results["history.both_status_samples_available"]);
+            assert (contract.results["history.period_totals_match_counts"] == (scenario == 0));
+            assert (contract.results["history.status_totals_match_counts"] == (scenario == 0));
+            assert (contract.results["history.status_counts_cover_history"] == (scenario != 1));
+        }
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract filter totals fixture failed");
+    }
+}
+
+private void test_account_contract_field_ownership () {
+    try {
+        var fixture = new ApiTestServer ();
+        bool personal = false;
+        string wrong_owner = "";
+        bool status_partial = false;
+        bool old_today = false;
+        var now = new DateTime.utc (2026, 3, 1, 13, 0, 0);
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            var args = message.get_uri ().get_query () ?? "";
+            int page = args.has_prefix ("page=2&") ? 2 : 1;
+            string body;
+            if (args.contains ("limit=1")) {
+                int uid = wrong_owner != "" && args.has_suffix (wrong_owner) ? 8 : 7;
+                int days = args.has_suffix ("=yesterday") ? -1 : args.has_suffix ("=week") ? -6 :
+                    args.has_suffix ("=month") ? -29 : old_today ? -1 : 0;
+                string status = status_partial ? "" :
+                    (args.has_suffix ("=watched") ? """"is_watched":true,""" : """"is_watched":false,""");
+                body = """{"data":[{"release_episode_id":"filtered","time":10,"user_id":%d,%s
+                       "updated_at":"%sT12:00:00Z"}],"meta":{"pagination":{"current_page":1,"total_pages":1,"total":1}}}"""
+                       .printf (uid, status, now.add_days (days).format ("%Y-%m-%d"));
+            } else {
+                // An aggregate with a score key does not identify a personal
+                // rating. The explicit personal field is only on page two.
+                body = """{"data":[{"release_episode_id":"e-%d","time":10,"is_watched":false,
+                       "updated_at":"2026-03-01T10:00:00Z","release_episode":{"id":"e-%d","release":{"id":42,%s"rating":{
+                       "score":7,"votes":1,"distribution":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":1,"8":0,"9":0,"10":0}}}}}],
+                       "meta":{"counts":{},"pagination":{"current_page":%d,"total_pages":2,"total":2}}}"""
+                       .printf (page, page, personal && page == 2 ? """"own_rating":{"release_id":42,"score":7},""" : "", page);
+            }
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        fixture.server.add_handler ("/anime/releases/42/rating", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, """{"release_id":42,"score":7}""".data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport, now);
+        check_contract (contract);
+        assert (!contract.results["history.known_personal_rating_fields"]);
+        assert (contract.results["history.counts"] && !contract.results["history.complete_counts"]);
+        assert (!contract.results["history.descending_sample"]);
+        assert (contract.results["history.period_sample_within_utc_bounds"]);
+        assert (contract.results["history.all_period_samples_available"]);
+        assert (contract.results["history.both_status_samples_available"]);
+        assert (contract.results["history.status_sample_matches"]);
+        assert (!contract.results["timecodes.nonempty_sample"]);
+
+        personal = true;
+        status_partial = true;
+        old_today = true;
+        check_contract (contract);
+        assert (contract.results["history.known_personal_rating_fields"]);
+        assert (!contract.results["history.period_sample_within_utc_bounds"]);
+        assert (!contract.results["history.status_sample_matches"]);
+
+        wrong_owner = "=month";
+        check_contract (contract, "period filters");
+        wrong_owner = "=unwatched";
+        check_contract (contract, "status filters");
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract field fixture failed");
+    }
+}
+
+private void test_account_contract_timecodes () {
+    try {
+        var fixture = new ApiTestServer ();
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                """{"data":[],"meta":{"pagination":{"current_page":1,"total_pages":1,"total":0}}}""".data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport);
+        foreach (var invalid in new string[] {
+            """[{"updated_at":"2026-01-03T02:01:00Z"}]""",
+            """[{"episode_id":"test","time":2,"is_watched":false,"user_id":8}]""",
+            """[["first",-2,false,12]]""",
+            """[["first",3,"true",12]]""",
+            """[["first",3,false],["first",4,true]]"""
+        }) {
+            fixture.timecodes_response = invalid;
+            check_contract (contract, "timecodes");
+        }
+        fixture.timecodes_response = """[{"release_episode_id":"test","time":2.5,"is_watched":false,"updated_at":12},
+                                      ["other",60,true,"invalid"]]""";
+        check_contract (contract);
+        assert (contract.results["timecodes.objects"] && contract.results["timecodes.tuples"]);
+        assert (contract.results["timecodes.numeric_timestamp"] && contract.results["timecodes.unrecognized_timestamp"]);
+        assert (!contract.results["history.status_sample_matches"]);
+        assert (!contract.results["history.all_period_samples_available"] && !contract.results["history.both_status_samples_available"]);
+        assert (!contract.results["history.nonempty_sample"] && !contract.results.contains ("rating.response_decoded"));
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract timecode fixture failed");
+    }
+}
+
+private void test_account_contract_is_read_only () {
+    try {
+        var fixture = new ApiTestServer ();
+        int history_requests = 0;
+        int rating_requests = 0;
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            history_requests++;
+            var args = message.get_uri ().get_query () ?? "";
+            int page = args.has_prefix ("page=2&") ? 2 : 1;
+            string body = args.contains ("limit=1")
+                ? """{"data":[],"meta":{"pagination":{"current_page":1,"total_pages":0,"total":0}}}"""
+                : """{"data":[{"release_episode_id":"example-%d","time":10,"is_watched":false,
+                     "updated_at":"2026-01-03T02:01:0%dZ","release_episode":{"id":"example-%d",
+                     "release":{"id":42,"name":{"main":"Do not report"},"rating":{"votes":5,
+                     "distribution":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":5,"8":0,"9":0,"10":0}}}}}],
+                     "meta":{"pagination":{"current_page":%d,"total_pages":2,"total":2}}}"""
+                     .printf (page, 3 - page, page, page);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        fixture.server.add_handler ("/anime/releases/42/rating", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            rating_requests++;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                """{"release_id":42,"score":7}""".data);
+        });
+        fixture.timecodes_response = """[["first",50,false],["other",0,true,"2026-01-01T01:00:00Z"]]""";
+        fixture.collections_response = """[[42,"WATCHING"],[42,"WATCHED"]]""";
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport);
+        check_contract (contract);
+        assert (history_requests == 8 && rating_requests == 1);
+        assert (fixture.requests.length == 3);
+        assert (fixture.requests[0] == "GET /accounts/users/me/profile");
+        assert (fixture.requests[1] == "GET /accounts/users/me/views/timecodes");
+        assert (fixture.requests[2] == "GET /accounts/users/me/collections/ids");
+        assert (contract.results["profile.accepted"]);
+        assert (contract.results["history.nested_release"]);
+        assert (contract.results["history.rating_field"]);
+        assert (!contract.results["history.known_personal_rating_fields"]);
+        assert (contract.results["history.descending_sample"]);
+        assert (contract.results["history.second_page_checked"]);
+        assert (!contract.results["history.period_sample_available"]);
+        assert (contract.results["timecodes.timestamp_slot_present"]);
+        assert (contract.results["timecodes.iso_timestamp"]);
+        assert (!contract.results["timecodes.numeric_timestamp"]);
+        assert (!contract.results["timecodes.unrecognized_timestamp"]);
+        assert (contract.results["timecodes.rows_without_timestamp"]);
+        assert (contract.results["collections.multiple_statuses_observed"]);
+
+        check_contract (contract, null, true);
+        assert (history_requests == 16 && rating_requests == 1 && fixture.requests.length == 4);
+        assert (fixture.requests[3] == "GET /accounts/users/me/profile");
+        assert (contract.results["history.second_page_checked"]);
+        foreach (var key in contract.results.get_keys ()) {
+            assert (key.has_prefix ("history.") || key == "profile.accepted");
+        }
+        fixture.server.add_handler ("/accounts/users/me/profile", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            message.set_status (403, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+        });
+        bool done = false;
+        bool rejected = false;
+        contract.inspect.begin (false, (obj, result) => {
+            try { contract.inspect.end (result); }
+            catch (Error error) { rejected = error is Kitsune.ApiError.AUTHORIZATION; }
+            done = true;
+        });
+        while (!done) {
+            MainContext.default ().iteration (true);
+        }
+        assert (rejected && contract.step == "profile" && contract.results.size () == 0);
+        assert (history_requests == 16 && rating_requests == 1 && fixture.requests.length == 4);
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 private void test_delete_timecodes_wire_surface () {
     try {
         var endpoints = new ViewApiEndpoints ();
@@ -1399,6 +1668,11 @@ public int main (string[] args) {
     Test.add_func ("/api-client/delete-timecodes-wire", test_delete_timecodes_wire_surface);
     Test.add_func ("/api-client/timecode-batch-limits", test_timecode_batch_limits);
     Test.add_func ("/api-client/membership-receipts", test_membership_receipts);
+    Test.add_func ("/api-client/account-contract-read-only", test_account_contract_is_read_only);
+    Test.add_func ("/api-client/account-contract-pagination", test_account_contract_pagination);
+    Test.add_func ("/api-client/account-contract-filter-totals", test_account_contract_filter_totals);
+    Test.add_func ("/api-client/account-contract-fields", test_account_contract_field_ownership);
+    Test.add_func ("/api-client/account-contract-timecodes", test_account_contract_timecodes);
     Test.add_func ("/api-client/own-rating-wire", test_own_rating_wire_surface);
     Test.add_func ("/api-client/own-rating-validation-errors", test_own_rating_validation_and_errors);
     Test.add_func ("/api-client/own-rating-cancellation", test_own_rating_cancellation);
