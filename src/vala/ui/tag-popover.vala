@@ -15,6 +15,7 @@ namespace Kitsune {
         private Gtk.ListBoxRow[] rows = {};
         private string[] row_haystacks = {};
         private ulong tags_handler = 0;
+        private bool server_actions_available = true;
 
         public TagPopover (int release_id, Library library) {
             this.release_id = release_id;
@@ -72,6 +73,14 @@ namespace Kitsune {
             base.dispose ();
         }
 
+        public void set_server_actions_available (bool available) {
+            if (server_actions_available == available) {
+                return;
+            }
+            server_actions_available = available;
+            populate ();
+        }
+
         private void populate () {
             var child = list.get_first_child ();
             while (child != null) {
@@ -104,8 +113,10 @@ namespace Kitsune {
                 } else {
                     row.add_prefix (TagStyle.create_color_circle (tag.icon_value, 22));
                 }
+                bool synced = tag.id == "favorites" || CollectionRegistry.find_by_tag (tag.id) != null;
                 var check = new Gtk.CheckButton () {
                     active = member_ids.contains (tag.id),
+                    sensitive = !synced || server_actions_available,
                     valign = Gtk.Align.CENTER
                 };
                 string tag_id = tag.id;
@@ -120,6 +131,11 @@ namespace Kitsune {
         }
 
         private void on_tag_toggled (string tag_id, bool activating) {
+            bool synced = tag_id == "favorites" || CollectionRegistry.find_by_tag (tag_id) != null;
+            if (synced && !server_actions_available) {
+                populate ();
+                return;
+            }
             if (activating && CollectionRegistry.find_by_tag (tag_id) != null) {
                 var snapshot = library.tags_snapshot ();
                 string? previous = snapshot == null

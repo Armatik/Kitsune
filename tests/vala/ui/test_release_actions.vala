@@ -313,6 +313,69 @@ private void test_exact_limit_atomic_replacement () {
     }
 }
 
+private void test_download_guards (string condition) {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url, "test", 150);
+        var directory = File.new_for_path (DirUtils.make_tmp ("kitsune-download-XXXXXX"));
+        var destination = seed_destination (directory, "existing.bin", "sentinel".data);
+        string endpoint = "/length/17";
+        var caller = new Cancellable ();
+        uint watchdog = 0;
+        if (condition == "closed") {
+            transport.close ();
+        } else if (condition == "partial" || condition == "empty") {
+            endpoint = condition == "partial" ? "/status/206" : "/status/200";
+        } else if (condition == "timeout") {
+            endpoint = "/slow";
+            watchdog = Timeout.add (800, () => {
+                watchdog = 0;
+                caller.cancel ();
+                return Source.REMOVE;
+            });
+        } else if (condition == "rate-limit") {
+            endpoint = "/status/429";
+        } else if (condition == "session-change" || condition == "close-in-flight") {
+            endpoint = "/held";
+            fixture.server.add_handler (endpoint, (server, message, path, query) => {
+                if (condition == "close-in-flight") {
+                    transport.close ();
+                } else {
+                    transport.token = "next-session";
+                }
+                message.set_status (200, null);
+                message.set_response ("application/octet-stream", Soup.MemoryUse.COPY, "obsolete".data);
+            });
+        }
+        var result = run_download (transport, endpoint, destination, caller);
+        if (watchdog != 0) {
+            Source.remove (watchdog);
+        }
+        fixture.release_delayed ();
+        assert (result.failed && !result.completed);
+        assert (!transport.offline && !caller.is_cancelled ());
+        if (condition == "timeout") {
+            assert (result.error is IOError.TIMED_OUT);
+        } else if (condition == "closed" || condition == "session-change" || condition == "close-in-flight") {
+            assert (result.error is IOError.CANCELLED);
+        } else if (condition == "rate-limit") {
+            assert (result.error is Kitsune.ApiError.RATE_LIMIT && transport.retry_after_seconds > 0);
+            var retry = run_download (transport, "/length/17", destination);
+            assert (retry.error is Kitsune.ApiError.RATE_LIMIT && fixture.requests.length == 1);
+        }
+        if (condition == "closed") {
+            assert (fixture.requests.length == 0);
+        }
+        assert_sentinel (destination);
+        assert (contains_only_destination (directory, destination));
+        transport.close ();
+        destination.delete ();
+        directory.delete ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 private void test_failures_preserve_destination () {
     try {
         var fixture = new ApiTestServer ();
@@ -320,6 +383,7 @@ private void test_failures_preserve_destination () {
         var directory = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-release-actions-XXXXXX"));
         string[] paths = {
             "/status/500",
+            "/truncated",
             "/length/%lld".printf (LIMIT + 1),
             "/chunked-oversize",
             "/missing-length-oversize",
@@ -426,6 +490,13 @@ private class FailingColorWriteOperations : Object, Kitsune.AtomicFileOperations
 
 public int main (string[] args) {
     Test.init (ref args);
+    Test.add_func ("/release-actions/download-closed", () => { test_download_guards ("closed"); });
+    Test.add_func ("/release-actions/download-partial", () => { test_download_guards ("partial"); });
+    Test.add_func ("/release-actions/download-empty", () => { test_download_guards ("empty"); });
+    Test.add_func ("/release-actions/download-timeout", () => { test_download_guards ("timeout"); });
+    Test.add_func ("/release-actions/download-session-change", () => { test_download_guards ("session-change"); });
+    Test.add_func ("/release-actions/download-close-in-flight", () => { test_download_guards ("close-in-flight"); });
+    Test.add_func ("/release-actions/download-rate-limit", () => { test_download_guards ("rate-limit"); });
     Gtk.init ();
     Adw.init ();
     GLib.Intl.setlocale (GLib.LocaleCategory.ALL, "C");

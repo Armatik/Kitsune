@@ -1718,7 +1718,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             adult_policy_handler = 0;
         }
         if (adult_policy != null) {
-            adult_policy.dispose ();
+            adult_policy.close ();
             adult_policy = null;
         }
         if (library != null) {

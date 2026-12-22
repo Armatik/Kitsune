@@ -77,6 +77,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private ulong adult_policy_handler = 0;
     private string episodes_view_mode = "list";
     private TagPopover? tag_popover = null;
+    private Gtk.Button? favorite_button = null;
     private ReleaseRatingSection rating_section = new ReleaseRatingSection ();
     private OwnRatingControl? own_rating_control = null;
     private Gtk.Box rating_summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) {
@@ -114,8 +115,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private uint torrent_magnet_generation = 0;
     private bool deferred_done = false;
     private bool narrow_mode = false;
-    private uint refresh_generation = 0;
-    private uint poster_generation = 0;
+    private Cancellable poster_cancel = new Cancellable ();
+    private Cancellable images_cancel = new Cancellable ();
     private uint refresh_timer = 0;
     private bool disposed = false;
     private ulong accent_style_handler = 0;
@@ -123,7 +124,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private ulong accent_glass_handler = 0;
     private ulong accent_fade_handler = 0;
     private ulong accent_mobile_handler = 0;
-    private uint accent_generation = 0;
     private GLib.Cancellable? accent_cancellable = null;
     private Adw.TimedAnimation? accent_fade_anim = null;
     private RgbPoint[] accent_colors = {};
@@ -141,17 +141,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                         MagnetLauncher? magnet_launcher = null,
                         TorrentActions? torrent_actions = null,
                         AdultContentPolicy? adult_policy = null) {
-        Release resolved = release;
-        if (library != null) {
-            var cached = library.release_cache.get (resolved.id);
-            if (cached != null) {
-                try {
-                    resolved = new Release.from_json (cached);
-                } catch (CoreError error) {
-                }
-            }
-        }
-        Object (title: resolved.name.main, release: resolved, client: client,
+        var meta = library == null ? null : library.search_index.get_release_meta (release.id);
+        string cached_title = meta == null ? "" : meta.name.main;
+        Object (title: cached_title == "" ? release.name.main : cached_title, release: release, client: client,
                 image_loader: image_loader, library: library,
                 settings: settings, preview_image_loader: preview_image_loader,
                 torrent_window: torrent_window, magnet_launcher: magnet_launcher,
@@ -161,7 +153,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     construct {
         home_btn.visible = false;
         if (settings == null) {
-            settings = new GLib.Settings ("net.armatik.Kitsune");
+            settings = new GLib.Settings (ApplicationProfile.ID);
         }
         if (preview_image_loader == null) {
             preview_image_loader = image_loader;
@@ -180,6 +172,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             tag_split_btn.popover = tag_popover;
         }
         setup_episodes_controls ();
+        account_handler = client.transport.notify["account-pending"].connect (apply_library_availability);
+        token_handler = client.transport.notify["token"].connect (apply_library_availability);
+        offline_handler = client.transport.notify["offline"].connect (apply_library_availability);
         comments_page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         comments_section = new Kitsune.CommentsSection (client, release.id, image_loader);
         comments_section.comments_count_changed.connect ((count) => {
@@ -203,9 +198,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             }
         }
         setup_tabs ();
-        own_rating_control = new OwnRatingControl (client, release, image_loader);
+        own_rating_control = new OwnRatingControl (client, release, image_loader,
+            library == null ? null : library.rating_history);
         connect_own_rating_toast (own_rating_control, this);
         connect_own_rating_login (own_rating_control, this);
+        connect_own_rating_release (own_rating_control, this);
         rating_summary.append (rating_section);
         rating_summary.append (own_rating_control);
         populate_release ();
@@ -219,7 +216,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         realize.connect (on_realize);
         shown.connect (on_shown);
         if (release.poster != null && release.poster.length > 0) {
-            load_poster.begin (release.poster);
+            load_poster (this, release.poster);
         }
     }
 
@@ -228,6 +225,18 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             return;
         }
         disposed = true;
+        if (account_handler != 0) {
+            GLib.SignalHandler.disconnect (client.transport, account_handler);
+            account_handler = 0;
+        }
+        if (token_handler != 0) {
+            GLib.SignalHandler.disconnect (client.transport, token_handler);
+            token_handler = 0;
+        }
+        if (offline_handler != 0) {
+            GLib.SignalHandler.disconnect (client.transport, offline_handler);
+            offline_handler = 0;
+        }
         comments_page.remove (comments_section);
         comments_section.dispose ();
         if (adult_policy_handler != 0 && adult_policy != null) {
@@ -235,7 +244,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             adult_policy_handler = 0;
         }
         related_posters = new GLib.GenericArray<RelatedPoster> ();
-        poster_generation++;
+        poster_cancel.cancel ();
+        images_cancel.cancel ();
         cancel_requests ();
         cancel_torrent_actions ();
         cancel_accent ();
@@ -352,12 +362,12 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (release.episodes.length == 0) {
             episodes_spinner.visible = true;
         }
-        refresh ();
+        // CommentsSection already requested the first page at construction.
+        start_refresh (true);
         load_related ();
     }
 
     private void cancel_requests () {
-        refresh_generation++;
         if (request_cancellable != null) {
             request_cancellable.cancel ();
             request_cancellable = null;
@@ -379,61 +389,107 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     public void refresh () {
-        cancel_requests ();
         comments_section.refresh ();
-        uint generation = refresh_generation;
-        var cancellable = new GLib.Cancellable ();
-        request_cancellable = cancellable;
+        start_refresh (false);
+    }
+
+    private void start_refresh (bool initial) {
+        cancel_requests ();
+        request_cancellable = new GLib.Cancellable ();
         clear_refresh_error ();
+        related_spinner.visible = false;
         if (release.episodes.length == 0) {
             episodes_spinner.visible = true;
         } else {
             header_spinner.visible = true;
         }
-        client.get_release_raw.begin (release.alias.length > 0 ? release.alias : release.id.to_string (), cancellable,
-            (source, result) => {
-                if (generation != refresh_generation) {
+        var request = new ReleaseRequest ();
+        request.loaded.connect (display_release);
+        request.failed.connect (show_refresh_error);
+        request.fetch.begin (client, library == null ? null : library.release_cache,
+            release.id, release.alias, initial && release.episodes.length == 0, request_cancellable);
+    }
+
+    private void display_release (Release updated, bool cached) {
+        release = updated;
+        title = updated.name.main;
+        populate_release ();
+        load_poster_if_needed ();
+        if (!cached) {
+            show_refresh_done ();
+        }
+    }
+
+    // Only the reader and cache survive an await. Signal targets are the
+    // page's methods and disconnect when the page releases its subscription.
+    private class ReleaseRequest : Object {
+        public signal void loaded (Release release, bool cached);
+        public signal void failed ();
+
+        internal async void fetch (ApiClient client, ReleaseCache? cache, int id,
+                                   string alias, bool read_cache, Cancellable cancel) {
+            uint64 cache_generation = cache != null ? cache.generation : 0;
+            if (read_cache && cache != null) {
+                var cached = yield cache.get_async (id, cancel);
+                if (cancel.is_cancelled ()) {
                     return;
                 }
-                try {
-                    var raw = client.get_release_raw.end (result);
-                    var updated = new Release.from_json (raw);
-                    if (library != null) {
-                        try {
-                            library.release_cache.save (updated.id, raw);
-                        } catch (GLib.Error error) {
-                        }
-                    }
-                    release = updated;
-                    title = release.name.main;
-                    populate_release ();
-                    load_poster_if_needed ();
-                    show_refresh_done ();
-                } catch (GLib.Error error) {
-                    if (!(error is ApiError) || ((ApiError) error).code != ApiError.CANCELLED) {
-                        show_refresh_error ();
+                if (cached != null) {
+                    try {
+                        loaded (new Release.from_json (cached), true);
+                    } catch (CoreError error) {
+                        // Ignore a malformed cache entry and refresh from the API.
                     }
                 }
-            });
+            }
+            try {
+                var document = yield client.get_release_document (alias.length > 0 ? alias : id.to_string (), cancel);
+                if (cancel.is_cancelled ()) {
+                    return;
+                }
+                var updated = new Release.from_json (document.root);
+                if (updated.id != id || updated.id <= 0) {
+                    throw new ApiError.DECODE ("Unexpected release");
+                }
+                loaded (updated, false);
+                if (!cancel.is_cancelled () && cache != null && cache_generation == cache.generation) {
+                    try {
+                        yield cache.save_async (id, document, cancel);
+                    } catch (Error error) {
+                        // The release remains usable even with a read-only cache.
+                    }
+                }
+            } catch (Error error) {
+                // Session changes can invalidate a response while the page
+                // remains open. Stop its spinner and offer an explicit retry.
+                if (!cancel.is_cancelled ()) {
+                    failed ();
+                }
+            }
+        }
     }
 
     private void load_related () {
         related_spinner.visible = true;
-        uint generation = refresh_generation;
-        var cancellable = request_cancellable;
-        client.get_franchise_for_release.begin (release.id, cancellable, (source, result) => {
-            related_spinner.visible = false;
-            if (generation != refresh_generation) {
+        fetch_related (this, client, release.id, request_cancellable);
+    }
+
+    private static void fetch_related (ReleaseView view, ApiClient client, int id, Cancellable cancel) {
+        var reference = WeakRef (view);
+        client.get_franchise_for_release.begin (id, cancel, (source, result) => {
+            var target = reference.get () as ReleaseView;
+            if (target == null || target.disposed || cancel.is_cancelled ()) {
                 return;
             }
+            target.related_spinner.visible = false;
             try {
                 var franchise = client.get_franchise_for_release.end (result);
                 if (franchise == null) {
-                    remove_tab ("related");
+                    target.remove_tab ("related");
                     return;
                 }
-                populate_related (franchise);
-                add_tab ("related");
+                target.populate_related (franchise);
+                target.add_tab ("related");
             } catch (ApiError error) {
             }
         });
@@ -547,6 +603,16 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         });
     }
 
+    private static void connect_own_rating_release (OwnRatingControl control, ReleaseView view) {
+        var weak_view = GLib.WeakRef (view);
+        control.release_activated.connect ((release) => {
+            var target = weak_view.get () as ReleaseView;
+            if (target != null && !target.disposed) {
+                target.related_activated (release);
+            }
+        });
+    }
+
     private static void connect_genre_button (Gtk.Button button, ReleaseView view, Genre genre) {
         var weak_view = GLib.WeakRef (view);
         button.clicked.connect (() => {
@@ -597,13 +663,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 }
                 var card = new EpisodePreviewCard (preview_image_loader);
                 card.set_episode (episode, pos, settings.get_boolean ("blur-unwatched-episodes"));
-                var weak_view = GLib.WeakRef (this);
-                card.episode_activated.connect ((activated) => {
-                    var target = weak_view.get () as ReleaseView;
-                    if (target != null) {
-                        target.episode_activated (target.release, activated);
-                    }
-                });
+                card.episode_activated.connect (on_card_activated);
                 episodes_grid.append (card);
             }
             return;
@@ -668,6 +728,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
     }
 
+    private void on_card_activated (Episode episode) {
+        episode_activated (release, episode);
+    }
+
     private static void connect_episode_row (Adw.ActionRow row, ReleaseView view, Episode episode) {
         var weak_view = GLib.WeakRef (view);
         row.activated.connect (() => {
@@ -712,14 +776,20 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             row.add_prefix (avatar);
             team_list.append (row);
             if (member.avatar != null && member.avatar.length > 0) {
-                image_loader.load_with.begin (member.avatar, null, (source, result) => {
-                    var texture = image_loader.load_with.end (result);
-                    if (texture != null) {
-                        avatar.custom_image = texture;
-                    }
-                });
+                load_avatar (image_loader, member.avatar, avatar, images_cancel);
             }
         }
+    }
+
+    private static void load_avatar (ImageLoader loader, string url, Adw.Avatar avatar, Cancellable cancel) {
+        var reference = WeakRef (avatar);
+        loader.load_with.begin (url, cancel, (source, result) => {
+            var texture = loader.load_with.end (result);
+            var target = reference.get () as Adw.Avatar;
+            if (texture != null && target != null && !cancel.is_cancelled ()) {
+                target.custom_image = texture;
+            }
+        });
     }
 
     private void populate_torrents () {
@@ -885,7 +955,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             });
             related_list.append (row);
             if (!current) {
-                row.activated.connect (() => related_activated (related));
+                connect_related_row (row, this, related);
             }
             if (related.poster != null && related.poster.length > 0) {
                 var spinner = new Adw.Spinner () {
@@ -896,17 +966,30 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                     visible = true
                 };
                 overlay.add_overlay (spinner);
-                load_related_poster (image_loader, related.poster, picture, spinner);
+                load_related_poster (image_loader, related.poster, picture, spinner, images_cancel);
             }
         }
     }
 
+    private static void connect_related_row (Adw.ActionRow row, ReleaseView view, Release release) {
+        var reference = WeakRef (view);
+        row.activated.connect (() => {
+            var target = reference.get () as ReleaseView;
+            if (target != null && !target.disposed) {
+                target.related_activated (release);
+            }
+        });
+    }
+
     private static void load_related_poster (ImageLoader image_loader, string url,
-            Gtk.Picture picture, Adw.Spinner spinner) {
+            Gtk.Picture picture, Adw.Spinner spinner, Cancellable cancel) {
         var picture_ref = GLib.WeakRef (picture);
         var spinner_ref = GLib.WeakRef (spinner);
-        image_loader.load_with.begin (url, null, (source, result) => {
+        image_loader.load_with.begin (url, cancel, (source, result) => {
             var texture = image_loader.load_with.end (result);
+            if (cancel.is_cancelled ()) {
+                return;
+            }
             var target_spinner = spinner_ref.get () as Adw.Spinner;
             if (target_spinner != null) {
                 target_spinner.visible = false;
@@ -936,28 +1019,34 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         return string.joinv (" • ", parts);
     }
 
-    private async void load_poster (string url) {
-        uint generation = ++poster_generation;
-        var texture = yield image_loader.load (url);
-        if (disposed || generation != poster_generation || release.poster != url) {
-            return;
-        }
-        if (texture != null) {
-            poster.paintable = texture;
-            bg_poster.paintable = texture;
-            bg_wrapper.queue_draw ();
-            accent_poster_pending = true;
-            refresh_accent ();
-        }
+    private static void load_poster (ReleaseView view, string url) {
+        var reference = WeakRef (view);
+        var cancel = view.poster_cancel;
+        var loader = view.image_loader;
+        loader.load_with.begin (url, cancel, (source, result) => {
+            var texture = loader.load_with.end (result);
+            var target = reference.get () as ReleaseView;
+            if (target == null || target.disposed || cancel.is_cancelled () || target.release.poster != url) {
+                return;
+            }
+            if (texture != null) {
+                target.poster.paintable = texture;
+                target.bg_poster.paintable = texture;
+                target.bg_wrapper.queue_draw ();
+                target.accent_poster_pending = true;
+                target.refresh_accent ();
+            }
+        });
     }
 
     private void load_poster_if_needed () {
-        poster_generation++;
+        poster_cancel.cancel ();
+        poster_cancel = new Cancellable ();
         poster.paintable = null;
         bg_poster.paintable = null;
         accent_poster_pending = false;
         if (release.poster != null && release.poster.length > 0) {
-            load_poster.begin (release.poster);
+            load_poster (this, release.poster);
         } else {
             refresh_accent ();
         }
@@ -969,7 +1058,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (torrent_actions != null) {
             return torrent_actions;
         }
-        return new TorrentActions (torrent_window, magnet_launcher);
+        return new TorrentActions (torrent_window ?? get_root () as Gtk.Window, magnet_launcher);
     }
 
     protected virtual async bool download_torrent (TorrentActions actions, Torrent torrent,
@@ -1059,7 +1148,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void cancel_accent () {
-        accent_generation++;
         if (accent_cancellable != null) {
             accent_cancellable.cancel ();
             accent_cancellable = null;
@@ -1147,26 +1235,29 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (texture == null) {
             return;
         }
-        uint generation = accent_generation;
-        var cancellable = new GLib.Cancellable ();
-        accent_cancellable = cancellable;
-        int points = accent_points ();
-        new AccentColorExtractor ().extract.begin (texture, points, cancellable,
-            (source, result) => {
-                if (disposed || generation != accent_generation) {
-                    return;
-                }
-                accent_cancellable = null;
-                try {
-                    var colors = new AccentColorExtractor ().extract.end (result);
-                    accent_colors = colors;
-                    accent_colors_ready = true;
-                    store_accent_colors (colors);
-                    apply_accent (true);
-                } catch (GLib.Error error) {
-                    // Failure leaves the classic page usable.
-                }
-            });
+        accent_cancellable = new Cancellable ();
+        extract_colors (this, texture, accent_points (), accent_cancellable);
+    }
+
+    private static void extract_colors (ReleaseView view, Gdk.Texture texture, int points, Cancellable cancel) {
+        var reference = WeakRef (view);
+        var extractor = new AccentColorExtractor ();
+        extractor.extract.begin (texture, points, cancel, (source, result) => {
+            var target = reference.get () as ReleaseView;
+            if (target == null || target.disposed || target.accent_cancellable != cancel) {
+                return;
+            }
+            target.accent_cancellable = null;
+            try {
+                var colors = extractor.extract.end (result);
+                target.accent_colors = colors;
+                target.accent_colors_ready = true;
+                target.store_accent_colors (colors);
+                target.apply_accent (true);
+            } catch (GLib.Error error) {
+                // Failure leaves the classic page usable.
+            }
+        });
     }
 
     private void store_accent_colors (RgbPoint[] colors) {
@@ -1337,10 +1428,18 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         if (refresh_timer != 0) {
             GLib.Source.remove (refresh_timer);
         }
-        refresh_timer = GLib.Timeout.add (3000, () => {
-            refresh_timer = 0;
-            header_check.opacity = 0;
-            return GLib.Source.REMOVE;
+        refresh_timer = hide_refresh_check_later (this);
+    }
+
+    private static uint hide_refresh_check_later (ReleaseView view) {
+        var reference = WeakRef (view);
+        return Timeout.add (3000, () => {
+            var target = reference.get () as ReleaseView;
+            if (target != null && !target.disposed) {
+                target.refresh_timer = 0;
+                target.header_check.opacity = 0;
+            }
+            return Source.REMOVE;
         });
     }
 
@@ -1611,9 +1710,19 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 box.append (new Gtk.Label (TagStyle.display_name (tag)));
                 tag_pill = new Gtk.Button () { child = box, css_classes = { "pill", "release-chip" } };
             }
-            tag_pill.clicked.connect (() => { tag_pill_clicked (tag); });
+            connect_tag_pill (tag_pill, this, tag);
             tag_pills_wrap.append (tag_pill);
         }
+    }
+
+    private static void connect_tag_pill (Gtk.Button pill, ReleaseView view, Tag tag) {
+        var reference = WeakRef (view);
+        pill.clicked.connect (() => {
+            var target = reference.get () as ReleaseView;
+            if (target != null && !target.disposed) {
+                target.tag_pill_clicked (tag);
+            }
+        });
     }
 
     private void setup_episodes_controls () {
@@ -1705,12 +1814,49 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         apply_library_availability ();
     }
 
+    private ulong account_handler;
+    private ulong token_handler;
+    private ulong offline_handler;
+
+
+    private bool synced_actions_unavailable () {
+        return (library != null && !library.writer.allows_synced_writes ()) ||
+            (client.transport.offline && client.transport.token != null && client.transport.token.length > 0);
+    }
+
+    private static Gtk.Button? find_favorite_button (Gtk.Widget root) {
+        for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+            var button = child as Gtk.Button;
+            if (button != null) {
+                return button;
+            }
+            var found = find_favorite_button (child);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
     private void apply_library_availability () {
         bool has_library = library != null;
+        bool synced_available = !synced_actions_unavailable ();
         tag_split_btn.visible = has_library;
+        tag_split_btn.sensitive = has_library;
+        if (favorite_button == null) {
+            favorite_button = find_favorite_button (tag_split_btn);
+        }
+        if (favorite_button != null) {
+            favorite_button.sensitive = has_library && synced_available;
+        } else {
+            tag_split_btn.sensitive = has_library && synced_available;
+        }
+        if (tag_popover != null) {
+            tag_popover.set_server_actions_available (synced_available);
+        }
         episodes_mark_box.visible = has_library;
         for (var child = episodes_mark_box.get_first_child (); child != null; child = child.get_next_sibling ()) {
-            child.sensitive = has_library;
+            child.sensitive = has_library && synced_available;
         }
     }
 
@@ -1765,7 +1911,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void on_mark_all_watched () {
-        if (library == null) {
+        if (library == null || synced_actions_unavailable ()) {
             return;
         }
         if (!library.mark_all_watched (release)) {
@@ -1774,7 +1920,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void on_unmark_all () {
-        if (library == null) {
+        if (library == null || synced_actions_unavailable ()) {
             return;
         }
         ConfirmationDialog.confirm (get_root () as Gtk.Window,
@@ -1782,11 +1928,23 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             GLib.ngettext (
                 "Progress for %d episode will be removed, including partially watched positions. This cannot be undone.",
                 "Progress for all %d episodes will be removed, including partially watched positions. This cannot be undone.",
-                release.episodes.length).printf (release.episodes.length), () => {
-                if (library.unmark_all (release)) {
-                    maybe_suggest_remove_from_watched ();
-                }
-            });
+                release.episodes.length).printf (release.episodes.length), confirm_unmark (this));
+    }
+
+    private static ConfirmCallback confirm_unmark (ReleaseView view) {
+        var reference = WeakRef (view);
+        uint64 generation = view.client.transport.token_generation;
+        var selected = view.release;
+        return () => {
+            var target = reference.get () as ReleaseView;
+            if (target == null || target.disposed || target.synced_actions_unavailable () ||
+                generation != target.client.transport.token_generation || selected.id != target.release.id) {
+                return;
+            }
+            if (target.library.unmark_all (selected)) {
+                target.maybe_suggest_remove_from_watched ();
+            }
+        };
     }
 
     private void maybe_suggest_remove_from_watched () {
@@ -1807,10 +1965,22 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             button_label = _("Remove"),
             timeout = 15
         };
-        toast.button_clicked.connect (() => {
-            library.set_membership ("watched", release.id, false);
-        });
+        connect_remove_watched (this, toast);
         toast_requested (toast);
+    }
+
+    private static void connect_remove_watched (ReleaseView view, Adw.Toast toast) {
+        var reference = WeakRef (view);
+        uint64 generation = view.client.transport.token_generation;
+        int id = view.release.id;
+        toast.button_clicked.connect (() => {
+            var target = reference.get () as ReleaseView;
+            if (target == null || target.disposed || target.synced_actions_unavailable () ||
+                generation != target.client.transport.token_generation || id != target.release.id) {
+                return;
+            }
+            target.library.set_membership ("watched", id, false);
+        });
     }
 
     [GtkCallback]
@@ -1820,7 +1990,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
 
     [GtkCallback]
     private void on_favorite_clicked () {
-        if (library == null) {
+        if (library == null || synced_actions_unavailable ()) {
             return;
         }
         library.toggle_favorite (release.id);
