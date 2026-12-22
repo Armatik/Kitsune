@@ -290,10 +290,11 @@ private void test_retry_after_later_page_failure_reloads_failed_page () {
     endpoints.fail_page = 2;
     var view = catalog_view (endpoints);
     var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
-    var adjustment = grid.get_scrolled_window ().get_vadjustment ();
-    uint value_changed_id = GLib.Signal.lookup ("value-changed", typeof (Gtk.Adjustment));
-    GLib.SignalHandler.block_matched (adjustment, GLib.SignalMatchType.ID, value_changed_id, 0, null, null, null);
     var window = show_view (view, 800, 700);
+    // Page one may fill the viewport before GTK reports the new allocation.
+    // Ask for page two explicitly, regardless of automatic prefetch timing.
+    assert (spin_until (() => card_count (view) == 12));
+    grid.scroll_near_end ();
     assert (spin_until (() => find_button (view, "Retry") != null));
     assert (endpoints.pages.length == 2);
     assert (endpoints.pages[1] == 2);
