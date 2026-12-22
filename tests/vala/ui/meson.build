@@ -99,6 +99,7 @@ endif
 
 vala_own_rating_control_tests = executable('vala-own-rating-control-tests',
   'test_own_rating_control.vala',
+  store_test_utils_mirror,
   dependencies: kitsune_vala_dep,
 )
 

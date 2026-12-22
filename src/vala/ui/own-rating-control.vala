@@ -18,26 +18,37 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     public signal void toast_requested (Adw.Toast toast);
     public signal void login_requested ();
+    public signal void release_activated (Release release);
 
     private ApiClient client;
     private Release release;
     private ImageLoader image_loader;
+    private RatingHistoryStore? rating_history;
     private int release_id;
     private int? own_score = null;
     private bool narrow = false;
     private bool disposed = false;
     private uint request_generation = 0;
+    private ulong history_handler;
+    private ulong token_handler;
+    private ulong account_handler;
+    private ulong offline_handler;
+    private uint editor_generation;
+    private bool saving;
     private GLib.Cancellable? request_cancellable = null;
     private Gtk.Button summary_button;
     private Gtk.Image summary_star;
     private Gtk.Label summary_label;
     private Adw.Dialog? editor_dialog = null;
+    private DesktopRatingEditor? active_desktop;
 
-    public OwnRatingControl (Kitsune.ApiClient client, Release release, ImageLoader image_loader) {
+    public OwnRatingControl (Kitsune.ApiClient client, Release release, ImageLoader image_loader,
+                             RatingHistoryStore? rating_history = null) {
         Object (orientation: Gtk.Orientation.HORIZONTAL);
         this.client = client;
         this.release = release;
         this.image_loader = image_loader;
+        this.rating_history = rating_history;
         this.release_id = release.id;
         if (!css_registered) {
             var provider = new Gtk.CssProvider ();
@@ -60,10 +71,63 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         };
         summary_button.clicked.connect (show_editor);
         append (summary_button);
-        bool authenticated = client.transport.token != null && client.transport.token.length > 0;
+        if (rating_history != null) {
+            history_handler = rating_history.changed.connect (on_history_changed);
+        }
+        token_handler = client.transport.notify["token"].connect (on_session_changed);
+        account_handler = client.transport.notify["account-pending"].connect (on_session_changed);
+        offline_handler = client.transport.notify["offline"].connect (update_offline_state);
+        on_session_changed ();
+    }
+
+    private bool signed_in () {
+        return client.transport.token != null && client.transport.token.length > 0;
+    }
+
+    private bool verified () {
+        return signed_in () && !client.transport.account_pending;
+    }
+
+    private void reset_session () {
+        cancel_request ();
+        saving = false;
+        close_editor ();
         render_score (null);
-        if (authenticated) {
-            load_rating ();
+        update_offline_state ();
+    }
+
+    private void on_session_changed () {
+        reset_session ();
+        if (verified ()) {
+            if (rating_history != null) {
+                render_score (rating_history.score_for (release_id));
+            }
+            load_rating (this);
+        }
+    }
+
+    private void on_history_changed (int id, int previous, int current) {
+        if (id == 0) {
+            // The account owner may still be changing. Do not fetch until
+            // SessionManager has published the verified token.
+            reset_session ();
+        } else if (id == release_id && verified () && !rating_history.is_writing (id)) {
+            render_score (rating_history.score_for (id));
+        }
+    }
+
+    private void update_offline_state () {
+        bool available = verified () && !client.transport.offline && !saving;
+        summary_button.sensitive = !signed_in () || available;
+        var dialog = editor_dialog;
+        if (dialog == null) {
+            return;
+        }
+        var mobile = dialog.child as MobileRatingEditor;
+        if (mobile != null) {
+            mobile.set_server_actions_available (available);
+        } else if (active_desktop != null) {
+            active_desktop.set_server_actions_available (available);
         }
     }
 
@@ -75,27 +139,42 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         close_editor ();
     }
 
-    private void load_rating () {
-        cancel_request ();
-        uint generation = request_generation;
-        var cancellable = new GLib.Cancellable ();
-        request_cancellable = cancellable;
-        var weak_control = GLib.WeakRef (this);
-        client.get_own_rating.begin (release_id, cancellable, (source, result) => {
+    private static void load_rating (OwnRatingControl control) {
+        var history = control.rating_history;
+        int id = control.release_id;
+        if (history != null && history.is_writing (id)) {
+            return;
+        }
+        uint generation = control.request_generation;
+        uint64 token_generation = control.client.transport.token_generation;
+        uint64 revision = history == null ? 0 : history.revision_for (id);
+        var cancellable = new Cancellable ();
+        control.request_cancellable = cancellable;
+        var weak_control = WeakRef (control);
+        control.client.get_own_rating.begin (id, cancellable, (source, result) => {
             var target = weak_control.get () as OwnRatingControl;
             if (target != null) {
-                target.on_rating_loaded (result, generation, cancellable);
+                target.on_rating_loaded (result, generation, token_generation, revision);
             }
         });
     }
 
-    private void on_rating_loaded (GLib.AsyncResult result, uint generation, GLib.Cancellable cancellable) {
-        if (disposed || generation != request_generation) {
+    private void on_rating_loaded (AsyncResult result, uint generation, uint64 token_generation, uint64 revision) {
+        if (disposed || !verified () || generation != request_generation ||
+            client.transport.token_generation != token_generation) {
             return;
         }
         request_cancellable = null;
         try {
             var rating = client.get_own_rating.end (result);
+            try {
+                if (rating_history != null && !rating_history.apply_remote (release, rating.score, revision)) {
+                    return;
+                }
+            } catch (Error error) {
+                // A read-only local cache does not invalidate a server reply.
+                debug ("Could not update local rating history (%s:%d)", error.domain.to_string (), error.code);
+            }
             render_score (rating.score);
         } catch (ApiError error) {
             if (error.code != ApiError.CANCELLED) {
@@ -104,67 +183,90 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         }
     }
 
-    private void select_score (int score) {
-        save_score (score, own_score != null && own_score == score);
-    }
-
     private void save_score (int score, bool deleting) {
-        if (disposed || client.transport.token == null || client.transport.token.length == 0) {
+        if (disposed || saving || !verified () || client.transport.offline ||
+            (rating_history != null && rating_history.is_writing (release_id))) {
             return;
         }
         int? previous = own_score;
+        int? desired = deleting ? null : (int?) score;
         close_editor ();
         cancel_request ();
-        uint generation = request_generation;
-        var cancellable = new GLib.Cancellable ();
-        request_cancellable = cancellable;
-        if (deleting) {
-            render_score (null);
-        } else {
-            render_score (score);
-        }
-        var weak_control = GLib.WeakRef (this);
-        if (deleting) {
-            client.clear_own_rating.begin (release_id, cancellable, (source, result) => {
-                var target = weak_control.get () as OwnRatingControl;
-                if (target != null) {
-                    target.on_delete_finished (result, generation, previous);
-                }
-            });
-        } else {
-            client.set_own_rating.begin (release_id, score, cancellable, (source, result) => {
-                var target = weak_control.get () as OwnRatingControl;
-                if (target != null) {
-                    target.on_set_finished (result, generation, previous);
-                }
-            });
-        }
+        saving = true;
+        update_offline_state ();
+        render_score (desired);
+        submit (this, previous, desired);
     }
 
-    private void on_set_finished (GLib.AsyncResult result, uint generation, int? previous) {
-        if (disposed || generation != request_generation) {
-            return;
+    // A confirmed action outlives the page that initiated it. The callback
+    // owns the request and its store, but does not keep a GTK tree alive.
+    private static void submit (OwnRatingControl control, int? previous, int? desired) {
+        var weak_control = WeakRef (control);
+        var client = control.client;
+        var release = control.release;
+        var history = control.rating_history;
+        uint generation = control.request_generation;
+        uint64 token_generation = client.transport.token_generation;
+        uint64 revision = 0;
+        if (history != null) {
+            try {
+                revision = history.begin_write (release, desired);
+            } catch (Error error) {
+                debug ("Could not checkpoint local rating (%s:%d)", error.domain.to_string (), error.code);
+                history = null;
+            }
         }
-        request_cancellable = null;
-        try {
-            var saved = client.set_own_rating.end (result);
-            render_score (saved.score);
-        } catch (ApiError error) {
-            restore_failed_score (previous, error);
-        }
+        write_rating.begin (client, release.id, desired, (source, result) => {
+            OwnRating? saved = null;
+            ApiError? failure = null;
+            try {
+                saved = write_rating.end (result);
+            } catch (ApiError error) {
+                failure = (owned) error;
+            }
+            if (client.transport.account_pending || client.transport.token_generation != token_generation) {
+                if (history != null) {
+                    history.abandon_write (release.id, revision);
+                }
+                return;
+            }
+            bool applied = true;
+            if (history != null && (failure is ApiError.TIMEOUT || failure is ApiError.TRANSPORT ||
+                                    failure is ApiError.CANCELLED || failure is ApiError.DECODE ||
+                                    failure is ApiError.SIZE || failure is ApiError.HTTP_SERVER)) {
+                // The server might have accepted a request whose reply was
+                // lost. Keep the intent for a GET, without repeating a POST.
+                history.abandon_write (release.id, revision);
+            } else if (history != null) {
+                try {
+                    applied = history.finish_write (release, revision, saved != null,
+                        saved == null ? null : saved.score);
+                } catch (Error error) {
+                    debug ("Could not update local rating history (%s:%d)", error.domain.to_string (), error.code);
+                }
+            }
+            var target = weak_control.get () as OwnRatingControl;
+            if (target == null || target.disposed || generation != target.request_generation) {
+                return;
+            }
+            target.saving = false;
+            target.update_offline_state ();
+            if (!applied) {
+                return;
+            }
+            if (failure != null) {
+                target.restore_failed_score (previous, failure);
+            } else {
+                target.render_score (saved.score);
+            }
+        });
     }
 
-    private void on_delete_finished (GLib.AsyncResult result, uint generation, int? previous) {
-        if (disposed || generation != request_generation) {
-            return;
+    private static async OwnRating write_rating (ApiClient client, int id, int? desired) throws ApiError {
+        if (desired == null) {
+            return yield client.clear_own_rating (id);
         }
-        request_cancellable = null;
-        try {
-            var cleared = client.clear_own_rating.end (result);
-            render_score (cleared.score);
-        } catch (ApiError error) {
-            restore_failed_score (previous, error);
-        }
+        return yield client.set_own_rating (id, desired);
     }
 
     private void restore_failed_score (int? previous, ApiError error) {
@@ -187,6 +289,16 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     private void render_score (int? score) {
         own_score = score;
+        if (active_desktop != null) {
+            active_desktop.set_confirmed_score (score);
+        } else if (editor_dialog != null && editor_dialog.child is MobileRatingEditor) {
+            var mobile = (MobileRatingEditor) editor_dialog.child;
+            bool focused = editor_dialog.get_focus () == mobile.initial_focus ();
+            mobile.set_confirmed_score (score);
+            if (focused && editor_dialog.get_focus () != mobile.initial_focus ()) {
+                editor_dialog.set_focus (mobile.initial_focus ());
+            }
+        }
         summary_label.label = score == null ? "—" : score.to_string ();
         summary_button.remove_css_class ("rating-summary-low");
         summary_button.remove_css_class ("rating-summary-neutral");
@@ -216,7 +328,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         if (disposed) {
             return;
         }
-        if (client.transport.token == null || client.transport.token.length == 0) {
+        if (!signed_in ()) {
             var toast = new Adw.Toast (_("Sign in to rate releases")) {
                 button_label = _("Sign in")
             };
@@ -224,16 +336,24 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             toast_requested (toast);
             return;
         }
-        if (editor_dialog != null) {
+        if (!verified () || client.transport.offline || saving || editor_dialog != null) {
             return;
         }
+        editor_generation++;
         Gtk.Widget editor;
         if (narrow) {
             var mobile_editor = new MobileRatingEditor (release, image_loader, own_score);
             connect_mobile_editor (this, mobile_editor);
             editor = mobile_editor;
         } else {
-            editor = editor_widget ();
+            var desktop_editor = new DesktopRatingEditor (release, image_loader, own_score, rating_history);
+            active_desktop = desktop_editor;
+            connect_desktop_editor (this, desktop_editor);
+            editor = new Gtk.ScrolledWindow () {
+                child = desktop_editor,
+                propagate_natural_width = true,
+                propagate_natural_height = true
+            };
         }
         var dialog = new Adw.Dialog () {
             child = editor,
@@ -241,28 +361,43 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
                 ? Adw.DialogPresentationMode.BOTTOM_SHEET
                 : Adw.DialogPresentationMode.FLOATING
         };
+        if (narrow) {
+            // Adw.Dialog otherwise focuses the first carousel page (no
+            // rating), which also changes the initial selection.
+            dialog.set_focus (((MobileRatingEditor) editor).initial_focus ());
+        } else {
+            dialog.content_width = 900;
+            dialog.content_height = 610;
+        }
         editor_dialog = dialog;
+        update_offline_state ();
         connect_dialog_closed (dialog, this);
         dialog.present (this);
     }
 
+    // A closing dialog can still emit a signal during its animation.
+    private bool current_editor (uint generation) {
+        return !disposed && editor_dialog != null && editor_generation == generation;
+    }
+
     private static void connect_mobile_editor (OwnRatingControl control, MobileRatingEditor editor) {
-        var weak_control = GLib.WeakRef (control);
+        var weak_control = WeakRef (control);
+        uint generation = control.editor_generation;
         editor.score_confirmed.connect ((score) => {
             var target = weak_control.get () as OwnRatingControl;
-            if (target != null) {
+            if (target != null && target.current_editor (generation)) {
                 target.save_score (score, false);
             }
         });
         editor.remove_requested.connect (() => {
             var target = weak_control.get () as OwnRatingControl;
-            if (target != null && target.own_score != null) {
+            if (target != null && target.current_editor (generation) && target.own_score != null) {
                 target.save_score (target.own_score, true);
             }
         });
         editor.dismiss_requested.connect (() => {
             var target = weak_control.get () as OwnRatingControl;
-            if (target != null) {
+            if (target != null && target.current_editor (generation)) {
                 target.close_editor ();
             }
         });
@@ -278,99 +413,37 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         });
     }
 
-    private Gtk.Widget editor_widget () {
-        var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 8) {
-            margin_top = 12,
-            margin_bottom = 12,
-            margin_start = 12,
-            margin_end = 12
-        };
-        var response = new Gtk.Label ("") { halign = Gtk.Align.CENTER };
-        content.append (response);
-        var stars = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
-            halign = Gtk.Align.CENTER,
-            homogeneous = true
-        };
-        content.append (stars);
-        for (int score = 1; score <= 10; score++) {
-            var button = new Gtk.Button.with_label ("★") {
-                tooltip_text = _("Rate %d").printf (score),
-                css_classes = { "flat" },
-                width_request = 24,
-                focusable = true
-            };
-            stars.append (button);
-            connect_star (this, button, score, response);
-        }
-        preview_score (own_score, response);
-        return content;
-    }
-
-    private static void connect_star (OwnRatingControl control, Gtk.Button button, int score, Gtk.Label response) {
-        var weak_control = GLib.WeakRef (control);
-        var weak_response = GLib.WeakRef (response);
-        button.clicked.connect (() => {
+    private static void connect_desktop_editor (OwnRatingControl control, DesktopRatingEditor editor) {
+        var weak_control = WeakRef (control);
+        uint generation = control.editor_generation;
+        editor.score_confirmed.connect ((score) => {
             var target = weak_control.get () as OwnRatingControl;
-            if (target != null) {
-                target.select_score (score);
+            if (target != null && target.current_editor (generation)) {
+                target.save_score (score, false);
             }
         });
-        var motion = new Gtk.EventControllerMotion ();
-        motion.enter.connect (() => {
-            var label = weak_response.get () as Gtk.Label;
-            if (label != null) {
-                preview_score (score, label);
-            }
-        });
-        motion.leave.connect (() => {
+        editor.remove_requested.connect (() => {
             var target = weak_control.get () as OwnRatingControl;
-            var label = weak_response.get () as Gtk.Label;
-            if (target != null && label != null) {
-                preview_score (target.own_score, label);
+            if (target != null && target.current_editor (generation) && target.own_score != null) {
+                target.save_score (target.own_score, true);
             }
         });
-        button.add_controller (motion);
-        var focus = new Gtk.EventControllerFocus ();
-        focus.enter.connect (() => {
-            var label = weak_response.get () as Gtk.Label;
-            if (label != null) {
-                preview_score (score, label);
-            }
-        });
-        focus.leave.connect (() => {
+        editor.release_activated.connect ((release) => {
             var target = weak_control.get () as OwnRatingControl;
-            var label = weak_response.get () as Gtk.Label;
-            if (target != null && label != null) {
-                preview_score (target.own_score, label);
+            if (target != null && target.current_editor (generation)) {
+                target.close_editor ();
+                target.release_activated (release);
             }
         });
-        button.add_controller (focus);
-    }
-
-    private static void preview_score (int? score, Gtk.Label response) {
-        response.label = score == null ? "" : "%d/10 · %s".printf (score, response_for_score (score));
-    }
-
-    private static string response_for_score (int score) {
-        switch (score) {
-        case 1: return _("Terrible");
-        case 2: return _("Very bad");
-        case 3: return _("Bad");
-        case 4: return _("Poor");
-        case 5: return _("Average");
-        case 6: return _("Fair");
-        case 7: return _("Good");
-        case 8: return _("Very good");
-        case 9: return _("Great");
-        default: return _("Masterpiece");
-        }
     }
 
     private static void connect_dialog_closed (Adw.Dialog dialog, OwnRatingControl control) {
         var weak_control = GLib.WeakRef (control);
+        var weak_dialog = GLib.WeakRef (dialog);
         dialog.closed.connect (() => {
             var target = weak_control.get () as OwnRatingControl;
-            if (target != null && target.editor_dialog == dialog) {
+            if (target != null && target.editor_dialog == weak_dialog.get ()) {
+                target.active_desktop = null;
                 target.editor_dialog = null;
             }
         });
@@ -388,6 +461,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     private void close_editor () {
         var dialog = editor_dialog;
+        active_desktop = null;
         editor_dialog = null;
         if (dialog != null) {
             if (dialog.get_mapped ()) {
@@ -403,6 +477,22 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             return;
         }
         disposed = true;
+        if (history_handler != 0) {
+            SignalHandler.disconnect (rating_history, history_handler);
+            history_handler = 0;
+        }
+        if (token_handler != 0) {
+            SignalHandler.disconnect (client.transport, token_handler);
+            token_handler = 0;
+        }
+        if (account_handler != 0) {
+            SignalHandler.disconnect (client.transport, account_handler);
+            account_handler = 0;
+        }
+        if (offline_handler != 0) {
+            GLib.SignalHandler.disconnect (client.transport, offline_handler);
+            offline_handler = 0;
+        }
         cancel_request ();
         close_editor ();
         base.dispose ();

@@ -186,6 +186,36 @@ private void test_neighbor_selection_is_preview_only_until_confirm () {
     assert (confirmed == 8 && removed == 0);
 }
 
+private void test_offline_disables_confirmation_but_preserves_preview () {
+    var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), 7);
+    int confirmed = 0;
+    editor.score_confirmed.connect ((score) => { confirmed = score; });
+    editor.set_server_actions_available (false);
+    var score = mobile_score_button (editor, 8);
+    var confirm = mobile_find_button (editor, "Set rating");
+    assert (score.sensitive);
+    assert (!confirm.sensitive);
+    score.clicked ();
+    confirm.clicked ();
+    assert (confirmed == 0);
+    assert (score.has_css_class ("rating-score-selected"));
+    editor.set_server_actions_available (true);
+    assert (confirm.sensitive);
+    confirm.clicked ();
+    assert (confirmed == 8);
+}
+
+private void test_offline_unrated_confirmation_still_dismisses () {
+    var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), null);
+    int dismissed = 0;
+    editor.dismiss_requested.connect (() => { dismissed++; });
+    editor.set_server_actions_available (false);
+    var confirm = mobile_find_button (editor, "Do not rate");
+    assert (confirm.sensitive);
+    confirm.clicked ();
+    assert (dismissed == 1);
+}
+
 private void test_unrated_placeholder_dismisses_without_mutation () {
     var editor = new Kitsune.MobileRatingEditor (mobile_release (), mobile_image_loader (), null);
     int confirmed = 0;
@@ -332,11 +362,15 @@ private void test_carousel_scales_smoothly_with_position () {
     var second = mobile_score_button (editor, 2);
     bool intermediate_seen = false;
     carousel.notify["position"].connect (() => {
-        if (carousel.position > 1.4 && carousel.position < 1.6) {
+        double progress = carousel.position - 1.0;
+        if (progress > 0.05 && progress < 0.95) {
             intermediate_seen = true;
-            assert (first.width_request > 56 && first.width_request < 104);
-            assert (second.width_request > 56 && second.width_request < 104);
-            assert ((first.width_request - second.width_request).abs () <= 2);
+            // A frame clock need not land exactly at the midpoint. Both
+            // diameters must follow the actual, complementary distances.
+            assert (first.width_request == (int) Math.lround (104 - 48 * progress));
+            assert (second.width_request == (int) Math.lround (56 + 48 * progress));
+            assert (first.height_request == first.width_request);
+            assert (second.height_request == second.width_request);
         }
     });
     second.clicked ();
@@ -446,6 +480,8 @@ public int main (string[] args) {
     Test.add_func ("/mobile-rating/details-fallback", test_release_details_and_poster_fallback);
     Test.add_func ("/mobile-rating/empty-poster-preview", test_empty_poster_uses_nonempty_preview);
     Test.add_func ("/mobile-rating/preview-confirm", test_neighbor_selection_is_preview_only_until_confirm);
+    Test.add_func ("/mobile-rating/offline-preview", test_offline_disables_confirmation_but_preserves_preview);
+    Test.add_func ("/mobile-rating/offline-unrated-dismiss", test_offline_unrated_confirmation_still_dismisses);
     Test.add_func ("/mobile-rating/unrated-placeholder", test_unrated_placeholder_dismisses_without_mutation);
     Test.add_func ("/mobile-rating/placeholder-removes-existing", test_placeholder_removes_existing_rating);
     Test.add_func ("/mobile-rating/color-ranges", test_score_color_ranges);
