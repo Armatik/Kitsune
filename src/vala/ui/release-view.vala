@@ -133,6 +133,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private bool initial_refresh_started = false;
     private bool narrow_mode = false;
     private Cancellable poster_cancel = new Cancellable ();
+    private bool poster_loading;
     private Cancellable images_cancel = new Cancellable ();
     private uint refresh_timer = 0;
     private bool disposed = false;
@@ -460,10 +461,17 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private void display_release (Release updated, bool cached) {
-        release = updated;
-        title = updated.name.main;
-        populate_release ();
-        load_poster_if_needed ();
+        // An identical network response confirms the provisional document.
+        // Leave the active widgets, scroll position and image transfers alone.
+        if (release != updated) {
+            bool same_poster = release.poster == updated.poster;
+            release = updated;
+            title = updated.name.main;
+            populate_release ();
+            if (!same_poster || (!poster_loading && poster.paintable == null)) {
+                load_poster_if_needed ();
+            }
+        }
         if (!cached) {
             release_pending = false;
             show_refresh_done ();
@@ -480,14 +488,18 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         internal async void fetch (ApiClient client, ReleaseCache? cache, int id,
                                    string alias, bool read_cache, Cancellable cancel) {
             uint64 cache_generation = cache != null ? cache.generation : 0;
+            Bytes? cached_bytes = null;
+            Release? provisional = null;
             if (read_cache && cache != null) {
-                var cached = yield cache.get_async (id, cancel);
+                var cached = yield cache.get_document (id, cancel);
                 if (cancel.is_cancelled ()) {
                     return;
                 }
                 if (cached != null) {
                     try {
-                        loaded (new Release.from_json (cached), true);
+                        provisional = new Release.from_json (cached.root);
+                        cached_bytes = cached.bytes;
+                        loaded (provisional, true);
                     } catch (CoreError error) {
                         // Ignore a malformed cache entry and refresh from the API.
                     }
@@ -496,6 +508,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             try {
                 var document = yield client.get_release_document (alias.length > 0 ? alias : id.to_string (), cancel);
                 if (cancel.is_cancelled ()) {
+                    return;
+                }
+                if (provisional != null && id > 0 && cached_bytes.compare (document.bytes) == 0) {
+                    loaded (provisional, false);
                     return;
                 }
                 var updated = new Release.from_json (document.root);
@@ -1153,6 +1169,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private static void load_poster (ReleaseView view, string url) {
+        view.poster_loading = true;
         var reference = WeakRef (view);
         var cancel = view.poster_cancel;
         var loader = view.image_loader;
@@ -1162,6 +1179,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             if (target == null || target.disposed || cancel.is_cancelled () || target.release.poster != url) {
                 return;
             }
+            target.poster_loading = false;
             if (texture != null) {
                 target.poster.paintable = texture;
                 target.bg_poster.paintable = texture;
@@ -1175,6 +1193,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private void load_poster_if_needed () {
         poster_cancel.cancel ();
         poster_cancel = new Cancellable ();
+        poster_loading = false;
         poster.paintable = null;
         bg_poster.paintable = null;
         accent_poster_pending = false;

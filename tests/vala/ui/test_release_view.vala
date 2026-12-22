@@ -1840,6 +1840,36 @@ private void test_close_after_success () {
     StoreTest.remove_tree (File.new_for_path (directory));
 }
 
+private void test_unchanged_response_keeps_widgets () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.held_path = "/anime/releases/fixture-release";
+    endpoints.release_json = FULL_RELEASE_JSON.replace ("episode-1", "00000000-0000-0000-0000-000000000001");
+    try {
+        var folder = library.paths.cache_dir.get_child ("releases");
+        if (!folder.query_exists ()) {
+            folder.make_directory_with_parents ();
+        }
+        folder.get_child ("42.json").replace_contents (endpoints.release_json.data, null,
+            false, FileCreateFlags.NONE, null);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var bare = release_from_json ("""{"id":42,"alias":"fixture-release","name":{"main":"Bare"}}""");
+    var view = new Kitsune.ReleaseView (bare, client, test_image_loader (), library);
+    var window = show_view (view);
+    assert (spin_until (() => endpoints.held_message != null && view.release.episodes.length == 2));
+    var title = find_label (view, "Fixture English");
+    assert (title != null && view.watching_release_id == 0);
+    endpoints.finish_held_request ();
+    assert (spin_until (() => view.watching_release_id == 42));
+    assert (find_label (view, "Fixture English") == title);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
 private void test_cache_read_on_construct_and_save_on_refresh () {
     var directory = StoreTest.make_directory ();
     var library = make_library (directory);
@@ -2082,6 +2112,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/hidden-refresh", () => { exercise_refresh_while_open (false); });
     Test.add_func ("/release-view/refresh-after-switch", () => { exercise_refresh_while_open (true); });
     Test.add_func ("/release-view/close-after-success", test_close_after_success);
+    Test.add_func ("/release-view/cache-unchanged", test_unchanged_response_keeps_widgets);
     Test.add_func ("/release-view/cache", test_cache_read_on_construct_and_save_on_refresh);
     Test.add_func ("/release-view/collection-move-toast", test_collection_move_toast);
     Test.add_func ("/release-view/zero-id-positions-refresh", test_zero_id_positions_refreshes_progress_and_blur);
