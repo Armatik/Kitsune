@@ -24,6 +24,8 @@ GStreamer player. This development build uses a separate settings profile.
 
 %prep
 %setup
+# Meson rejects files dated in the future when the build host clock lags.
+find . -type f -newermt now -exec touch {} +
 
 %build
 %meson -Dprofile=development

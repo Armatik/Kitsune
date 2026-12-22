@@ -6,7 +6,8 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/src" "$tmp/home"
-git archive HEAD | tar -xf - -C "$tmp/src"
+# Use the runner clock even if the commit timestamp is ahead of it.
+git archive HEAD | tar -xmf - -C "$tmp/src"
 chown -R nobody:nobody "$tmp"
 (
     cd "$tmp/src"
