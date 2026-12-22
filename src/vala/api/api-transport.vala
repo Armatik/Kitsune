@@ -426,6 +426,12 @@ namespace Kitsune {
                     (job.child.is_cancelled () || error is IOError.CANCELLED))) {
                     throw new ApiError.CANCELLED ("Request cancelled");
                 }
+#if ANDROID
+                if (!offline) {
+                    warning ("API connection failed (%s:%d, timeout=%s)", error.domain.to_string (),
+                             error.code, timed_out.to_string ());
+                }
+#endif
                 if (sequence >= network_observation) {
                     network_observation = sequence;
                     if (retry_after_seconds == 0) {

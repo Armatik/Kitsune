@@ -31,6 +31,7 @@ namespace Kitsune {
         // All pixbuf loaders are built in. Avoid repeatedly probing for a module cache.
         Environment.set_variable ("GDK_PIXBUF_MODULE_FILE", "/dev/null", true);
 
+        g_io_openssl_load (null);
         // Android indexes CA files with a different name hash than OpenSSL 3.
         var cert_dir = "/apex/com.android.conscrypt/cacerts";
         if (!FileUtils.test (cert_dir, FileTest.IS_DIR)) {
@@ -47,10 +48,11 @@ namespace Kitsune {
             }
             var path = Path.build_filename (Environment.get_user_cache_dir (), "system-ca.pem");
             FileUtils.set_contents (path, bundle.str);
-            Environment.set_variable ("SSL_CERT_FILE", path, true);
-        } catch (FileError error) {
-            warning ("Could not load Android CA certificates: %s", error.message);
+            // Android may ignore OpenSSL's SSL_CERT_FILE environment override.
+            var database = TlsFileDatabase.new (path);
+            TlsBackend.get_default ().set_default_database (database);
+        } catch (Error error) {
+            warning ("Could not load Android CA certificates (%s:%d)", error.domain.to_string (), error.code);
         }
-        g_io_openssl_load (null);
     }
 }
