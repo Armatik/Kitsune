@@ -1232,62 +1232,19 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void do_play_episode (Kitsune.Release release, Kitsune.Episode episode) {
         if (settings == null) { return; }
 #if ANDROID
-        if (!android_player_open) { play_android.begin (release, episode); }
+        if (active_player_view != null) { return; }
+        var surface = get_surface ();
+        if (surface == null) { return; }
+        var backend = new AndroidPlayer (surface);
 #else
-        var view = new Kitsune.PlayerView (release, episode, library, sync, settings, player_backend);
+        var backend = player_backend;
+#endif
+        var view = new Kitsune.PlayerView (release, episode, library, sync, settings, backend);
         view.toast_requested.connect (add_toast);
         active_player_view = view;
         active_player = view.player_backend;
         nav_view.push (view);
-#endif
     }
-
-#if ANDROID
-    private bool android_player_open;
-
-    [CCode (cname = "kitsune_android_play_async", finish_name = "kitsune_android_play_finish",
-            cheader_filename = "player.h")]
-    private static extern async int launch_player (Gdk.Surface surface, string url, int seconds)
-        throws GLib.Error;
-
-    private async void play_android (Release release, Episode episode) {
-        string? url = episode.hls_url (settings.get_string ("preferred-quality"));
-        var surface = get_surface ();
-        if (url == null || surface == null) {
-            add_toast (new Adw.Toast (_("No playable stream for this episode")));
-            return;
-        }
-
-        uint64 epoch = sync != null ? sync.epoch : 0;
-        int uid = sync != null ? sync.current_uid () : 0;
-        double saved = library != null ? library.positions.get_position (release.id, episode.ordinal) : 0;
-        int result;
-        android_player_open = true;
-        try {
-            result = yield launch_player (surface, url, saved > 5 && saved < int.MAX / 1000 ? (int) saved : 0);
-        } catch (GLib.Error e) {
-            result = -2;
-        } finally {
-            android_player_open = false;
-        }
-        if (result < -1) {
-            add_toast (new Adw.Toast (_("Playback error: %s").printf (_("No playable stream for this episode"))));
-            return;
-        }
-        if (library == null || (sync != null && sync.late_completion (epoch, uid))) {
-            return;
-        }
-        if (result == -1 || (episode.duration > 0 && WatchPositions.is_completed (result, episode.duration))) {
-            library.mark_completed (release.id, episode.ordinal, episode.id, release);
-        } else if (result > 5) {
-            double current = library.positions.get_position (release.id, episode.ordinal);
-            if (current == saved || (current != -1 && current < result)) {
-                library.save_position (release.id, episode.ordinal, result, episode.id, release);
-            }
-        }
-        if (sync != null && result != 0) { sync.flush_timecodes (release.id); }
-    }
-#endif
 
     private void stop_active_player () {
         if (active_player == null) { return; }

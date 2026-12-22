@@ -70,23 +70,50 @@ sed -e 's/<manifest /<manifest package="net.armatik.kitsune" /' \
     -e 's/org.gtk.android.RuntimeApplication/net.armatik.kitsune.KitsuneApplication/' \
     -e 's/android:allowBackup="true"/android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="false"/' \
     -e '/<application /i\  <uses-permission android:name="android.permission.INTERNET"/>' \
-    -e '/<application /a\    <activity android:name="net.armatik.kitsune.PlayerActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:enableOnBackInvokedCallback="true"/>' \
+    -e '/<application /i\  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>' \
     "$src/AndroidManifest.xml" > "$tmp/AndroidManifest.xml"
 
+# No Gradle merger. ExoPlayer is the only runtime AAR with resources.
+mkdir -p /work/media3 "$tmp/libs"
+while read -r hash path; do
+    repo=https://dl.google.com/dl/android/maven2
+    if [[ $path == com/* ]]; then repo=https://repo.maven.apache.org/maven2; fi
+    name=${path##*/}
+    file=/work/media3/$name
+    if [[ ! -f $file ]]; then
+        curl --retry 3 -fsSL "$repo/$path" -o "$tmp/$name"
+        echo "$hash  $tmp/$name" | sha256sum -c -
+        mv "$tmp/$name" "$file"
+    fi
+    echo "$hash  $file" | sha256sum -c -
+    case $name in
+        *.aar) unzip -p "$file" classes.jar > "$tmp/libs/${name%.aar}.jar" ;;
+        *.jar) cp "$file" "$tmp/libs/" ;;
+    esac
+    if [[ $name == media3-exoplayer-[0-9]*.aar ]]; then
+        unzip -q "$file" 'res/*' -d "$tmp/exoplayer"
+    fi
+done < "$aux/media3.lock"
+
 aapt2 compile --dir "$src/res" -o "$tmp/res.zip"
+aapt2 compile --dir "$tmp/exoplayer/res" -o "$tmp/exoplayer.zip"
 aapt2 link -I "$jar" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 31 \
     --target-sdk-version 36 --version-code 20000 --version-name 2.0.0 \
-    -A "$src/assets" -o "$tmp/base.apk" "$tmp/res.zip"
-javac --release 11 -cp "$jar:/work/annotation.jar" -d "$tmp/classes" \
-    "$src"/java/org/gtk/android/*.java "$aux"/*.java "$aux"/player/*.java
+    --java "$tmp/gen" --extra-packages androidx.media3.exoplayer \
+    -A "$src/assets" -o "$tmp/base.apk" "$tmp/res.zip" "$tmp/exoplayer.zip"
+javac --release 11 -cp "$jar:/work/annotation.jar:$tmp/libs/*" -d "$tmp/classes" \
+    "$tmp/gen/androidx/media3/exoplayer/R.java" \
+    "$src"/java/org/gtk/android/*.java "$aux"/*.java "$aux"/player/VideoLayer.java
 jar cf "$tmp/classes.jar" -C "$tmp/classes" .
-d8 --min-api 31 --lib "$jar" --classpath /work/annotation.jar --output "$tmp" "$tmp/classes.jar"
+d8 --min-api 31 --lib "$jar" --classpath /work/annotation.jar --output "$tmp" \
+    "$tmp/classes.jar" "$tmp"/libs/*.jar
 python3 - "$tmp" "$src" <<'PY'
 from pathlib import Path
 import sys, zipfile
 tmp, src = map(Path, sys.argv[1:])
 with zipfile.ZipFile(tmp/'base.apk', 'a', compression=zipfile.ZIP_DEFLATED) as apk:
-    apk.write(tmp/'classes.dex', 'classes.dex')
+    for dex in sorted(tmp.glob('classes*.dex')):
+        apk.write(dex, dex.name)
     for lib in sorted((src/'jniLibs/arm64-v8a').glob('lib*.so')):
         apk.write(lib, 'lib/arm64-v8a/'+lib.name)
 PY

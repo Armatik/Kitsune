@@ -5,6 +5,7 @@ namespace Kitsune {
     public class PlayerView : Adw.NavigationPage, WatchingPage {
         private const string PLAYER_CSS = """
             .player-bg { background: black; }
+            window.background.kitsune-video, .kitsune-video .player-bg { background: transparent; }
             .player-shade {
               background: linear-gradient(to bottom,
                 alpha(black, 0.5) 0%, alpha(black, 0.08) 18%,
@@ -172,6 +173,16 @@ namespace Kitsune {
             connect_settings ();
             buffering = true;
             play_btn.set_child (spinner);
+#if ANDROID
+            shown.connect (() => {
+                var window = get_root () as Gtk.Window;
+                if (window != null) { window.add_css_class ("kitsune-video"); }
+            });
+            hiding.connect (() => {
+                var window = get_root () as Gtk.Window;
+                if (window != null) { window.remove_css_class ("kitsune-video"); }
+            });
+#endif
             map.connect (on_first_map);
         }
 
@@ -199,6 +210,10 @@ namespace Kitsune {
 
         private void setup_rotation () {
             rotate_setting_on = settings.get_boolean ("player-show-rotate-button");
+#if ANDROID
+            rotation_available = player is AndroidPlayer;
+            update_rotate_visibility ();
+#else
             rotate_btn.visible = false;
             var reference = GLib.WeakRef (this);
             DisplayRotator.check_available ((available) => {
@@ -212,6 +227,7 @@ namespace Kitsune {
                 }
                 current.update_rotate_visibility ();
             });
+#endif
         }
 
         private void update_rotate_visibility () {
@@ -336,12 +352,25 @@ namespace Kitsune {
                     seeking = true;
                 }
             }
-            player.play_uri (url);
+            open_stream (url, false);
             player.set_volume (volume_scale.get_value ());
             schedule_hide ();
 #if DARWIN
             update_now_playing (0, 0, true);
 #endif
+        }
+
+        private void open_stream (string url, bool paused) {
+            var positioned = player as PositionedPlayback;
+            if (positioned != null) {
+                double start = restore_position ?? 0;
+                restore_position = null;
+                seeking = false;
+                last_known_position = start;
+                positioned.open_at (url, start, paused);
+            } else {
+                player.play_uri (url);
+            }
         }
 
         private void reveal_controls () {
@@ -469,6 +498,7 @@ namespace Kitsune {
 
         private void on_state_changed (string state) {
             if (state == "playing") {
+                if (controls_visible && hide_timer == 0) { schedule_hide (); }
                 buffering = false;
                 play_btn.set_icon_name ("net.armatik.Kitsune.media-playback-pause-symbolic");
             } else if (!buffering) {
@@ -619,9 +649,14 @@ namespace Kitsune {
             }
         }
         [GtkCallback] private void on_rotate_clicked (Gtk.Button button) {
+#if ANDROID
+            var android = player as AndroidPlayer;
+            if (android != null) { android.rotate (); }
+#else
             if (rotator != null) {
                 rotator.toggle (null);
             }
+#endif
         }
 
         public override void unmap () {
@@ -781,6 +816,7 @@ namespace Kitsune {
             if (player == null) {
                 return;
             }
+            play_btn.sensitive = true;
             player.stop ();
             player.reset_pipeline ();
             player.set_rate (speeds[speed_dropdown.selected]);
@@ -881,6 +917,8 @@ namespace Kitsune {
             }
             seeking = true;
             last_known_position = position;
+            progress.set_value (position);
+            position_label.label = fmt_time ((int) position);
             if (player != null) { player.seek (position); }
             if (seek_reset_timer != 0) { GLib.Source.remove (seek_reset_timer); }
             seek_reset_timer = GLib.Timeout.add (1000, () => {
@@ -973,14 +1011,15 @@ namespace Kitsune {
             string quality = available_qualities[idx];
             settings.set_string ("preferred-quality", quality);
             if (player == null) { return; }
+            string? url = episode.hls_url (quality);
+            if (url == null) { return; }
+            bool paused = !buffering && !player.is_playing;
             restore_position = player.get_position ();
             buffering = true;
+            play_btn.sensitive = true;
             play_btn.set_child (spinner);
-            string? url = episode.hls_url (quality);
-            if (url != null) {
-                seeking = true;
-                player.play_uri (url);
-            }
+            seeking = true;
+            open_stream (url, paused);
         }
         [GtkCallback] private void on_skip (Gtk.Button button) {
             if (skip_target != null) {

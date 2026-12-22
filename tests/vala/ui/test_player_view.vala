@@ -33,6 +33,15 @@ private class FakeBackend : Object, Kitsune.PlayerBackend {
     public void emit_buffering (int p) { buffering (p); }
 }
 
+private class PositionedBackend : FakeBackend, Kitsune.PositionedPlayback {
+    public string? opened_uri;
+    public void open_at (string uri, double seconds, bool paused) {
+        opened_uri = uri;
+        position = seconds;
+        playing = !paused;
+    }
+}
+
 private const string RELEASE_JSON = """
 {"id": 42, "alias": "player-fixture", "name": {"main": "Fixture title"},
  "episodes_total": 2, "is_ongoing": false,
@@ -962,6 +971,53 @@ int main (string[] args) {
             window.destroy ();
         } catch (GLib.Error e) {
             GLib.Test.fail_printf ("fixture error: %s", e.message);
+        }
+    });
+
+    Test.add_func ("/player-view/positioned-resume-and-paused-quality-change", () => {
+        try {
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
+                player_memory_settings_backend ());
+            settings.set_string ("preferred-quality", "720");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            library.save_position (42, 1.0, 300.0, "e1", null);
+            var release = make_release ();
+            var backend = new PositionedBackend ();
+            backend.duration = 1440;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            int64 deadline = GLib.get_monotonic_time () + 3000000;
+            while (backend.opened_uri == null && GLib.get_monotonic_time () < deadline) {
+                GLib.MainContext.default ().iteration (false);
+                GLib.Thread.usleep (1000);
+            }
+            assert (backend.opened_uri == "https://cdn.example/720.m3u8");
+            assert (backend.playing && backend.position == 300);
+            backend.emit_state ("playing");
+            backend.emit_position (300, 1440);
+            backend.position = 342.5;
+            backend.emit_state ("paused");
+            find_dropdown_nth (view, 1).selected = 1;
+            assert (backend.opened_uri == "https://cdn.example/480.m3u8");
+            assert (!backend.playing && backend.position == 342.5);
+            backend.emit_position (342, 1440);
+            assert (count_calls (backend, "seek") == 0);
+            assert (find_scale_nth (view, 0).get_value () == 342);
+            // Paused decoders may not deliver another position tick after a skip.
+            backend.emit_position (15, 1440);
+            find_button_by_label (view, "Skip Intro").clicked ();
+            assert (find_scale_nth (view, 0).get_value () == 20);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("Positioned playback fixture error: %s", e.message);
         }
     });
 

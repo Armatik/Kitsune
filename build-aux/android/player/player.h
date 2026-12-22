@@ -2,6 +2,5 @@
 #pragma once
 #include <gdk/gdk.h>
 
-void kitsune_android_play_async (GdkSurface *surface, const char *url, int seconds,
-                                 GAsyncReadyCallback callback, gpointer data);
-int kitsune_android_play_finish (GAsyncResult *result, GError **error);
+gboolean kitsune_android_command (GdkSurface *surface, guint session, const char *command,
+                                  double value, const char *uri);

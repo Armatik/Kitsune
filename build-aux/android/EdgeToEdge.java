@@ -50,9 +50,21 @@ final class EdgeToEdge implements ActivityLifecycleCallbacks {
 
     @Override public void onActivityCreated(Activity a, Bundle state) {}
     @Override public void onActivityStarted(Activity a) {}
-    @Override public void onActivityResumed(Activity a) {}
-    @Override public void onActivityPaused(Activity a) {}
+    @Override public void onActivityResumed(Activity a) {
+        if (!(a instanceof ToplevelActivity)) return;
+        VideoLayer video = VideoLayer.find(a);
+        if (video != null) video.foreground(true);
+    }
+    @Override public void onActivityPaused(Activity a) {
+        if (!(a instanceof ToplevelActivity)) return;
+        VideoLayer video = VideoLayer.find(a);
+        if (video != null) video.foreground(false);
+    }
     @Override public void onActivityStopped(Activity a) {}
     @Override public void onActivitySaveInstanceState(Activity a, Bundle state) {}
-    @Override public void onActivityDestroyed(Activity a) {}
+    @Override public void onActivityDestroyed(Activity a) {
+        if (!(a instanceof ToplevelActivity)) return;
+        VideoLayer video = VideoLayer.find(a);
+        if (video != null) video.release();
+    }
 }

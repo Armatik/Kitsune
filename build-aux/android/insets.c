@@ -18,9 +18,11 @@ Java_net_armatik_kitsune_EdgeToEdge_updatePadding (JNIEnv *env, jclass type,
     }
     g_autofree char *css = g_strdup_printf (
         ".kitsune-navigation headerbar, .kitsune-filter { padding-top: %dpx; }"
+        ".player-shade { margin-top: %dpx; margin-bottom: %dpx; }"
+        ".player-bg > button.pill { margin-bottom: %dpx; }"
         "dialog { margin-top: %dpx; }"
         "bottom-sheet > sheet, .kitsune-bottom-bar, .kitsune-filter, .kitsune-release-content { padding-bottom: %dpx; }"
         ".kitsune-scroll-up, toast { margin-bottom: %dpx; }",
-        top, top, bottom, bottom + 18);
+        top, top, bottom, bottom + 10, top, bottom, bottom + 18);
     gtk_css_provider_load_from_string (provider, css);
 }

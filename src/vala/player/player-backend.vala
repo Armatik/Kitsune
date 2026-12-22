@@ -5,8 +5,12 @@ namespace Kitsune {
         UNAVAILABLE
     }
 
-    // Replaceable playback contract: GstPlayer on desktop (Phase 5),
-    // Media3-or-GStreamer backend on Android (Phase 7) behind the same UI.
+    // Backends with an initial seek can avoid loading the first segment
+    // before resuming or replacing a stream at a different quality.
+    public interface PositionedPlayback : Object {
+        public abstract void open_at (string uri, double seconds, bool paused);
+    }
+
     public interface PlayerBackend : Object {
         public signal void state_changed (string state);
         public signal void position_updated (int position, int duration);

@@ -142,6 +142,9 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
             }
         }));
 
+#if ANDROID
+        rotate_button_row.visible = true;
+#else
         var reference = GLib.WeakRef (this);
         Kitsune.DisplayRotator.check_available ((available) => {
             var dialog = (PreferencesWindow?) reference.get ();
@@ -149,6 +152,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
                 dialog.rotate_button_row.visible = true;
             }
         });
+#endif
 
         refresh_counts ();
         native_playback_group.visible = true;
