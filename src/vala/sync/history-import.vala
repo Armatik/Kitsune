@@ -92,7 +92,12 @@ namespace Kitsune {
         }
     }
 
+    internal enum HistoryMode { FULL, MANUAL, LIGHT }
+
     internal class HistoryImport : Object {
+        private HistoryMode mode;
+        internal bool full { get { return mode == HistoryMode.FULL; } }
+
         private int requested_page;
         private const int PAGE_SIZE = 50;
         private const int CHECKPOINT_PAGES = 10;
@@ -105,7 +110,8 @@ namespace Kitsune {
         private HashTable<string, EpisodeIndexEntry> mapped =
             new HashTable<string, EpisodeIndexEntry> (str_hash, str_equal);
 
-        internal HistoryImport (SyncEngine engine, ApiClient reader, SyncCheckpoint state) {
+        internal HistoryImport (SyncEngine engine, ApiClient reader, SyncCheckpoint state, HistoryMode mode) {
+            this.mode = mode;
             this.engine = engine;
             this.reader = reader;
             this.state = state;
@@ -132,7 +138,7 @@ namespace Kitsune {
             mapped.remove_all ();
         }
 
-        internal async bool fetch (bool full, bool reset, Cancellable? cancel) {
+        internal async bool fetch (bool reset, Cancellable? cancel) {
             bool resume = full && !reset && state.history_page > 1;
             // Older checkpoints have no row count. Replay them once rather
             // than treating an unverified tail as a complete snapshot.
@@ -142,7 +148,7 @@ namespace Kitsune {
             }
             while (!stale (cancel)) {
                 try {
-                    return yield fetch_pages (full, reset, cancel);
+                    return yield fetch_pages (reset, cancel);
                 } catch (Error error) {
                     if (stale (cancel)) {
                         return false;
@@ -170,7 +176,7 @@ namespace Kitsune {
             return false;
         }
 
-        private async bool fetch_pages (bool full, bool reset, Cancellable? cancel) throws Error {
+        private async bool fetch_pages (bool reset, Cancellable? cancel) throws Error {
             string previous_anchor = state.history_anchor;
             int page = full ? state.history_page : 1;
             int rows = page == 1 ? 0 : state.history_rows;
@@ -203,6 +209,15 @@ namespace Kitsune {
                 }
                 if (page == 1) {
                     changed_size = (pages > 0 && pages != last) || (total >= 0 && reported >= 0 && total != reported);
+                    if (mode == HistoryMode.MANUAL) {
+                        // Only reuse a recent, complete import with matching
+                        // pagination and a dated first row. If it changed,
+                        // continue from this response without refetching it.
+                        bool unchanged = pages == last && total >= 0 && total == reported &&
+                            history.entries.length > 0 && history.entries[0].updated_at.length > 0 &&
+                            anchor (history.entries[0]) == previous_anchor;
+                        mode = unchanged ? HistoryMode.LIGHT : HistoryMode.FULL;
+                    }
                     pages = last;
                     total = reported;
                 } else if (pages != last || (total >= 0 && reported >= 0 && total != reported)) {
@@ -307,7 +322,7 @@ namespace Kitsune {
         // An older history row can contain only the episode UUID. Prefer
         // existing public coordinates, including when a reset is about to
         // clear the old index. Never fan out across the entire bulk list.
-        internal async void resolve_sparse (ServerTimecodeEntry[] items, bool full, bool reset,
+        internal async void resolve_sparse (ServerTimecodeEntry[] items, bool reset,
                                             Cancellable? cancel) throws Error {
             if (items.length == 0 || (!reset && state.history_progress.get_size () == 0)) {
                 return;

@@ -11,14 +11,40 @@ namespace Kitsune {
         }
 
         private bool is_background;
+        private bool resume_reads;
+        private const int MAX_RATE_RETRIES = 3;
 
         public ApiClient.background (ApiTransport transport) {
             this (transport);
             is_background = true;
         }
 
+        internal ApiClient.sync_reader (ApiTransport transport) {
+            this.background (transport);
+            resume_reads = true;
+        }
+
         private async ApiResponse read_json (string path, GLib.Object? cancellable,
                                              RequestIdentity identity = RequestIdentity.SESSION) throws ApiError {
+            uint64 generation = transport.token_generation;
+            for (int attempt = 0; ; attempt++) {
+                if (resume_reads) {
+                    yield transport.wait_for_rate_limit (generation, cancellable);
+                }
+                try {
+                    return yield read_once (path, cancellable, identity);
+                } catch (ApiError error) {
+                    if (!resume_reads || !(error is ApiError.RATE_LIMIT) || attempt >= MAX_RATE_RETRIES) {
+                        throw error;
+                    }
+                    message ("Sync GET rate limited. Retrying in %u s (attempt %d of %d)",
+                        transport.retry_after_seconds, attempt + 1, MAX_RATE_RETRIES);
+                }
+            }
+        }
+
+        private async ApiResponse read_once (string path, GLib.Object? cancellable,
+                                             RequestIdentity identity) throws ApiError {
             ApiResponse response;
             if (identity == RequestIdentity.ANONYMOUS) {
                 response = yield transport.read_public (path, cancellable,

@@ -423,7 +423,66 @@ private class EpisodeRecoveryCase : EngineCase {
     }
 }
 
+private class HistoryThrottleCase : EngineCase {
+    public override async void run () throws Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.engine.pause ();
+        f.server.history_pages = {
+            history_page (1, 2, 2, history_row (91)),
+            history_page (2, 2, 2, history_row (92))
+        };
+        f.server.limit_history_once = 2;
+        int64 start = get_monotonic_time ();
+        assert (yield f.engine.sync_now ());
+        assert (get_monotonic_time () - start >= 1000000);
+        assert (f.started_count == 1 && f.complete_count == 1 && f.last_complete_success);
+        assert (f.server.history_requests.length == 3 && f.server.history_requests[0] == 1 &&
+            f.server.history_requests[1] == 2 && f.server.history_requests[2] == 2);
+        assert (f.library.positions.get_position (92, 1) == 40);
+        double first = f.engine.last_full;
+        f.clock.time += 60;
+        assert (yield f.engine.sync_now ());
+        assert (f.server.history_requests.length == 4 && f.server.history_requests[3] == 1);
+        assert (f.engine.last_full == first && f.engine.last_light == f.clock.time);
+
+        // A changed anchor requires the tail even when the totals match.
+        f.server.history_pages[0] = history_page (1, 2, 2, history_row (91, 62, "123"));
+        assert (yield f.engine.sync_now ());
+        assert (f.server.history_requests.length == 6 && f.server.history_requests[5] == 2);
+        assert (f.engine.last_full == f.clock.time);
+        f.clock.time += Kitsune.SyncEngine.FULL_INTERVAL_SECONDS;
+        assert (yield f.engine.sync_now ());
+        assert (f.server.history_requests.length == 8 && f.server.history_requests[7] == 2);
+        f.cleanup ();
+    }
+}
+
+private class CancelThrottledHistoryCase : EngineCase {
+    public override async void run () throws Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.server.limit_history_once = 1;
+        bool done = false;
+        f.engine.sync_now.begin ((obj, res) => {
+            assert (!f.engine.sync_now.end (res));
+            done = true;
+        });
+        yield wait_until (() => done || f.transport.retry_after_seconds > 0);
+        assert (!done && f.engine.is_syncing && f.transport.scheduler.active == 0);
+        f.transport.token = "new-session";
+        yield wait_until (() => done);
+        assert (!f.engine.is_syncing && f.engine.last_sync == 0);
+        assert (f.server.history_requests.length == 1 && f.complete_count == 1);
+        f.cleanup ();
+    }
+}
+
 internal void register_history_cases () {
+    Test.add_func ("/net/history/throttle", () => { new HistoryThrottleCase ().execute (); });
+    Test.add_func ("/net/history/cancel-throttled", () => { new CancelThrottledHistoryCase ().execute (); });
     Test.add_func ("/net/history/account-shape", () => { new AccountHistoryShapeCase ().execute (); });
     Test.add_func ("/net/history/episode-fallback", () => { new EpisodeRecoveryCase ().execute (); });
     Test.add_func ("/net/history/ambiguous", () => { new AmbiguousHistoryCase ().execute (); });

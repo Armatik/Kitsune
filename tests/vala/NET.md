@@ -85,7 +85,10 @@ GSETTINGS_SCHEMA_DIR="$PWD/_build/tests/vala" GSETTINGS_BACKEND=memory LC_ALL=C 
 ## Invariants
 
 * Soup uses asynchronous I/O. Six HTTP requests may run at once, with up to
-  four background requests. Matching GETs share a request within an identity,
+  four background requests. Background GETs start with a burst of four and
+  refill every 75 ms. A server 429 slows the refill to 500–2000 ms with
+  gradual recovery. Interactive requests take priority over waiting reads.
+  Matching GETs share a request within an identity,
   token generation and mutation revision. Cancelling one subscriber leaves the
   others attached. Images have four separate slots. Large JSON documents,
   episode indexes and image decoding use GTask. GTK stays on the main thread.
@@ -98,9 +101,16 @@ GSETTINGS_SCHEMA_DIR="$PWD/_build/tests/vala" GSETTINGS_BACKEND=memory LC_ALL=C 
   does not change API availability.
 * The first sign-in with guest data requires an import choice. Deferring it
   survives a restart. Manual sync reopens the choice. A full pass runs on the
-  first import, on demand and after 24 hours since the last successful full
-  pass. Five-minute passes read up to three recent history pages. Full history
+  first import, during reset, and after 24 hours since the last full pass.
+  A manual refresh reads the current memberships, bulk progress and history
+  head. With matching totals, page count and dated anchor it reuses recent
+  history without moving the daily deadline. Otherwise it reads the tail.
+  Five-minute passes read up to three recent history pages. Full history
   uses pages of 50 and checkpoints every ten pages and on interruption.
+* Synchronization GETs wait for the shared Retry-After deadline outside
+  the scheduler and retry the affected read up to three times. Cancellation,
+  session changes and shutdown invalidate the wait. Mutations keep their
+  existing durable queue and acknowledgement rules.
 * `pending_ops.json` retains its version 1 format. The queue records the user's
   action before the library changes. After an uncertain response or restart,
   a read checks the latest intent before dispatch. A receipt reaches disk

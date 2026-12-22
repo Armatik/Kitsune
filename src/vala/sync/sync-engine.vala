@@ -689,13 +689,13 @@ namespace Kitsune {
         }
 
         public async bool sync_now () {
-            bool ok = yield initial_sync (MergeStrategy.PREFER_SERVER);
+            bool ok = yield run_cycle (MergeStrategy.PREFER_SERVER, null, HistoryMode.MANUAL);
             message ("Manual sync %s", ok ? "completed" : "failed");
             return ok;
         }
 
         public async bool pull_from_server () {
-            return yield run_cycle (MergeStrategy.PREFER_SERVER, null, false);
+            return yield run_cycle (MergeStrategy.PREFER_SERVER, null, HistoryMode.LIGHT);
         }
 
         public async bool reset_local_data () {
@@ -747,7 +747,7 @@ namespace Kitsune {
 
         public async bool initial_sync (MergeStrategy strategy = MergeStrategy.MERGE,
                                         Cancellable? cancellable = null) {
-            return yield run_cycle (strategy, cancellable, true);
+            return yield run_cycle (strategy, cancellable, HistoryMode.FULL);
         }
 
         private string? cycle_blocker (MergeStrategy strategy, Cancellable? cancel) {
@@ -762,7 +762,7 @@ namespace Kitsune {
             return null;
         }
 
-        private async bool run_cycle (MergeStrategy strategy, Cancellable? cancellable, bool force_full) {
+        private async bool run_cycle (MergeStrategy strategy, Cancellable? cancellable, HistoryMode mode) {
             string? blocker = cycle_blocker (strategy, cancellable);
             if (blocker != null) {
                 message ("Sync skipped: %s", blocker);
@@ -793,10 +793,13 @@ namespace Kitsune {
                 } else {
                     clear_applied_operations (state);
                 }
-                bool full = force_full || state.history_page > 1 || state.last_full <= 0 ||
-                    clock.now () < state.last_full ||
-                    clock.now () - state.last_full >= FULL_INTERVAL_SECONDS;
-                success = yield pull_merger.pull_merge (strategy, cycle, captured_epoch, captured_uid, state, full);
+                double now = clock.now ();
+                if (state.history_page > 1 || state.last_full <= 0 || now < state.last_full ||
+                    now - state.last_full >= FULL_INTERVAL_SECONDS) {
+                    mode = HistoryMode.FULL;
+                }
+                var history = new HistoryImport (this, pull_merger.reader, state, mode);
+                success = yield pull_merger.pull_merge (strategy, cycle, captured_epoch, captured_uid, state, history);
                 if (success && needs_reindex && !stale_pull (captured_epoch, captured_uid)) {
                     success = yield pull_merger.run_reindex (cycle, state, true);
                 }
@@ -804,7 +807,7 @@ namespace Kitsune {
                     cycle.is_cancelled ()) {
                     success = false;
                 } else if (success) {
-                    if (full) {
+                    if (history.full) {
                         state.last_full = clock.now ();
                     } else {
                         state.last_light = clock.now ();
@@ -821,7 +824,7 @@ namespace Kitsune {
                     conflicts = state.conflicts.get_size ();
                     reconcile_before_drain = false;
                     if (!paused && !cycle.is_cancelled () && verified_account ()) {
-                        ratings.from_checkpoint (state, library.search_index, full);
+                        ratings.from_checkpoint (state, library.search_index, history.full);
                     }
                 }
             } catch (Error error) {

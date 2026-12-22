@@ -29,9 +29,9 @@ namespace Kitsune {
             get { return _token; }
             set {
                 _token = value;
-                var old_downloads = download_lifetime;
-                download_lifetime = new Cancellable ();
-                old_downloads.cancel ();
+                var old_lifetime = session_lifetime;
+                session_lifetime = new Cancellable ();
+                old_lifetime.cancel ();
                 token_generation++;
             }
         }
@@ -47,7 +47,7 @@ namespace Kitsune {
         public signal void network_ok ();
 
         private Soup.Session session;
-        private Cancellable download_lifetime = new Cancellable ();
+        private Cancellable session_lifetime = new Cancellable ();
 
         public ApiTransport (string base_url, string version = "0.0.0",
                              uint request_timeout_ms = 10000, uint offline_timeout_ms = 2000) {
@@ -84,6 +84,37 @@ namespace Kitsune {
             get {
                 int64 remaining = retry_until - get_monotonic_time ();
                 return remaining <= 0 ? 0 : (uint) ((remaining + 999999) / 1000000);
+            }
+        }
+
+        // A sleeping GET holds no scheduler slot. Closing the transport or
+        // replacing its credentials wakes the same wait as caller cancellation.
+        internal async void wait_for_rate_limit (uint64 generation, GLib.Object? caller) throws ApiError {
+            var cancel = caller as Cancellable;
+            while (true) {
+                if (closed || generation != token_generation || (cancel != null && cancel.is_cancelled ())) {
+                    throw new ApiError.CANCELLED ("Sync request cancelled");
+                }
+                if (retry_after_seconds == 0) {
+                    return;
+                }
+                var context = MainContext.ref_thread_default ();
+                var lifetime = new CancellableSource (session_lifetime);
+                lifetime.set_callback (() => { wait_for_rate_limit.callback (); return Source.REMOVE; });
+                lifetime.attach (context);
+                CancellableSource? cancelled = null;
+                if (cancel != null) {
+                    cancelled = new CancellableSource (cancel);
+                    cancelled.set_callback (() => { wait_for_rate_limit.callback (); return Source.REMOVE; });
+                    cancelled.attach (context);
+                }
+                ulong handler = rate_limit_ended.connect (() => { wait_for_rate_limit.callback (); });
+                yield;
+                disconnect (handler);
+                lifetime.destroy ();
+                if (cancelled != null) {
+                    cancelled.destroy ();
+                }
             }
         }
 
@@ -181,7 +212,7 @@ namespace Kitsune {
                 limit_timer = 0;
             }
             scheduler.close ();
-            download_lifetime.cancel ();
+            session_lifetime.cancel ();
             session.abort ();
         }
 
@@ -431,7 +462,7 @@ namespace Kitsune {
             }
             // File streams outlive the Soup exchange. A child token covers
             // both network and file I/O without cancelling the UI caller.
-            var lifetime = download_lifetime;
+            var lifetime = session_lifetime;
             var child = new Cancellable ();
             ulong shutdown = lifetime.connect (child.cancel);
             ulong parent = cancellable == null ? 0 : cancellable.connect (child.cancel);

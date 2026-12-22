@@ -3,11 +3,11 @@
 namespace Kitsune {
     internal class SyncPullMerger : Object {
         private unowned SyncEngine engine;
-        private ApiClient reader;
+        internal ApiClient reader { get; private set; }
 
         internal SyncPullMerger (SyncEngine engine) {
             this.engine = engine;
-            reader = new ApiClient.background (engine.client.transport);
+            reader = new ApiClient.sync_reader (engine.client.transport);
         }
 
         private bool apply_membership_leg (SyncCheckpoint checkpoint, MergeStrategy strategy,
@@ -79,7 +79,7 @@ namespace Kitsune {
 
         internal async bool pull_merge (MergeStrategy strategy, Cancellable? cancellable,
                                         uint64 captured_epoch, int captured_uid,
-                                        SyncCheckpoint checkpoint, bool full) {
+                                        SyncCheckpoint checkpoint, HistoryImport history) {
             bool success = true;
             Json.Object? favorites = null;
             Json.Object? collections = null;
@@ -135,8 +135,7 @@ namespace Kitsune {
                     return false;
                 }
                 stage = "history";
-                var history = new HistoryImport (engine, reader, checkpoint);
-                if (success && valid && !yield history.fetch (full, reset, cancellable)) {
+                if (success && valid && !yield history.fetch (reset, cancellable)) {
                     return false;
                 }
                 if (stale (captured_epoch, captured_uid, cancellable)) {
@@ -145,7 +144,7 @@ namespace Kitsune {
                 items = history.supplement (items);
                 if (success && valid) {
                     stage = "episode lookup";
-                    yield history.resolve_sparse (items, full, reset, cancellable);
+                    yield history.resolve_sparse (items, reset, cancellable);
                     if (stale (captured_epoch, captured_uid, cancellable)) {
                         return false;
                     }

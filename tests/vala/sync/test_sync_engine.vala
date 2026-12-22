@@ -94,6 +94,7 @@ private class SyncTestServer : Object {
     public string[] history_pages = {"""{"data":[],"meta":{"pagination":{"current_page":1,"total_pages":1,"total":0}}}"""};
     public int[] history_requests = {};
     public int fail_history_page;
+    public int limit_history_once;
     public string profile_json = "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}";
     public GLib.HashTable<string, string> releases =
         new GLib.HashTable<string, string> (GLib.str_hash, GLib.str_equal);
@@ -282,6 +283,11 @@ private class SyncTestServer : Object {
             string query = message.get_uri ().get_query () ?? "";
             int page = query.has_prefix ("page=") ? int.parse (query.substring (5)) : 0;
             history_requests += page;
+            if (page == limit_history_once && page > 0) {
+                limit_history_once = 0;
+                respond (message, 429, null);
+                return;
+            }
             if (page == fail_history_page || page < 1 || page > history_pages.length) {
                 respond (message, 503, null);
             } else {
