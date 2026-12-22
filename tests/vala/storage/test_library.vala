@@ -501,6 +501,41 @@ private void test_library_bulk_timecodes () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_library_stale_collection_move () {
+    var directory = StoreTest.make_directory ();
+    var writer = new RecordingWriter ();
+    var counting = new CountingOperations ();
+    var library = make_library (directory, writer, counting);
+    writer.queue = make_queue (library, counting);
+    var custom = library.create_tag ("Mine", "emoji", "x");
+    assert (custom != null);
+    assert (library.set_membership (custom.id, 42, true));
+    assert (library.set_membership ("favorites", 42, true));
+    assert (library.set_membership ("planned", 42, true));
+    assert (library.move_collection (42, "planned", "watched"));
+
+    int calls = writer.calls.length;
+    int writes = counting.writes;
+    int signals = 0;
+    library.tags_changed.connect (() => { signals++; });
+    // A delayed action still expects the original PLANNED status.
+    assert (!library.move_collection (42, "planned", "watching"));
+    assert (!library.move_collection (42, "watched", "watched"));
+    assert (!library.move_collection (42, "watched", "deleted-tag"));
+    assert (writer.calls.length == calls);
+    assert (counting.writes == writes);
+    assert (signals == 0);
+    var tags = library.tags_snapshot ();
+    assert (tags.find ("watched").contains_release (42));
+    assert (!tags.find ("watching").contains_release (42));
+    assert (!tags.find ("planned").contains_release (42));
+    assert (tags.find (custom.id).contains_release (42));
+    assert (tags.is_favorited (42));
+    var ops = writer.queue.peek_ready (0.0);
+    assert (ops[ops.length - 1].payload.get_object ().get_string_member ("collection_type") == "WATCHED");
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 // Mixed membership moves use one writer call and one atomic enqueue_many.
 private void test_library_mixed_moves () {
     var directory = StoreTest.make_directory ();
@@ -791,6 +826,56 @@ private void test_library_zero_position_server_partial () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_library_server_timecodes_large_library () {
+    var directory = StoreTest.make_directory ();
+    var writer = new RecordingWriter ();
+    var counting = new CountingOperations ();
+    var library = make_library (directory, writer, counting);
+    const int count = 20000;
+    var keys = new string[count];
+    var entries = new Kitsune.WatchPositionEntry[count];
+    var items = new Kitsune.ServerTimecodeEntry[count];
+    for (int i = 0; i < count; i++) {
+        int release_id = i + 1;
+        string episode_id = "episode-%d".printf (release_id);
+        keys[i] = "%d_1.0".printf (release_id);
+        entries[i] = new Kitsune.WatchPositionEntry (100.0, episode_id, 1700000100.0);
+        items[i] = new Kitsune.ServerTimecodeEntry (episode_id, 200.0, false, 1700000100.0);
+    }
+    try {
+        var snapshot = new Kitsune.WatchPositionsSnapshot (keys, entries);
+        new Kitsune.WatchPositionsStore (
+            library.paths.data_dir.get_child ("watch_positions.json")).save (snapshot);
+        library.positions.load ();
+        var notified = new bool[count + 1];
+        int position_signals = 0;
+        library.positions_changed.connect ((release_id) => {
+            assert (release_id > 0 && release_id < notified.length);
+            assert (!notified[release_id]);
+            notified[release_id] = true;
+            position_signals++;
+        });
+        var summary = library.apply_server_timecodes (items);
+        assert (summary.applied == 0);
+        assert (summary.skipped == count);
+        assert (position_signals == 0);
+        for (int release_id = 1; release_id <= count; release_id++) {
+            assert (!notified[release_id]);
+            items[release_id - 1] = new Kitsune.ServerTimecodeEntry (
+                entries[release_id - 1].episode_id, 200.0, false, 1700000200.0);
+        }
+        int writes = counting.writes;
+        summary = library.apply_server_timecodes (items);
+        assert (summary.applied == count && summary.blocked == 0);
+        assert (counting.writes == writes + 1);
+        assert (position_signals == count);
+        assert (library.positions.get_position (count, 1.0) == 200.0);
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/library/favorite-membership", test_library_favorite_and_membership);
@@ -802,11 +887,13 @@ public int main (string[] args) {
     Test.add_func ("/library/create-delete-blocked", test_library_create_blocked_when_corrupt);
     Test.add_func ("/library/queue-first-gate", test_library_queue_first_gate);
     Test.add_func ("/library/bulk-timecodes", test_library_bulk_timecodes);
+    Test.add_func ("/library/stale-collection-move", test_library_stale_collection_move);
     Test.add_func ("/library/mixed-moves", test_library_mixed_moves);
     Test.add_func ("/library/mixed-move-atomic-failure", test_library_mixed_move_atomic_failure);
     Test.add_func ("/library/storage-failure-keeps-intent", test_library_storage_failure_keeps_intent);
     Test.add_func ("/library/custom-never-syncs", test_library_custom_never_syncs);
     Test.add_func ("/library/position-writer-first", test_library_position_writer_first);
     Test.add_func ("/library/zero-position-server-partial", test_library_zero_position_server_partial);
+    Test.add_func ("/library/server-timecodes-large-library", test_library_server_timecodes_large_library);
     return Test.run ();
 }

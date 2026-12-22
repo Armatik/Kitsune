@@ -28,6 +28,9 @@ namespace Kitsune {
     // the caller writes local state and returns false to block the local
     // mutation. Bulk methods carry a whole mixed move in one atomic batch.
     public interface LibraryWriter : Object {
+        // Preflight also covers changes for which no episode UUID is known.
+        // The writer rechecks this before persisting any queue intent.
+        public virtual bool allows_synced_writes () { return true; }
         public abstract bool favorite_added (int release_id);
         public abstract bool favorite_removed (int release_id);
         public abstract bool collection_added (int release_id, string api_type);
@@ -39,14 +42,25 @@ namespace Kitsune {
     }
 
     public class LocalLibraryWriter : Object, LibraryWriter {
-        public bool favorite_added (int release_id) { return true; }
-        public bool favorite_removed (int release_id) { return true; }
-        public bool collection_added (int release_id, string api_type) { return true; }
-        public bool collection_removed (int release_id, string api_type) { return true; }
-        public bool collection_moved (int release_id, string from_api_type, string to_api_type) { return true; }
-        public bool timecode_saved (int release_id, string episode_id, double position, bool is_watched) { return true; }
-        public bool timecodes_saved (TimecodeMutation[] items) { return true; }
-        public bool memberships_changed (MembershipMutation[] items) { return true; }
+        private bool enabled = true;
+
+        public LocalLibraryWriter () {}
+
+        // Keep stale callbacks from implicitly becoming guest writes after
+        // the account writer has detached during shutdown.
+        internal LocalLibraryWriter.closed () {
+            enabled = false;
+        }
+
+        public bool allows_synced_writes () { return enabled; }
+        public bool favorite_added (int release_id) { return enabled; }
+        public bool favorite_removed (int release_id) { return enabled; }
+        public bool collection_added (int release_id, string api_type) { return enabled; }
+        public bool collection_removed (int release_id, string api_type) { return enabled; }
+        public bool collection_moved (int release_id, string from_api_type, string to_api_type) { return enabled; }
+        public bool timecode_saved (int release_id, string episode_id, double position, bool is_watched) { return enabled; }
+        public bool timecodes_saved (TimecodeMutation[] items) { return enabled; }
+        public bool memberships_changed (MembershipMutation[] items) { return enabled; }
     }
 
     public class Library : Object {
@@ -90,7 +104,7 @@ namespace Kitsune {
                     search_index: search,
                     release_cache: cache,
                     rating_history: new RatingHistoryStore (
-                        paths.data_dir.get_child ("rating_history.json"), atomic_writer),
+                        paths.data_dir.get_child ("rating_history.json"), atomic_writer, clock),
                     scan_store: new AutoScanStore (
                         paths.data_dir.get_child ("auto_collections.json"), atomic_writer));
             cache.storage_warning.connect ((warning) => { storage_warning (warning); });
@@ -259,19 +273,39 @@ namespace Kitsune {
         }
 
         public bool move_collection (int release_id, string from_tag, string to_tag) {
+            return move_membership (release_id, from_tag, to_tag, false);
+        }
+
+        internal bool apply_collection_action (CollectionAction action) {
+            return move_membership (action.release_id, action.from_tag, action.to_tag, true);
+        }
+
+        private bool move_membership (int release_id, string? from_tag, string to_tag,
+                                      bool require_exact_status) {
             var state = tags_store.load_store ();
             if (!state.can_write || state.snapshot == null) {
                 warn_blocked (state.warning);
                 return false;
             }
-            var removed = state.snapshot.remove_release (from_tag, release_id);
+            if (from_tag == to_tag || state.snapshot.find (to_tag) == null) {
+                return false;
+            }
+            unowned var from_definition = from_tag == null ? null : CollectionRegistry.find_by_tag (from_tag);
+            unowned var to_definition = CollectionRegistry.find_by_tag (to_tag);
+            var removed = from_tag == null ? null : state.snapshot.remove_release (from_tag, release_id);
+            if (from_definition != null && removed == null) {
+                return false;
+            }
             TagsSnapshot working = removed != null ? removed : state.snapshot;
+            // A suggestion may outlive its source status. Check the same snapshot
+            // that will be saved, including actions that expected no status.
+            if (require_exact_status && AutoCollections.current_user_collection (release_id, working) != null) {
+                return false;
+            }
             var added = working.add_release (to_tag, release_id);
             if (removed == null && added == null) {
                 return false;
             }
-            unowned var from_definition = CollectionRegistry.find_by_tag (from_tag);
-            unowned var to_definition = CollectionRegistry.find_by_tag (to_tag);
             bool accepted;
             if (from_definition != null && to_definition != null) {
                 // Collection-to-collection enqueues only the destination ADD.
@@ -349,6 +383,9 @@ namespace Kitsune {
 
         public bool save_position (int release_id, double ordinal, double position,
                                    string? episode_id = null, Release? meta = null) {
+            if (!writer.allows_synced_writes ()) {
+                return false;
+            }
             // Resolve the episode ID before writing so the durable intent
             // carries it even when the caller omitted it.
             string? resolved = episode_id ?? positions.get_episode_id (release_id, ordinal);
@@ -379,6 +416,9 @@ namespace Kitsune {
 
         public bool mark_completed (int release_id, double ordinal,
                                     string? episode_id = null, Release? meta = null) {
+            if (!writer.allows_synced_writes ()) {
+                return false;
+            }
             string? resolved = episode_id ?? positions.get_episode_id (release_id, ordinal);
             if (resolved != null && resolved.length > 0) {
                 if (!writer.timecode_saved (release_id, resolved, -1.0, true)) {
@@ -415,11 +455,7 @@ namespace Kitsune {
                     collection_suggested (action);
                     continue;
                 }
-                if (action.from_tag == null) {
-                    set_membership (action.to_tag, action.release_id, true);
-                } else {
-                    move_collection (action.release_id, action.from_tag, action.to_tag);
-                }
+                apply_collection_action (action);
             }
         }
 
@@ -482,7 +518,7 @@ namespace Kitsune {
 
         public CollectionAction[] run_idle_scan (double now) {
             var result = new CollectionAction[0];
-            if (!gate ("auto-collections-idle-scan") || !scan_store.should_scan_now (now)) {
+            if (!writer.allows_synced_writes () || !gate ("auto-collections-idle-scan") || !scan_store.should_scan_now (now)) {
                 return result;
             }
             var tags_state = tags_store.load_store ();
@@ -554,25 +590,63 @@ namespace Kitsune {
             return true;
         }
 
-        public ServerTimecodeApplySummary apply_server_timecodes (ServerTimecodeEntry[] items) {
-            var summary = positions.apply_server_entries (items, episode_index);
-            var snapshot = positions.snapshot ();
-            if (snapshot != null) {
-                var touched = new HashTable<int, bool> (GLib.direct_hash, GLib.direct_equal);
-                foreach (var item in items) {
-                    foreach (var key in snapshot.keys) {
-                        if (snapshot.get_entry (key).episode_id == item.episode_id) {
-                            int release_id = release_id_from_key (key);
-                            if (release_id != 0) {
-                                touched[release_id] = true;
-                            }
-                            break;
-                        }
+        // Commit an entire validated server leg in one atomic tag-store write.
+        // Changes are keyed by release ID. The empty string removes membership.
+        internal bool apply_server_memberships (bool favorites, Json.Object changes) {
+            if (changes.get_size () == 0) {
+                return true;
+            }
+            var state = tags_store.load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                warn_blocked (state.warning);
+                return false;
+            }
+            var tags = state.snapshot.get_tags ();
+            for (int i = 0; i < tags.length; i++) {
+                var tag = tags[i];
+                if (favorites ? tag.id != "favorites" : CollectionRegistry.find_by_tag (tag.id) == null) {
+                    continue;
+                }
+                int[] ids = {};
+                foreach (var id in tag.get_releases ()) {
+                    if (!changes.has_member (id.to_string ())) {
+                        ids += id;
                     }
                 }
-                foreach (var release_id in touched.get_keys ()) {
-                    positions_changed (release_id);
+                foreach (var key in changes.get_members ()) {
+                    if (changes.get_string_member (key) == tag.id) {
+                        ids += int.parse (key);
+                    }
                 }
+                tags[i] = tag.with_releases (ids);
+            }
+            try {
+                tags_store.save (new TagsSnapshot (tags, state.snapshot.extra_fields));
+            } catch (GLib.Error error) {
+                storage_warning (_("Could not save library data: %s").printf (error.message));
+                return false;
+            }
+            if (changes.get_size () > 32) {
+                tags_changed (0);
+            } else {
+                foreach (var key in changes.get_members ()) {
+                    tags_changed (int.parse (key));
+                }
+            }
+            return true;
+        }
+
+        public ServerTimecodeApplySummary apply_server_timecodes (ServerTimecodeEntry[] items) {
+            return notify_positions (positions.apply_server_entries (items, episode_index));
+        }
+
+        internal ServerTimecodeApplySummary commit_positions (PositionUpdate update) {
+            return notify_positions (positions.commit_update (update));
+        }
+
+        private ServerTimecodeApplySummary notify_positions (ServerTimecodeApplySummary summary) {
+            foreach (var release_id in summary.changed.get_keys ()) {
+                positions_changed (release_id);
             }
             return summary;
         }
@@ -585,20 +659,18 @@ namespace Kitsune {
             bool ok = true;
             var state = tags_store.load_store ();
             if (state.snapshot != null && state.can_write) {
-                var snapshot = state.snapshot;
-                string[] synced_tags = {"favorites", "watching", "watched", "planned", "postponed", "abandoned"};
+                var tags = state.snapshot.get_tags ();
                 var touched = new HashTable<int, bool> (GLib.direct_hash, GLib.direct_equal);
-                foreach (var tag_id in synced_tags) {
-                    foreach (var release_id in snapshot.release_ids_for_tag (tag_id)) {
-                        var removed = snapshot.remove_release (tag_id, release_id);
-                        if (removed != null) {
-                            snapshot = removed;
-                            touched[release_id] = true;
+                for (int i = 0; i < tags.length; i++) {
+                    if (tags[i].id == "favorites" || CollectionRegistry.find_by_tag (tags[i].id) != null) {
+                        foreach (var id in tags[i].get_releases ()) {
+                            touched[id] = true;
                         }
+                        tags[i] = tags[i].with_releases (new int[0]);
                     }
                 }
                 try {
-                    tags_store.save (snapshot);
+                    tags_store.save (new TagsSnapshot (tags, state.snapshot.extra_fields));
                     foreach (var release_id in touched.get_keys ()) {
                         tags_changed (release_id);
                     }
@@ -631,6 +703,11 @@ namespace Kitsune {
             }
             try {
                 episode_index.clear ();
+            } catch (GLib.Error error) {
+                storage_warning (_("Could not save library data: %s").printf (error.message));
+                ok = false;
+            }
+            try {
                 rating_history.clear_all ();
             } catch (GLib.Error error) {
                 storage_warning (_("Could not save library data: %s").printf (error.message));
@@ -649,6 +726,9 @@ namespace Kitsune {
         // - empty tags still restore builtin defaults and may call the
         //   writer with an empty batch.
         public bool clear_all_positions () {
+            if (!writer.allows_synced_writes ()) {
+                return false;
+            }
             var state = positions.load ();
             if (!state.can_write) {
                 warn_blocked (state.warning);

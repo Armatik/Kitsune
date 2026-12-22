@@ -14,12 +14,21 @@ namespace Kitsune {
         public bool is_watched { get; construct; }
         public double updated_at { get; construct; }
 
+        internal bool replace_existing;
+
+        internal ServerTimecodeEntry authoritative () {
+            var copy = new ServerTimecodeEntry (episode_id, time, is_watched, updated_at);
+            copy.replace_existing = true;
+            return copy;
+        }
+
         public ServerTimecodeEntry (string episode_id, double time, bool is_watched, double updated_at) {
             Object (episode_id: episode_id, time: time, is_watched: is_watched, updated_at: updated_at);
         }
     }
 
     public class ServerTimecodeApplySummary : Object {
+        internal HashTable<int, bool> changed = new HashTable<int, bool> (direct_hash, direct_equal);
         public int applied = 0;
         public int skipped = 0;
         public int unmapped = 0;
@@ -109,7 +118,7 @@ namespace Kitsune {
                     continue;
                 }
                 keys += existing_key;
-                entries += snapshot.get_entry (existing_key);
+                entries += snapshot.lookup (existing_key);
             }
             keys += key;
             entries += entry;
@@ -124,7 +133,7 @@ namespace Kitsune {
                     continue;
                 }
                 keys += existing_key;
-                entries += snapshot.get_entry (existing_key);
+                entries += snapshot.lookup (existing_key);
             }
             return new WatchPositionsSnapshot (keys, entries, snapshot.last_push_at);
         }
@@ -133,7 +142,7 @@ namespace Kitsune {
                                    string? episode_id = null) throws GLib.Error {
             var snapshot = require_writable ();
             var key = PositionKey.make (release_id, ordinal);
-            var existing = snapshot.get_entry (key);
+            var existing = snapshot.lookup (key);
             if (position > 5.0) {
                 var entry = new WatchPositionEntry (
                     PositionKey.round_position (position),
@@ -153,7 +162,7 @@ namespace Kitsune {
                                     string? episode_id = null) throws GLib.Error {
             var snapshot = require_writable ();
             var key = PositionKey.make (release_id, ordinal);
-            var existing = snapshot.get_entry (key);
+            var existing = snapshot.lookup (key);
             persist (with_entry (snapshot, key, new WatchPositionEntry (
                 -1.0, episode_id ?? (existing == null ? null : existing.episode_id), clock.now ())));
         }
@@ -166,7 +175,7 @@ namespace Kitsune {
             WatchPositionEntry[] entries = {};
             foreach (var mark in marks) {
                 var key = PositionKey.make (release_id, mark.ordinal);
-                var existing = snapshot.get_entry (key);
+                var existing = snapshot.lookup (key);
                 keys += key;
                 entries += new WatchPositionEntry (
                     -1.0, mark.episode_id ?? (existing == null ? null : existing.episode_id), now);
@@ -177,7 +186,7 @@ namespace Kitsune {
                     continue;
                 }
                 keys += key;
-                entries += snapshot.get_entry (key);
+                entries += snapshot.lookup (key);
             }
             persist (new WatchPositionsSnapshot (keys, entries, snapshot.last_push_at));
         }
@@ -185,7 +194,7 @@ namespace Kitsune {
         public bool remove_position (int release_id, double ordinal) throws GLib.Error {
             var snapshot = require_writable ();
             var key = PositionKey.make (release_id, ordinal);
-            if (snapshot.get_entry (key) == null) {
+            if (snapshot.lookup (key) == null) {
                 return false;
             }
             persist (without_key (snapshot, key));
@@ -198,7 +207,7 @@ namespace Kitsune {
             bool changed = false;
             foreach (var ordinal in ordinals) {
                 var key = PositionKey.make (release_id, ordinal);
-                if (snapshot.get_entry (key) != null) {
+                if (snapshot.lookup (key) != null) {
                     removed.insert (key, true);
                     changed = true;
                 }
@@ -213,7 +222,7 @@ namespace Kitsune {
                     continue;
                 }
                 keys += key;
-                entries += snapshot.get_entry (key);
+                entries += snapshot.lookup (key);
             }
             persist (new WatchPositionsSnapshot (keys, entries, snapshot.last_push_at));
             return true;
@@ -230,7 +239,7 @@ namespace Kitsune {
             string? key = null;
             WatchPositionEntry? existing = null;
             foreach (var existing_key in snapshot.keys) {
-                var candidate = snapshot.get_entry (existing_key);
+                var candidate = snapshot.lookup (existing_key);
                 if (candidate.episode_id == episode_id) {
                     key = existing_key;
                     existing = candidate;
@@ -247,7 +256,7 @@ namespace Kitsune {
                     return ServerTimecodeResult.UNMAPPED;
                 }
                 key = PositionKey.make (mapped.release_id, mapped.ordinal);
-                existing = snapshot.get_entry (key);
+                existing = snapshot.lookup (key);
             }
             if (existing != null && existing.updated_at >= updated_at) {
                 cached = snapshot;
@@ -268,7 +277,7 @@ namespace Kitsune {
             WatchPositionEntry[] entries = {};
             foreach (var key in snapshot.keys) {
                 keys += key;
-                entries += snapshot.get_entry (key);
+                entries += snapshot.lookup (key);
             }
             return new WatchPositionsSnapshot (keys, entries, watermark);
         }
@@ -280,60 +289,35 @@ namespace Kitsune {
         // applications as blocked and leaves state and watermark untouched.
         public ServerTimecodeApplySummary apply_server_entries (ServerTimecodeEntry[] items,
                                                                 EpisodeIndexStore index) {
-            var summary = new ServerTimecodeApplySummary ();
-            var state = store.load_store ();
-            if (!state.can_write || state.snapshot == null) {
-                summary.blocked = items.length;
-                return summary;
-            }
-            var snapshot = state.snapshot;
-            var index_state = index.load_store ();
-            var working = snapshot;
-            double watermark = snapshot.last_push_at;
-            foreach (var item in items) {
-                string? key = null;
-                WatchPositionEntry? existing = null;
-                foreach (var existing_key in working.keys) {
-                    var candidate = working.get_entry (existing_key);
-                    if (candidate.episode_id == item.episode_id) {
-                        key = existing_key;
-                        existing = candidate;
-                        break;
-                    }
-                }
-                if (key == null) {
-                    if (!index_state.can_write || index_state.snapshot == null) {
-                        summary.blocked++;
-                        continue;
-                    }
-                    var mapped = index_state.snapshot.get_entry (item.episode_id);
-                    if (mapped == null) {
-                        summary.unmapped++;
-                        continue;
-                    }
-                    key = PositionKey.make (mapped.release_id, mapped.ordinal);
-                    existing = working.get_entry (key);
-                }
-                if (existing != null && existing.updated_at >= item.updated_at) {
-                    summary.skipped++;
-                    continue;
-                }
-                // Server partials stay raw: no local rounding on this path.
-                working = with_entry (working, key, new WatchPositionEntry (
-                    item.is_watched ? -1.0 : item.time, item.episode_id, item.updated_at));
-                summary.applied++;
-                watermark = double.max (watermark, item.updated_at);
-            }
-            if (summary.applied == 0) {
-                cached = snapshot;
+            var update = begin_update (index);
+            update.prepare (items);
+            return commit_update (update);
+        }
+
+        internal PositionUpdate begin_update (EpisodeIndexStore index) {
+            return new PositionUpdate (load (), index.load_store ());
+        }
+
+        internal ServerTimecodeApplySummary commit_update (PositionUpdate update) {
+            var summary = update.summary;
+            if (update.after == null) {
                 return summary;
             }
             try {
-                persist (with_watermark (working, watermark));
+                // Both local edits and external file changes can happen while
+                // the worker is preparing this response. Recheck the write
+                // gate and compare the file version before the atomic rename.
+                var current = store.load_store ();
+                if (!current.can_write || current.status != update.before.status ||
+                    current.etag != update.before.etag || cached != update.before.snapshot) {
+                    throw new IOError.BUSY ("Watch positions changed during synchronization");
+                }
+                store.write_validated (update.after, update.encoded);
+                cached = update.after;
             } catch (GLib.Error error) {
                 summary.blocked += summary.applied;
                 summary.applied = 0;
-                cached = snapshot;
+                summary.changed.remove_all ();
             }
             return summary;
         }
@@ -351,17 +335,21 @@ namespace Kitsune {
         }
 
         public PushablePosition[] iter_pushable () {
+            return identified_positions (true);
+        }
+
+        internal PushablePosition[] identified_positions (bool since_last_push) {
             PushablePosition[] result = {};
             var snap = snapshot ();
             if (snap == null) {
                 return result;
             }
             foreach (var key in snap.keys) {
-                var entry = snap.get_entry (key);
+                var entry = snap.lookup (key);
                 if (entry == null || entry.episode_id == null || entry.episode_id.length == 0) {
                     continue;
                 }
-                if (entry.updated_at <= snap.last_push_at) {
+                if (since_last_push && entry.updated_at <= snap.last_push_at) {
                     continue;
                 }
                 int split = key.last_index_of ("_");
@@ -386,7 +374,7 @@ namespace Kitsune {
             if (snapshot == null) {
                 return 0.0;
             }
-            var entry = snapshot.get_entry (PositionKey.make (release_id, ordinal));
+            var entry = snapshot.lookup (PositionKey.make (release_id, ordinal));
             return entry == null ? 0.0 : entry.position;
         }
 
@@ -395,7 +383,7 @@ namespace Kitsune {
             if (snapshot == null) {
                 return null;
             }
-            var entry = snapshot.get_entry (PositionKey.make (release_id, ordinal));
+            var entry = snapshot.lookup (PositionKey.make (release_id, ordinal));
             return entry == null ? null : entry.episode_id;
         }
 
@@ -404,7 +392,7 @@ namespace Kitsune {
             if (snapshot == null) {
                 return null;
             }
-            var entry = snapshot.get_entry (PositionKey.make (release_id, ordinal));
+            var entry = snapshot.lookup (PositionKey.make (release_id, ordinal));
             return entry == null ? null : (double?) entry.updated_at;
         }
 
@@ -423,7 +411,7 @@ namespace Kitsune {
                 if (!PositionKey.parse_ordinal (key.substring (prefix.length), out ordinal)) {
                     continue;
                 }
-                result += new OrdinalPosition (ordinal, snapshot.get_entry (key).position);
+                result += new OrdinalPosition (ordinal, snapshot.lookup (key).position);
             }
             return result;
         }
@@ -433,13 +421,7 @@ namespace Kitsune {
             if (snapshot == null) {
                 return 0;
             }
-            int count = 0;
-            foreach (var key in snapshot.keys) {
-                if (snapshot.get_entry (key).position == -1.0) {
-                    count++;
-                }
-            }
-            return count;
+            return snapshot.count_completed ();
         }
 
         public static bool is_completed (double pos, double duration = 0.0) {
@@ -460,7 +442,7 @@ namespace Kitsune {
                 if (!key.has_prefix (prefix)) {
                     continue;
                 }
-                double timestamp = source.get_entry (key).updated_at;
+                double timestamp = source.lookup (key).updated_at;
                 if (timestamp > best) {
                     best = timestamp;
                 }

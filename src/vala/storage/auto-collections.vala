@@ -183,9 +183,7 @@ namespace Kitsune {
             string etag;
             try {
                 target.load_contents (null, out contents, out etag);
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                var root = parser.get_root ();
+                var root = JsonUtils.parse_document (contents);
                 if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
                     return 0.0;
                 }

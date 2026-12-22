@@ -223,6 +223,8 @@ private void test_apply_server_entry_preserves_raw_position () {
         assert (positions.apply_server_entry ("e-raw", 123.456789, false, 102.0, index) == Kitsune.ServerTimecodeResult.APPLIED);
         assert (positions.snapshot ().get_entry ("42_1.5").position == 123.456789);
         assert (positions.apply_server_entry ("e-raw", 999.0, false, 102.0, index) == Kitsune.ServerTimecodeResult.SKIPPED);
+        assert (positions.apply_server_entry ("e-raw", 999.0, false, 0.0, index) == Kitsune.ServerTimecodeResult.SKIPPED);
+        assert (positions.snapshot ().get_entry ("42_1.5").position == 123.456789);
         assert (positions.apply_server_entry ("missing", 1.0, false, 103.0, index) == Kitsune.ServerTimecodeResult.UNMAPPED);
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
@@ -290,6 +292,67 @@ private void test_apply_server_entries_batch_watermark () {
     assert (again.applied == 0 && again.skipped == 3 && again.unmapped == 1 && again.blocked == 0);
     assert (counting.writes == before);
     assert (service.snapshot ().last_push_at == 250.0);
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_apply_server_entries_undated_progress_and_completion () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "watch_positions.json");
+    StoreTest.write_file (target,
+        "{\"version\":2,\"entries\":{" +
+        "\"42_1.0\":{\"pos\":100.0,\"episode_id\":\"e-forward\",\"updated_at\":1000.0}," +
+        "\"42_2.0\":{\"pos\":100.0,\"episode_id\":\"e-complete\",\"updated_at\":1000.0}}," +
+        "\"last_push_at\":250.0}\n");
+    var index = make_index (directory, {"e-forward", "e-complete"}, {42, 42}, {1.0, 2.0});
+    var counting = new CountingOperations ();
+    var service = make_service (directory, counting);
+    Kitsune.ServerTimecodeEntry[] items = {
+        new Kitsune.ServerTimecodeEntry ("e-forward", 150.25, false, 0.0),
+        new Kitsune.ServerTimecodeEntry ("e-complete", 0.0, true, 0.0)
+    };
+
+    var summary = service.apply_server_entries (items, index);
+
+    assert (summary.applied == 2 && summary.skipped == 0 && summary.blocked == 0);
+    assert (counting.writes == 1);
+    var snapshot = service.snapshot ();
+    assert (snapshot.get_entry ("42_1.0").position == 150.25);
+    assert (snapshot.get_entry ("42_1.0").updated_at == 0.0);
+    assert (snapshot.get_entry ("42_2.0").position == -1.0);
+    assert (snapshot.get_entry ("42_2.0").updated_at == 0.0);
+    assert (snapshot.last_push_at == 250.0);
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_apply_server_entries_undated_never_rolls_back () {
+    var directory = StoreTest.make_directory ();
+    var target = StoreTest.data_file (directory, "watch_positions.json");
+    StoreTest.write_file (target,
+        "{\"version\":2,\"entries\":{" +
+        "\"42_1.0\":{\"pos\":-1.0,\"episode_id\":\"e-completed\",\"updated_at\":1000.0}," +
+        "\"42_2.0\":{\"pos\":100.0,\"episode_id\":\"e-backward\",\"updated_at\":1000.0}," +
+        "\"42_3.0\":{\"pos\":100.0,\"episode_id\":\"e-equal\",\"updated_at\":1000.0}}}\n");
+    var index = make_index (directory,
+        {"e-completed", "e-backward", "e-equal"}, {42, 42, 42}, {1.0, 2.0, 3.0});
+    var counting = new CountingOperations ();
+    var service = make_service (directory, counting);
+    Kitsune.ServerTimecodeEntry[] items = {
+        new Kitsune.ServerTimecodeEntry ("e-completed", 500.0, false, 0.0),
+        new Kitsune.ServerTimecodeEntry ("e-backward", 50.0, false, 0.0),
+        new Kitsune.ServerTimecodeEntry ("e-equal", 100.0, false, 0.0)
+    };
+
+    var summary = service.apply_server_entries (items, index);
+
+    assert (summary.applied == 0 && summary.skipped == 3 && summary.blocked == 0);
+    assert (counting.writes == 0);
+    var snapshot = service.snapshot ();
+    assert (snapshot.get_entry ("42_1.0").position == -1.0);
+    assert (snapshot.get_entry ("42_1.0").updated_at == 1000.0);
+    assert (snapshot.get_entry ("42_2.0").position == 100.0);
+    assert (snapshot.get_entry ("42_2.0").updated_at == 1000.0);
+    assert (snapshot.get_entry ("42_3.0").position == 100.0);
+    assert (snapshot.get_entry ("42_3.0").updated_at == 1000.0);
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
@@ -469,6 +532,8 @@ public int main (string[] args) {
     Test.add_func ("/watch-positions-mutations/clear-all", test_clear_all_deletes_file);
     Test.add_func ("/watch-positions-mutations/apply-server-entry", test_apply_server_entry_preserves_raw_position);
     Test.add_func ("/watch-positions-mutations/apply-server-entries-batch", test_apply_server_entries_batch_watermark);
+    Test.add_func ("/watch-positions-mutations/apply-server-entries-undated-progress", test_apply_server_entries_undated_progress_and_completion);
+    Test.add_func ("/watch-positions-mutations/apply-server-entries-undated-no-rollback", test_apply_server_entries_undated_never_rolls_back);
     Test.add_func ("/watch-positions-mutations/apply-server-entries-index-fallback", test_apply_server_entries_index_fallback);
     Test.add_func ("/watch-positions-mutations/apply-server-entries-blocked", test_apply_server_entries_blocked_failed_save);
     Test.add_func ("/watch-positions-mutations/advance-push-watermark", test_advance_push_watermark);
