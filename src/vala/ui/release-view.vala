@@ -352,6 +352,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     private void on_shown () {
+        // A cancelled Back gesture only shows a preview of this page.
+        own_rating_control.resume_editor ();
         if (deferred_done) {
             return;
         }

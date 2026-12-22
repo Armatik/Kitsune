@@ -156,6 +156,13 @@ private class WindowEndpoints : Object {
             message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             return;
         }
+        if (method == "GET" && (path == "/anime/releases/1/rating" || path == "/anime/releases/2/rating")) {
+            string body = path == "/anime/releases/1/rating"
+                ? """{"release_id":1,"score":7}""" : """{"release_id":2,"score":8}""";
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+            return;
+        }
         if (path == "/anime/releases/release-1") {
             string body = "{\"id\":1,\"alias\":\"release-1\",\"name\":{\"main\":\"Release 1\"},\"episodes\":[],\"members\":[],\"torrents\":[]}";
             message.set_status (200, null);
@@ -461,6 +468,137 @@ private void test_release_rating_login_opens_auth_dialog () {
     assert (endpoints.non_get_count () == 0);
     assert (critical_count == 0);
     window.destroy ();
+}
+
+private Gtk.Button? button_by_class (Gtk.Widget root, string css_class) {
+    if (root is Gtk.Button && root.has_css_class (css_class)) {
+        return (Gtk.Button) root;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = button_by_class (child, css_class);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Kitsune.Window open_window_rating_match (WindowSessionFixture f, out Kitsune.ReleaseView source,
+                                                 bool gated = false) {
+    critical_count = 0;
+    f.transport.token = "fixture-token";
+    f.settings.set_int ("window-width", 1200);
+    var match = new Kitsune.Release () { id = 2, is_adult = gated };
+    match.name.main = "Matching release";
+    try {
+        f.library.rating_history.bind_account (7);
+        f.library.rating_history.record (match, 8);
+    } catch (GLib.Error error) {
+        Test.fail_printf ("rating history: %s", error.message);
+    }
+
+    var window = f.show_window ();
+    var nav = navigation_view (window);
+    var main = nav.visible_page;
+    assert (spin_until (() => main.get_mapped () && main.get_width () > 0));
+    var release = new Kitsune.Release () { id = 1, alias = "release-1" };
+    release.name.main = "Release 1";
+    window.show_release (release);
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView && !main.get_mapped ()
+        && f.library.rating_history.score_for (1) == 7));
+    var page = nav.visible_page as Kitsune.ReleaseView;
+    source = page;
+    var control = find_descendant (page, typeof (Kitsune.OwnRatingControl));
+    assert (control != null);
+    var summary = button_by_class (control, "rating-summary-button");
+    assert (summary != null && spin_until (() => summary.get_mapped ()));
+    summary.clicked ();
+    assert (spin_until (() => window.visible_dialog != null && window.visible_dialog.get_mapped ()
+        && window.visible_dialog.child is Kitsune.DesktopRatingEditor));
+    var dialog = window.visible_dialog;
+    var preview = button_by_label (dialog, "8") as Gtk.ToggleButton;
+    assert (preview != null && !preview.active);
+    preview.clicked ();
+    var list = find_descendant (dialog, typeof (Gtk.ListView)) as Gtk.ListView;
+    assert (list != null && spin_until (() => list.get_mapped () && list.model.get_n_items () == 1 &&
+        list.get_allocated_height () > 0));
+    assert (preview.active && ((Kitsune.RatedRelease) list.model.get_item (0)).release.id == 2);
+    assert (list.grab_focus ());
+    list.activate (0);
+    if (gated) {
+        assert (spin_until (() => window.visible_dialog is Adw.AlertDialog && window.visible_dialog.get_mapped ()));
+        button_by_label (window.visible_dialog, "Cancel").clicked ();
+        assert (spin_until (() => window.visible_dialog == dialog));
+        assert (nav.visible_page == page && preview.active);
+        list.activate (0);
+        assert (spin_until (() => window.visible_dialog is Adw.AlertDialog && window.visible_dialog.get_mapped ()));
+        button_by_label (window.visible_dialog, "Continue").clicked ();
+    }
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView && !page.get_mapped ()
+        && ((Kitsune.ReleaseView) nav.visible_page).release.id == 2 && window.visible_dialog == null));
+    return window;
+}
+
+private void assert_rating_stays_closed (Kitsune.Window window, WindowSessionFixture f) {
+    // Let the destination's shown handlers and any deferred dialog presentation run.
+    bool next_frame = false;
+    window.add_tick_callback (() => {
+        next_frame = true;
+        return Source.REMOVE;
+    });
+    assert (spin_until (() => next_frame));
+    assert (window.visible_dialog == null);
+    assert (f.endpoints.non_get_count () == 0 && critical_count == 0);
+    window.destroy ();
+}
+
+private void test_rating_match_back (bool gated = false) {
+    var f = new WindowSessionFixture ();
+    Kitsune.ReleaseView source;
+    var window = open_window_rating_match (f, out source, gated);
+    var nav = navigation_view (window);
+    var match = nav.visible_page as Kitsune.ReleaseView;
+    assert (nav.pop ());
+    assert (spin_until (() => nav.visible_page == source && !match.get_mapped ()));
+    assert (spin_until (() => window.visible_dialog != null && window.visible_dialog.get_mapped ()));
+    var dialog = window.visible_dialog;
+    assert (dialog.child is Kitsune.DesktopRatingEditor && find_label (dialog, source.release.name.main) != null);
+    var selected = button_by_label (dialog, "8") as Gtk.ToggleButton;
+    assert (selected != null && selected.active && f.library.rating_history.score_for (1) == 7);
+    var list = find_descendant (dialog, typeof (Gtk.ListView)) as Gtk.ListView;
+    assert (spin_until (() => list.get_focus_child () != null && window.get_focus () == list.get_focus_child ()));
+
+    var header = find_descendant (dialog.child, typeof (Adw.HeaderBar));
+    assert (header != null && spin_until (() => header.get_mapped ()));
+    var close = button_by_class (header, "close");
+    assert (close != null && close.get_mapped ());
+    close.clicked ();
+    assert (spin_until (() => window.visible_dialog == null));
+    source.related_activated (match.release);
+    assert (spin_until (() => !source.get_mapped () && nav.visible_page is Kitsune.ReleaseView));
+    var related = nav.visible_page as Kitsune.ReleaseView;
+    assert (related.release.id == 2);
+    assert (nav.pop ());
+    assert (spin_until (() => nav.visible_page == source && !related.get_mapped ()));
+    assert_rating_stays_closed (window, f);
+}
+
+private void test_rating_match_abandoned (bool home) {
+    var f = new WindowSessionFixture ();
+    Kitsune.ReleaseView source;
+    var window = open_window_rating_match (f, out source);
+    var nav = navigation_view (window);
+    var match = nav.visible_page;
+    if (home) {
+        assert (nav.pop_to_tag ("main"));
+        assert (spin_until (() => nav.visible_page.tag == "main" && !match.get_mapped ()));
+    } else {
+        f.transport.token = null;
+        f.transport.token = "replacement-token";
+        assert (nav.pop ());
+        assert (spin_until (() => nav.visible_page == source && !match.get_mapped ()));
+    }
+    assert_rating_stays_closed (window, f);
 }
 
 private void test_home_returns_to_main_navigation () {
@@ -3788,6 +3926,10 @@ public int run_tests (string[] args) {
     Test.add_func ("/window/development-style", test_development_window_style);
     Test.add_func ("/window/navigation", test_catalog_release_related_and_back_navigation);
     Test.add_func ("/window/release-rating-login", test_release_rating_login_opens_auth_dialog);
+    Test.add_func ("/window/rating-match/back", () => { test_rating_match_back (); });
+    Test.add_func ("/window/rating-match/confirmation", () => { test_rating_match_back (true); });
+    Test.add_func ("/window/rating-match/home", () => { test_rating_match_abandoned (true); });
+    Test.add_func ("/window/rating-match/session", () => { test_rating_match_abandoned (false); });
     Test.add_func ("/window/home", test_home_returns_to_main_navigation);
     Test.add_func ("/window/offline-retry", test_offline_banner_retry_reloads_catalog);
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);

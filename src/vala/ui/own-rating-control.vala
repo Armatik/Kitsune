@@ -41,6 +41,14 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private Gtk.Image summary_star;
     private Gtk.Label summary_label;
     private Adw.Dialog? editor_dialog = null;
+    private Adw.Dialog? suspended_dialog;
+    private bool closing_for_navigation;
+    private bool returned_while_closing;
+    private int match_id;
+    private ulong push_handler;
+    private WeakRef pending_navigation = WeakRef (null);
+    private WeakRef match_focus = WeakRef (null);
+    private uint resume_idle;
 
     public OwnRatingControl (Kitsune.ApiClient client, Release release, ImageLoader image_loader,
                              RatingHistoryStore? rating_history = null) {
@@ -350,7 +358,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             toast_requested (toast);
             return;
         }
-        if (!verified () || client.transport.offline || saving || editor_dialog != null) {
+        if (!verified () || client.transport.offline || saving || editor_dialog != null || suspended_dialog != null) {
             return;
         }
         var dialog = new Adw.Dialog ();
@@ -421,9 +429,100 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         desktop.release_activated.connect ((release) => {
             var target = weak_control.get () as OwnRatingControl;
             if (target != null && target.current_editor (generation)) {
-                target.close_editor ();
-                target.release_activated (release);
+                target.open_match (release);
             }
+        });
+    }
+
+    private void open_match (Release match) {
+        var navigation = get_ancestor (typeof (Adw.NavigationView)) as Adw.NavigationView;
+        if (navigation == null) {
+            close_editor ();
+        } else {
+            // The window can ask for confirmation first. Keep the dialog
+            // underneath the alert until navigation has actually succeeded.
+            stop_waiting_for_match ();
+            match_id = match.id;
+            match_focus.set (editor_dialog.get_focus ());
+            pending_navigation.set (navigation);
+            push_handler = navigation.pushed.connect (on_match_pushed);
+        }
+        release_activated (match);
+    }
+
+    private void stop_waiting_for_match () {
+        if (push_handler != 0) {
+            var navigation = pending_navigation.get () as Adw.NavigationView;
+            if (navigation != null) {
+                navigation.disconnect (push_handler);
+            }
+            push_handler = 0;
+            pending_navigation.set (null);
+        }
+    }
+
+    private void on_match_pushed (Adw.NavigationView navigation) {
+        stop_waiting_for_match ();
+        var destination = navigation.visible_page as ReleaseView;
+        var source = get_ancestor (typeof (Adw.NavigationPage)) as Adw.NavigationPage;
+        if (destination == null || destination.release.id != match_id || source == null ||
+            navigation.get_previous_page (destination) != source || editor_dialog == null) {
+            return;
+        }
+        // Retain the actual list, selection, scroll position and focus.
+        // Suspended editors cannot submit changes via current_editor().
+        suspended_dialog = (owned) editor_dialog;
+        closing_for_navigation = true;
+        suspended_dialog.close ();
+    }
+
+    internal void resume_editor () {
+        if (suspended_dialog == null || disposed || !verified () || resume_idle != 0) {
+            return;
+        }
+        if (closing_for_navigation) {
+            returned_while_closing = true;
+            return;
+        }
+        // Navigation completes its own focus restoration after emitting shown.
+        // Presenting during that signal would let the page steal dialog focus.
+        resume_idle = Idle.add (present_returned_editor);
+    }
+
+    private bool present_returned_editor () {
+        resume_idle = 0;
+        var navigation = get_ancestor (typeof (Adw.NavigationView)) as Adw.NavigationView;
+        if (suspended_dialog == null || disposed || !verified () || navigation == null ||
+            navigation.visible_page != get_ancestor (typeof (Adw.NavigationPage))) {
+            return Source.REMOVE;
+        }
+        editor_dialog = (owned) suspended_dialog;
+        var editor = (RatingEditor) editor_dialog.child;
+        editor.set_confirmed_score (own_score);
+        if ((editor is MobileRatingEditor) != narrow) {
+            install_editor (editor_dialog);
+        } else {
+            var focus = match_focus.get () as Gtk.Widget;
+            restore_match_focus (editor_dialog, focus != null && focus.is_ancestor (editor_dialog)
+                ? focus : editor.initial_focus ());
+        }
+        match_focus.set (null);
+        update_offline_state ();
+        editor_dialog.present (this);
+        return Source.REMOVE;
+    }
+
+    private static void restore_match_focus (Adw.Dialog dialog, Gtk.Widget focus) {
+        dialog.set_focus (focus);
+        // A fast pop can reverse the close animation without a new map.
+        // Set the window's keyboard focus once the row is on screen again.
+        var saved = WeakRef (focus);
+        dialog.add_tick_callback ((widget, clock) => {
+            var row = saved.get () as Gtk.Widget;
+            if (row != null && row.is_ancestor (widget) && row.get_mapped () && !row.has_focus) {
+                row.grab_focus ();
+            }
+            return Source.REMOVE;
         });
     }
 
@@ -432,8 +531,19 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         var weak_dialog = GLib.WeakRef (dialog);
         dialog.closed.connect (() => {
             var target = weak_control.get () as OwnRatingControl;
-            if (target != null && target.editor_dialog == weak_dialog.get ()) {
+            var closed = weak_dialog.get () as Adw.Dialog;
+            if (target == null || closed == null) {
+                return;
+            }
+            if (target.editor_dialog == closed) {
+                target.stop_waiting_for_match ();
                 target.editor_dialog = null;
+            } else if (target.suspended_dialog == closed) {
+                target.closing_for_navigation = false;
+                if (target.returned_while_closing) {
+                    target.returned_while_closing = false;
+                    target.resume_editor ();
+                }
             }
         });
     }
@@ -449,6 +559,15 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     }
 
     private void close_editor () {
+        stop_waiting_for_match ();
+        suspended_dialog = null;
+        match_focus.set (null);
+        if (resume_idle != 0) {
+            Source.remove (resume_idle);
+            resume_idle = 0;
+        }
+        closing_for_navigation = false;
+        returned_while_closing = false;
         if (layout_idle != 0) {
             Source.remove (layout_idle);
             layout_idle = 0;
