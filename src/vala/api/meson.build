@@ -6,5 +6,6 @@ kitsune_api_sources = files(
   'request-state.vala',
   'request-scheduler.vala',
   'realtime-transport.vala',
+  'soup-realtime-transport.vala',
   'watching-session.vala',
 )

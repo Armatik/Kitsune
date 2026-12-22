@@ -35,3 +35,13 @@ if host_machine.system() == 'linux'
     install: false,
   )
 endif
+
+vala_realtime_transport_tests = executable('vala-realtime-transport-tests',
+  'test_realtime_transport.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_realtime_transport', vala_realtime_transport_tests,
+  env: vala_test_env,
+  timeout: 30,
+)

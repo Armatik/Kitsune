@@ -190,7 +190,7 @@ namespace Kitsune {
             base.dispose ();
         }
 
-        private void rate_limit (string? header) {
+        internal static int64 retry_delay (string? header) {
             int64 delay = 30;
             if (header != null) {
                 int64 seconds = 0;
@@ -203,7 +203,11 @@ namespace Kitsune {
                     }
                 }
             }
-            int64 deadline = get_monotonic_time () + int64.min (delay, uint.MAX) * 1000000;
+            return int64.min (delay, uint.MAX);
+        }
+
+        private void rate_limit (string? header) {
+            int64 deadline = get_monotonic_time () + retry_delay (header) * 1000000;
             retry_until = int64.max (retry_until, deadline);
             availability = ApiAvailability.RATE_LIMITED;
             schedule_limit_expiry ();
