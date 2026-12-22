@@ -2,6 +2,8 @@
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
 public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, Kitsune.WatchingPage {
+    private const int LIST_WIDTH = 950;
+    private const int LIST_THRESHOLD = 700;
     private const string LIST_PROGRESS_CSS = """
         .list-progress trough { min-height: 4px; }
         .list-progress progress { min-height: 4px; background: @accent_bg_color; }
@@ -11,6 +13,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     [GtkChild] private unowned Adw.ToolbarView toolbar;
     [GtkChild] private unowned Adw.HeaderBar header_bar;
     [GtkChild] private unowned Gtk.ScrolledWindow scrolled;
+    [GtkChild] private unowned Adw.Clamp page_clamp;
     [GtkChild] private unowned Gtk.Overlay hero;
     [GtkChild] private unowned Gtk.Picture poster;
     [GtkChild] private unowned Gtk.Box info_box;
@@ -22,22 +25,22 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     [GtkChild] private unowned Gtk.ScrolledWindow tabs_scroll;
     [GtkChild] private unowned Gtk.Box tabs_header;
     [GtkChild] private unowned Gtk.Stack tabs_stack;
-    [GtkChild] private unowned Gtk.Box episodes_page;
+    [GtkChild] private unowned Adw.Clamp episodes_page;
     [GtkChild] private unowned Gtk.Box episodes_toolbar;
     [GtkChild] private unowned Adw.Spinner episodes_spinner;
     [GtkChild] private unowned Gtk.Label episodes_empty;
     [GtkChild] private unowned Gtk.ListBox episodes_list;
     private Gtk.Box comments_page;
     private Kitsune.CommentsSection comments_section;
-    [GtkChild] private unowned Gtk.Box related_page;
+    [GtkChild] private unowned Adw.Clamp related_page;
     [GtkChild] private unowned Adw.Spinner related_spinner;
     [GtkChild] private unowned Gtk.Label related_empty;
     [GtkChild] private unowned Gtk.Box related_header;
     [GtkChild] private unowned Gtk.ListBox related_list;
-    [GtkChild] private unowned Gtk.Box team_page;
+    [GtkChild] private unowned Adw.Clamp team_page;
     [GtkChild] private unowned Gtk.Label team_empty;
     [GtkChild] private unowned Gtk.ListBox team_list;
-    [GtkChild] private unowned Gtk.Box torrents_page;
+    [GtkChild] private unowned Adw.Clamp torrents_page;
     [GtkChild] private unowned Gtk.Label torrents_empty;
     [GtkChild] private unowned Gtk.ListBox torrents_list;
     [GtkChild] private unowned Adw.SplitButton tag_split_btn;
@@ -698,10 +701,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         var data = watch_data ();
         var filtered = EpisodeFlows.filter (release.episodes, watch_filter, search_text,
                                             sort_newest_first, data);
-        episodes_grid.visible = filtered.length > 0 && episodes_view_mode == "grid";
-        episodes_list.visible = filtered.length > 0 && episodes_view_mode != "grid";
+        bool grid = episodes_view_mode == "grid";
+        // Grid and toolbar can use all the space provided by the page clamp.
+        episodes_page.maximum_size = grid ? page_clamp.maximum_size : LIST_WIDTH;
+        episodes_page.tightening_threshold = grid ? page_clamp.maximum_size : LIST_THRESHOLD;
+        episodes_grid.visible = filtered.length > 0 && grid;
+        episodes_list.visible = filtered.length > 0 && !grid;
         update_episode_status ();
-        if (episodes_view_mode == "grid") {
+        if (grid) {
             foreach (var episode in filtered) {
                 double pos = 0.0;
                 if (data.contains (episode.ordinal)) {
@@ -1487,6 +1494,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private void setup_tabs () {
+        foreach (var page in new Adw.Clamp[] { related_page, team_page, torrents_page }) {
+            page.maximum_size = LIST_WIDTH;
+            page.tightening_threshold = LIST_THRESHOLD;
+        }
         tabs_toggle = new Adw.ToggleGroup () { can_shrink = false };
         tabs_stack.get_page (episodes_page).name = "episodes";
         tabs_stack.get_page (comments_page).name = "comments";

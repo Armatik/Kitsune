@@ -473,6 +473,32 @@ private Adw.ApplicationWindow show_view (Kitsune.ReleaseView view, int width = 9
     return window;
 }
 
+private void test_release_content_widths () {
+    var endpoints = new ReleaseEndpoints () { with_franchise = true };
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view, 1680);
+    var section = find_descendant (view, typeof (Kitsune.CommentsSection));
+    var stack = section.get_ancestor (typeof (Gtk.Stack)) as Gtk.Stack;
+    var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    assert (spin_until (() => view.get_width () >= 1500 && tabs.n_toggles == 5));
+    var hero = find_label (view, "Fixture English").get_ancestor (typeof (Adw.Clamp)) as Adw.Clamp;
+    assert (hero != null && hero.maximum_size == 1292);
+    assert (hero.child.get_width () > 1100 && hero.child.get_width () <= 1292);
+    foreach (string name in new string[] { "episodes", "related", "team", "torrents" }) {
+        tabs.active_name = name;
+        var page = stack.get_child_by_name (name) as Adw.Clamp;
+        assert (page != null && page.maximum_size == 950);
+        assert (spin_until (() => page.get_mapped () && page.child.get_width () > 830));
+        assert (page.child.get_width () <= 950);
+    }
+    tabs.active_name = "comments";
+    var comments = find_descendant (section, typeof (Adw.Clamp)) as Adw.Clamp;
+    assert (comments.maximum_size == 760);
+    assert (spin_until (() => comments.child.get_width () > 650 && comments.child.get_width () <= 760));
+    window.destroy ();
+}
+
 private void test_fixture_population () {
     var endpoints = new ReleaseEndpoints ();
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
@@ -1858,6 +1884,7 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
 
+    Test.add_func ("/release-view/content-widths", test_release_content_widths);
     Test.add_func ("/release-view/fixture-population", test_fixture_population);
     Test.add_func ("/release-view/compact-rating-summary", test_compact_rating_summary_row);
     Test.add_func ("/release-view/anonymous-rating-login", test_anonymous_rating_toast_forwards_login);
