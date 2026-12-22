@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: packages-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -95,8 +95,8 @@ jobs:
   publish:
     needs: [flatpak, android]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
-    runs-on: als-huge
-    timeout-minutes: 15
+    runs-on: als-tiny
+    timeout-minutes: 5
     container:
       image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     steps:
@@ -107,6 +107,9 @@ jobs:
         with:
           persist-credentials: false
       - run: bash build-aux/ci/profile.sh >> "$GITHUB_ENV"
+      - name: Check main before downloading and signing
+        if: github.ref == 'refs/heads/main'
+        run: bash build-aux/ci/check-main.sh
       - uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # v3
         with:
           name: flatpak
@@ -135,13 +138,16 @@ jobs:
           test -s "$BUNDLE.flatpak"
           test -s "$BUNDLE-arm64-v8a.apk"
           sha256sum "$BUNDLE.flatpak" "$BUNDLE-arm64-v8a.apk" > SHA256SUMS
-      - name: Reject stale nightly
+      - name: Check main before publishing packages
         if: github.ref == 'refs/heads/main'
         run: bash build-aux/ci/check-main.sh
       - name: Publish downloads and Flatpak remote to ALS Packages
         env:
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: bash build-aux/ci/publish-packages.sh apps
+      - name: Check main again before replacing nightly
+        if: github.ref == 'refs/heads/main'
+        run: bash build-aux/ci/check-main.sh
       - name: Publish Flatpak and signed APK together
         uses: actions/forgejo-release@98265452477dafb3f0f27ba9c462c90b18cb44fd # v2.13.4
         with:

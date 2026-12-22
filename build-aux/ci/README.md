@@ -8,9 +8,14 @@
 | Push a tag matching the Meson version (e.g. 2.0.0) | Create a stable release with both packages and SHA256SUMS | Skip |
 | Other branches, pull requests, manual runs | Build artifacts only, APK unsigned | RPM and SRPM artifacts on non-tag refs |
 
-The jobs use the [ALS runner](https://docs.altlinux.space/ci-cd/runners)
-and Forgejo-compatible artifact actions v3. A stale main build stops before
-publication. The ALT job is independent of the two release assets.
+Builds use `als-huge`. The signing and publication job uses
+[`als-tiny`](https://docs.altlinux.space/ci-cd/runners) with a five-minute limit.
+Forgejo artifact actions v3 transfer the files between jobs.
+Different commits can build in parallel when runners are available.
+[Concurrency groups](https://forgejo.org/docs/latest/user/actions/reference/#concurrencygroup)
+queue repeated runs for the same ref and commit. Main builds check the remote branch tip before
+signing, publishing packages and replacing nightly. These checks do not
+lock the branch during uploads. The ALT job publishes independently.
 Stable tags have no `v` prefix. Minor and patch must each be below 100 for
 the Android version code. Devel uses the workflow run number.
 
