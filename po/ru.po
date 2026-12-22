@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 03:05+0300\n"
+"POT-Creation-Date: 2026-12-22 04:01+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -30,7 +30,7 @@ msgstr "Войти"
 msgid "Password"
 msgstr "Пароль"
 
-#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:333
+#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:330
 msgid "Sign in"
 msgstr "Войти"
 
@@ -101,7 +101,7 @@ msgid "Log out"
 msgstr "Выйти"
 
 #: src/kitsune/ui/player_view.blp:42 src/kitsune/ui/window.blp:130
-#: src/kitsune/ui/window.blp:184
+#: src/kitsune/ui/window.blp:184 src/vala/ui/desktop-rating-editor.vala:165
 msgid "Back"
 msgstr "Назад"
 
@@ -471,7 +471,11 @@ msgstr "Поиск аниме..."
 #: src/kitsune/ui/search_dialog.blp:32 src/vala/window.vala:468
 #: src/vala/ui/adult-content-policy.vala:138
 #: src/vala/ui/confirmation-dialog.vala:15
-#: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/search-dialog.vala:252
+#: src/vala/ui/create-tag-dialog.vala:26
+#: src/vala/ui/desktop-rating-editor.vala:161
+#: src/vala/ui/desktop-rating-editor.vala:191
+#: src/vala/ui/desktop-rating-editor.vala:195
+#: src/vala/ui/search-dialog.vala:252
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -1369,38 +1373,55 @@ msgstr "В этой франшизе пока нет релизов"
 msgid "No items"
 msgstr "Нет элементов"
 
-#: src/vala/ui/desktop-rating-editor.vala:178
-#: src/vala/ui/mobile-rating-editor.vala:114
+#: src/vala/ui/desktop-rating-editor.vala:90
+msgid "Connect to the internet to save your rating."
+msgstr "Чтобы сохранить оценку, подключитесь к интернету."
+
+#: src/vala/ui/desktop-rating-editor.vala:98
+#: src/vala/ui/desktop-rating-editor.vala:103
+#: src/vala/ui/desktop-rating-editor.vala:112
+#: src/vala/ui/rating-matches.vala:183
+msgid "With the same rating"
+msgstr "С такой же оценкой"
+
+#: src/vala/ui/desktop-rating-editor.vala:111 src/vala/ui/rating-grid.vala:13
+#: src/vala/ui/own-rating-control.vala:68
+msgid "Your rating"
+msgstr "Ваша оценка"
+
+#: src/vala/ui/desktop-rating-editor.vala:137
+msgid "Rate"
+msgstr "Оценить"
+
+#: src/vala/ui/desktop-rating-editor.vala:144
+msgid "Rate title"
+msgstr "Оценить тайтл"
+
+#: src/vala/ui/desktop-rating-editor.vala:169
+#: src/vala/ui/mobile-rating-editor.vala:106
+#: src/vala/ui/mobile-rating-editor.vala:223
+msgid "Set rating"
+msgstr "Поставить оценку"
+
+#: src/vala/ui/desktop-rating-editor.vala:305
+msgid "Remove rating"
+msgstr "Убрать оценку"
+
+#: src/vala/ui/rating-grid.vala:17 src/vala/ui/mobile-rating-editor.vala:87
 #, c-format
 msgid "Rate %d"
 msgstr "Оценить на %d"
 
-#: src/vala/ui/desktop-rating-editor.vala:188
-#: src/vala/ui/mobile-rating-editor.vala:114
-#: src/vala/ui/mobile-rating-editor.vala:257
-msgid "Do not rate"
-msgstr "Не оценивать"
-
-#: src/vala/ui/desktop-rating-editor.vala:196
-#: src/vala/ui/mobile-rating-editor.vala:133
-#: src/vala/ui/mobile-rating-editor.vala:257
-msgid "Set rating"
-msgstr "Поставить оценку"
-
-#: src/vala/ui/desktop-rating-editor.vala:215
-msgid "With the same rating"
-msgstr "С такой же оценкой"
-
-#: src/vala/ui/desktop-rating-editor.vala:225
+#: src/vala/ui/rating-matches.vala:210
 msgid "No other known titles with this rating"
-msgstr "Других известных тайтлов с такой оценкой нет"
+msgstr "В вашей истории пока нет других тайтлов с такой оценкой"
 
-#: src/vala/ui/desktop-rating-editor.vala:286
-#: src/vala/ui/own-rating-control.vala:69
-msgid "Your rating"
-msgstr "Ваша оценка"
+#: src/vala/ui/rating-matches.vala:285
+#, c-format
+msgid "%d out of 10"
+msgstr "%d из 10"
 
-#: src/vala/ui/desktop-rating-editor.vala:287
+#: src/vala/ui/rating-matches.vala:286
 #, c-format
 msgid "%d known title"
 msgid_plural "%d known titles"
@@ -1408,18 +1429,24 @@ msgstr[0] "%d тайтл"
 msgstr[1] "%d тайтла"
 msgstr[2] "%d тайтлов"
 
-#: src/vala/ui/own-rating-control.vala:181
+#: src/vala/ui/mobile-rating-editor.vala:87
+#: src/vala/ui/mobile-rating-editor.vala:223
+msgid "Do not rate"
+msgstr "Не оценивать"
+
+#: src/vala/ui/own-rating-control.vala:172
 msgid "Failed to load rating"
 msgstr "Не удалось загрузить оценку"
 
+#: src/vala/ui/own-rating-control.vala:213
 #: src/vala/ui/own-rating-control.vala:277
-#: src/vala/ui/own-rating-control.vala:332
-msgid "Sign in to rate releases"
-msgstr "Войдите, чтобы оценивать релизы"
-
-#: src/vala/ui/own-rating-control.vala:278
 msgid "Failed to save rating"
 msgstr "Не удалось сохранить оценку"
+
+#: src/vala/ui/own-rating-control.vala:276
+#: src/vala/ui/own-rating-control.vala:329
+msgid "Sign in to rate releases"
+msgstr "Войдите, чтобы оценивать релизы"
 
 #: src/vala/ui/player-view.vala:167
 #, c-format
@@ -1941,9 +1968,6 @@ msgstr "Панель навигации на мобильном"
 #, c-format
 #~ msgid "Your rating: ★ %s"
 #~ msgstr "Ваша оценка: ★ %s"
-
-#~ msgid "Remove rating"
-#~ msgstr "Убрать оценку"
 
 #~ msgid "Rate release"
 #~ msgstr "Оценить"

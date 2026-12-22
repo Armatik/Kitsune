@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 03:05+0300\n"
+"POT-Creation-Date: 2026-12-22 04:01+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -31,7 +31,7 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
-#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:333
+#: src/kitsune/ui/auth_dialog.blp:66 src/vala/ui/own-rating-control.vala:330
 msgid "Sign in"
 msgstr ""
 
@@ -102,7 +102,7 @@ msgid "Log out"
 msgstr ""
 
 #: src/kitsune/ui/player_view.blp:42 src/kitsune/ui/window.blp:130
-#: src/kitsune/ui/window.blp:184
+#: src/kitsune/ui/window.blp:184 src/vala/ui/desktop-rating-editor.vala:165
 msgid "Back"
 msgstr ""
 
@@ -465,7 +465,11 @@ msgstr ""
 #: src/kitsune/ui/search_dialog.blp:32 src/vala/window.vala:468
 #: src/vala/ui/adult-content-policy.vala:138
 #: src/vala/ui/confirmation-dialog.vala:15
-#: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/search-dialog.vala:252
+#: src/vala/ui/create-tag-dialog.vala:26
+#: src/vala/ui/desktop-rating-editor.vala:161
+#: src/vala/ui/desktop-rating-editor.vala:191
+#: src/vala/ui/desktop-rating-editor.vala:195
+#: src/vala/ui/search-dialog.vala:252
 msgid "Cancel"
 msgstr ""
 
@@ -1340,55 +1344,78 @@ msgstr ""
 msgid "No items"
 msgstr ""
 
-#: src/vala/ui/desktop-rating-editor.vala:178
-#: src/vala/ui/mobile-rating-editor.vala:114
+#: src/vala/ui/desktop-rating-editor.vala:90
+msgid "Connect to the internet to save your rating."
+msgstr ""
+
+#: src/vala/ui/desktop-rating-editor.vala:98
+#: src/vala/ui/desktop-rating-editor.vala:103
+#: src/vala/ui/desktop-rating-editor.vala:112
+#: src/vala/ui/rating-matches.vala:183
+msgid "With the same rating"
+msgstr ""
+
+#: src/vala/ui/desktop-rating-editor.vala:111 src/vala/ui/rating-grid.vala:13
+#: src/vala/ui/own-rating-control.vala:68
+msgid "Your rating"
+msgstr ""
+
+#: src/vala/ui/desktop-rating-editor.vala:137
+msgid "Rate"
+msgstr ""
+
+#: src/vala/ui/desktop-rating-editor.vala:144
+msgid "Rate title"
+msgstr ""
+
+#: src/vala/ui/desktop-rating-editor.vala:169
+#: src/vala/ui/mobile-rating-editor.vala:106
+#: src/vala/ui/mobile-rating-editor.vala:223
+msgid "Set rating"
+msgstr ""
+
+#: src/vala/ui/desktop-rating-editor.vala:305
+msgid "Remove rating"
+msgstr ""
+
+#: src/vala/ui/rating-grid.vala:17 src/vala/ui/mobile-rating-editor.vala:87
 #, c-format
 msgid "Rate %d"
 msgstr ""
 
-#: src/vala/ui/desktop-rating-editor.vala:188
-#: src/vala/ui/mobile-rating-editor.vala:114
-#: src/vala/ui/mobile-rating-editor.vala:257
-msgid "Do not rate"
-msgstr ""
-
-#: src/vala/ui/desktop-rating-editor.vala:196
-#: src/vala/ui/mobile-rating-editor.vala:133
-#: src/vala/ui/mobile-rating-editor.vala:257
-msgid "Set rating"
-msgstr ""
-
-#: src/vala/ui/desktop-rating-editor.vala:215
-msgid "With the same rating"
-msgstr ""
-
-#: src/vala/ui/desktop-rating-editor.vala:225
+#: src/vala/ui/rating-matches.vala:210
 msgid "No other known titles with this rating"
 msgstr ""
 
-#: src/vala/ui/desktop-rating-editor.vala:286
-#: src/vala/ui/own-rating-control.vala:69
-msgid "Your rating"
+#: src/vala/ui/rating-matches.vala:285
+#, c-format
+msgid "%d out of 10"
 msgstr ""
 
-#: src/vala/ui/desktop-rating-editor.vala:287
+#: src/vala/ui/rating-matches.vala:286
 #, c-format
 msgid "%d known title"
 msgid_plural "%d known titles"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/own-rating-control.vala:181
+#: src/vala/ui/mobile-rating-editor.vala:87
+#: src/vala/ui/mobile-rating-editor.vala:223
+msgid "Do not rate"
+msgstr ""
+
+#: src/vala/ui/own-rating-control.vala:172
 msgid "Failed to load rating"
 msgstr ""
 
+#: src/vala/ui/own-rating-control.vala:213
 #: src/vala/ui/own-rating-control.vala:277
-#: src/vala/ui/own-rating-control.vala:332
-msgid "Sign in to rate releases"
+msgid "Failed to save rating"
 msgstr ""
 
-#: src/vala/ui/own-rating-control.vala:278
-msgid "Failed to save rating"
+#: src/vala/ui/own-rating-control.vala:276
+#: src/vala/ui/own-rating-control.vala:329
+msgid "Sign in to rate releases"
 msgstr ""
 
 #: src/vala/ui/player-view.vala:167
