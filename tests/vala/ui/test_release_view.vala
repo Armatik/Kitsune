@@ -885,6 +885,62 @@ private void test_narrow_breakpoint () {
     window.destroy ();
 }
 
+private void test_rating_editor_follows_narrow_window () {
+    var settings = Gtk.Settings.get_default ();
+    int original_dpi = settings.gtk_xft_dpi;
+    try {
+        var endpoints = new ReleaseEndpoints ();
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON),
+            new Kitsune.ApiClient (transport), test_image_loader ());
+        var window = show_view (view, 1000);
+        assert (spin_until (() => endpoints.own_rating_requests == 1 && window.get_width () > 0));
+        var control = find_descendant (view, typeof (Kitsune.OwnRatingControl));
+        var summary = find_button_by_tooltip (control, "Your rating");
+        assert (summary != null);
+        summary.clicked ();
+        assert (spin_until (() => window.visible_dialog != null && window.visible_dialog.get_mapped ()));
+        var dialog = window.visible_dialog;
+        assert (dialog.child is Kitsune.DesktopRatingEditor);
+        var eight = find_button_by_tooltip (dialog, "Rate 8");
+        assert (eight != null);
+        eight.clicked ();
+
+        // The main navigation switches to its phone layout before the
+        // release page needs to move its own poster and episode controls.
+        foreach (int width in new int[] { 600, 390, 600 }) {
+            window.set_default_size (width, 700);
+            assert (spin_until (() => window.get_width () == width && dialog.child is Kitsune.MobileRatingEditor));
+            assert (window.visible_dialog == dialog);
+            assert (find_poster (view).visible == (width == 600));
+            assert (dialog.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
+            assert (find_button_by_tooltip (dialog, "Do not rate") != null);
+            assert (!has_label (dialog, "With the same rating"));
+            assert (find_descendant (dialog, typeof (Adw.NavigationSplitView)) == null);
+            var carousel = find_descendant (dialog, typeof (Adw.Carousel)) as Adw.Carousel;
+            assert (carousel != null && spin_until (() => Math.fabs (carousel.position - 8) < 0.01));
+        }
+        settings.gtk_xft_dpi = 120 * 1024;
+        window.set_default_size (551, 700);
+        assert (spin_until (() => window.get_width () == 551 && !find_poster (view).visible));
+        assert (dialog.child is Kitsune.MobileRatingEditor);
+        settings.gtk_xft_dpi = original_dpi;
+        var six = find_button_by_tooltip (dialog, "Rate 6");
+        assert (six != null);
+        six.clicked ();
+        window.set_default_size (1000, 700);
+        assert (spin_until (() => dialog.child is Kitsune.DesktopRatingEditor));
+        assert (has_label (dialog, "With the same rating"));
+        assert (spin_until (() => dialog.get_focus () == find_button_by_tooltip (dialog, "Rate 6")));
+        assert (endpoints.own_rating_requests == 1);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        settings.gtk_xft_dpi = original_dpi;
+    }
+}
+
 private Kitsune.Library make_library (string directory) {
     try {
         var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-test");
@@ -1644,6 +1700,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/background-poster", test_background_poster_becomes_visible);
     Test.add_func ("/release-view/stale-poster", test_stale_poster_result_is_ignored);
     Test.add_func ("/release-view/narrow-breakpoint", test_narrow_breakpoint);
+    Test.add_func ("/release-view/own-rating-adaptive", test_rating_editor_follows_narrow_window);
     Test.add_func ("/release-view/favorite-pills", test_favorite_toggle_and_pills);
     Test.add_func ("/release-view/episode-watch-state", test_episode_watch_state_and_filter);
     Test.add_func ("/release-view/mark-unmark-all", test_mark_all_auto_moves_and_unmark_all);

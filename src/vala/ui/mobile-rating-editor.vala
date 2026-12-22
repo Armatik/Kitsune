@@ -35,12 +35,13 @@ public class Kitsune.MobileRatingEditor : Gtk.Box, Kitsune.RatingEditor {
     private bool server_actions_available = true;
     private bool disposed = false;
 
-    public MobileRatingEditor (Release release, ImageLoader image_loader, int? own_score) {
+    public MobileRatingEditor (Release release, ImageLoader image_loader, int? own_score, int? preview = null) {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8,
             margin_top: 0, margin_bottom: 16, vexpand: true, focusable: true);
         this.release = release;
         initial_score = own_score;
-        selected_score = own_score;
+        previewing = preview != null;
+        selected_score = preview ?? own_score;
         RatingStyle.ensure ();
         if (!css_registered) {
             var provider = new Gtk.CssProvider ();
@@ -193,7 +194,14 @@ public class Kitsune.MobileRatingEditor : Gtk.Box, Kitsune.RatingEditor {
     }
 
     internal void configure_dialog (Adw.Dialog dialog) {
+        dialog.default_widget = null;
+        dialog.content_width = -1;
+        dialog.content_height = -1;
         dialog.presentation_mode = Adw.DialogPresentationMode.BOTTOM_SHEET;
+    }
+
+    internal int? preview_score () {
+        return previewing ? selected_score : null;
     }
 
     internal Gtk.Widget initial_focus () {

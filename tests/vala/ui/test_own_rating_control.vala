@@ -696,9 +696,8 @@ private void test_resize_keeps_active_editor () {
         assert (choice != null);
         choice.clicked ();
         assert (choice.grab_focus ());
-        window.set_default_size (360, 640);
-        control.set_narrow (true);
-        assert (own_spin_until (() => window.get_width () <= 360 && dialog.get_width () <= 360));
+        window.set_default_size (580, 640);
+        assert (own_spin_until (() => window.get_width () <= 580 && dialog.get_width () <= 580));
         assert (own_editor_dialog () == dialog && choice.active);
         var header = own_find_descendant (dialog, typeof (Adw.HeaderBar));
         assert (header != null && own_spin_until (() => own_inside (dialog.get_default_widget (), dialog) &&
@@ -708,10 +707,33 @@ private void test_resize_keeps_active_editor () {
         assert (compare != null && compare.grab_focus ());
         window.set_default_size (1000, 640);
         assert (own_spin_until (() => !compare.visible && dialog.get_focus () == choice, 1500));
-        window.set_default_size (360, 640);
+        window.set_default_size (580, 640);
         assert (own_spin_until (() => compare.get_mapped () && dialog.get_focus () == choice, 1500));
+        window.set_default_size (360, 640);
+        control.set_narrow (true);
+        assert (own_spin_until (() => dialog.child is Kitsune.MobileRatingEditor));
+        assert (dialog.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
+        assert (dialog.get_default_widget () == null);
+        assert (own_find_named (dialog, "rating-compare") == null);
+        assert (own_find_named (dialog, "desktop-rating-current") == null);
+        var carousel = own_find_descendant (dialog, typeof (Adw.Carousel)) as Adw.Carousel;
+        assert (carousel != null && own_spin_until (() => Math.fabs (carousel.position - 9) < 0.01));
+        assert (own_editor_dialog () == dialog && own_has_label (control, "7"));
+        own_score_button (dialog, 8).clicked ();
+        window.set_default_size (1000, 640);
+        control.set_narrow (false);
+        assert (own_spin_until (() => dialog.child is Kitsune.DesktopRatingEditor));
+        assert (dialog.presentation_mode == Adw.DialogPresentationMode.FLOATING);
+        var current = own_find_named (dialog, "desktop-rating-current") as Gtk.Label;
+        assert (current != null && current.label == "8");
+        assert (own_spin_until (() => dialog.get_focus () == own_score_button (dialog, 8)));
+        assert (own_find_descendant (dialog, typeof (Adw.Carousel)) == null);
+        assert (dialog.get_default_widget () == own_labeled_button (dialog, "Set rating"));
+        assert (endpoints.get_requests == 1 && endpoints.post_requests == 0 && endpoints.delete_requests == 0);
         dialog.close ();
         assert (own_spin_until (() => own_editor_dialog () == null));
+        control.set_narrow (true);
+        window.set_default_size (360, 640);
         own_open_editor (control);
         var sheet = own_editor_dialog ();
         assert (sheet.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
@@ -720,6 +742,41 @@ private void test_resize_keeps_active_editor () {
         assert (own_editor_dialog () == sheet);
         assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
         window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_layout_switch_during_initial_read () {
+    try {
+        foreach (bool explicit_five in new bool[] { false, true }) {
+            var endpoints = new OwnRatingControlEndpoints ();
+            endpoints.delay_get = true;
+            var control = own_control (endpoints);
+            var window = own_show (control, 1000);
+            assert (own_spin_until (() => endpoints.request_arrived));
+            own_open_editor (control);
+            var dialog = own_editor_dialog ();
+            var previous = dialog.child;
+            if (explicit_five) {
+                own_score_button (dialog, 5).clicked ();
+            }
+            control.set_narrow (true);
+            assert (own_spin_until (() => dialog.child is Kitsune.MobileRatingEditor));
+            var carousel = own_find_descendant (dialog, typeof (Adw.Carousel)) as Adw.Carousel;
+            assert (carousel != null && own_spin_until (() => carousel.get_width () > 0 &&
+                Math.fabs (carousel.position - (explicit_five ? 5 : 0)) < 0.01));
+
+            // Stale controls must not submit or dismiss the replacement.
+            own_labeled_button (previous, "Set rating").clicked ();
+            own_labeled_button (previous, "Do not rate").clicked ();
+            endpoints.release_delayed (200);
+            assert (own_spin_until (() => own_has_label (control, "7")));
+            assert (own_spin_until (() => Math.fabs (carousel.position - (explicit_five ? 5 : 7)) < 0.01));
+            assert (own_editor_dialog () == dialog);
+            assert (endpoints.get_requests == 1 && endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+            window.destroy ();
+        }
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
     }
@@ -1576,6 +1633,7 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/desktop-short-window", test_desktop_short_window_keeps_actions_in_view);
     Test.add_func ("/own-rating/desktop-compact-history", test_desktop_compact_history_round_trip);
     Test.add_func ("/own-rating/resize-active-editor", test_resize_keeps_active_editor);
+    Test.add_func ("/own-rating/switch-during-initial-read", test_layout_switch_during_initial_read);
     Test.add_func ("/own-rating/desktop-large-text", test_desktop_large_text_keeps_double_digit_score_visible);
     Test.add_func ("/own-rating/desktop-grid-preview", test_desktop_dialog_has_grid_and_confirms_preview);
     Test.add_func ("/own-rating/desktop-matching-titles", test_desktop_matching_titles_follow_selection_and_activate);

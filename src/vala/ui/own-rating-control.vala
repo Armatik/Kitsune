@@ -34,6 +34,7 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private ulong account_handler;
     private ulong offline_handler;
     private uint editor_generation;
+    private uint layout_idle;
     private bool saving;
     private GLib.Cancellable? request_cancellable = null;
     private Gtk.Button summary_button;
@@ -125,9 +126,25 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     }
 
     public void set_narrow (bool narrow) {
-        // Pick a presentation on the next open. Resizing the release page
-        // must never dismiss a dialog or discard the user's preview.
+        if (this.narrow == narrow) {
+            return;
+        }
         this.narrow = narrow;
+        // The release breakpoint runs during allocation. Change the dialog
+        // afterwards, coalescing any further layout changes in the same frame.
+        if (editor_dialog != null && layout_idle == 0) {
+            layout_idle = Idle.add (update_editor_layout);
+        }
+    }
+
+    private bool update_editor_layout () {
+        layout_idle = 0;
+        var dialog = editor_dialog;
+        if (!disposed && dialog != null && (dialog.child is MobileRatingEditor) != narrow) {
+            install_editor (dialog);
+            update_offline_state ();
+        }
+        return Source.REMOVE;
     }
 
     private static void load_rating (OwnRatingControl control) {
@@ -336,22 +353,29 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         if (!verified () || client.transport.offline || saving || editor_dialog != null) {
             return;
         }
-        editor_generation++;
-        RatingEditor editor;
-        if (narrow) {
-            editor = new MobileRatingEditor (release, image_loader, own_score);
-        } else {
-            editor = new DesktopRatingEditor (release, image_loader, own_score, rating_history);
-        }
-        connect_editor (this, editor);
-        var dialog = new Adw.Dialog () { child = editor };
-        editor.configure_dialog (dialog);
-        // Focusing the first carousel page or score would change the preview.
-        dialog.set_focus (editor.initial_focus ());
+        var dialog = new Adw.Dialog ();
+        install_editor (dialog);
         editor_dialog = dialog;
         update_offline_state ();
         connect_dialog_closed (dialog, this);
         dialog.present (this);
+    }
+
+    private void install_editor (Adw.Dialog dialog) {
+        var previous = dialog.child as RatingEditor;
+        int? preview = previous != null ? previous.preview_score () : null;
+        editor_generation++;
+        RatingEditor editor;
+        if (narrow) {
+            editor = new MobileRatingEditor (release, image_loader, own_score, preview);
+        } else {
+            editor = new DesktopRatingEditor (release, image_loader, own_score, rating_history, preview);
+        }
+        connect_editor (this, editor);
+        dialog.child = editor;
+        editor.configure_dialog (dialog);
+        // Focusing the first carousel page or score would change the preview.
+        dialog.set_focus (editor.initial_focus ());
     }
 
     // A closing dialog can still emit a signal during its animation.
@@ -425,6 +449,10 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     }
 
     private void close_editor () {
+        if (layout_idle != 0) {
+            Source.remove (layout_idle);
+            layout_idle = 0;
+        }
         var dialog = editor_dialog;
         editor_dialog = null;
         if (dialog != null) {

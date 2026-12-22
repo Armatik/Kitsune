@@ -74,7 +74,7 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
     private Cancellable poster_cancellable = new Cancellable ();
 
     public DesktopRatingEditor (Release release, ImageLoader image_loader, int? own_score,
-                                RatingHistoryStore? history = null) {
+                                RatingHistoryStore? history = null, int? preview = null) {
         Object (width_request: 300, height_request: 240);
         RatingStyle.ensure ();
         if (!css_registered) {
@@ -85,7 +85,8 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
             css_registered = true;
         }
         add_css_class ("desktop-rating-editor");
-        selected_score = own_score ?? 5;
+        previewing = preview != null;
+        selected_score = preview ?? own_score ?? 5;
         var toolbar = new Adw.ToolbarView () {
             top_bar_style = Adw.ToolbarStyle.FLAT,
             extend_content_to_top_edge = true
@@ -154,6 +155,10 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
 
     internal Gtk.Widget initial_focus () {
         return grid.selected_button ();
+    }
+
+    internal int? preview_score () {
+        return previewing ? (int?) selected_score : null;
     }
 
     private Adw.HeaderBar header_bar () {

@@ -1564,11 +1564,21 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     }
 
     [GtkCallback]
+    private void on_rating_narrow () {
+        own_rating_control.set_narrow (true);
+    }
+
+    [GtkCallback]
+    private void on_rating_wide () {
+        own_rating_control.set_narrow (false);
+    }
+
+    [GtkCallback]
     private void on_bp_apply () {
         narrow_mode = true;
         comments_section.set_narrow (true);
         rating_section.set_narrow (true);
-        own_rating_control.set_narrow (true);
+        on_rating_narrow ();
         home_btn.visible = true;
         if (episodes_filter != null) {
             episodes_filter.visible = false;
@@ -1590,7 +1600,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         narrow_mode = false;
         comments_section.set_narrow (false);
         rating_section.set_narrow (false);
-        own_rating_control.set_narrow (false);
+        on_rating_wide ();
         home_btn.visible = false;
         if (episodes_filter != null) {
             episodes_filter.visible = true;

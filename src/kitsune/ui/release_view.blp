@@ -262,8 +262,16 @@ template $KitsuneReleaseView: Adw.NavigationPage {
         };
       }
 
+      // Use the phone rating sheet at the same width as the main window.
+      // The more specific release layout below also enables it.
       Adw.Breakpoint {
-        condition ("max-width: 550px")
+        condition ("max-width: 650sp")
+        apply => $on_rating_narrow();
+        unapply => $on_rating_wide();
+      }
+
+      Adw.Breakpoint {
+        condition ("max-width: 550px or max-width: 550sp")
 
         setters {
           bg_wrapper.opacity: 0.15;
