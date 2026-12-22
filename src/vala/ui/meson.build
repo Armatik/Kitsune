@@ -8,6 +8,7 @@ kitsune_ui_sources = files(
   'catalog-view.vala',
   'comment-composer.vala',
   'comment-row.vala',
+  'comment-thread.vala',
   'comments-section.vala',
   'create-tag-dialog.vala',
   'episode-flows.vala',
