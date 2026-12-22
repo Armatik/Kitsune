@@ -321,9 +321,7 @@ namespace Kitsune {
             }
             Json.Node root;
             try {
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                root = parser.get_root ().copy ();
+                root = JsonUtils.parse_document (contents);
             } catch (GLib.Error error) {
                 return recover_corrupt (error.message);
             }
