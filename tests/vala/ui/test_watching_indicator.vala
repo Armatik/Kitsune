@@ -140,6 +140,31 @@ private void test_episode_count_uses_only_its_uuid () {
     assert (!badge.visible && badge.viewer_count == 0);
 }
 
+private void test_rapid_count_updates () {
+    var badge = new Kitsune.WatchingIndicator ("7c9e2e84-74e4-4c50-b77c-eb1d50f63195");
+    var label = badge.get_last_child () as Gtk.Label;
+    var window = new Gtk.Window () { child = badge };
+    window.present ();
+    drain_main_context ();
+    var settings = badge.get_settings ();
+    bool animations = settings.gtk_enable_animations;
+    foreach (bool enabled in new bool[] { true, false }) {
+        settings.gtk_enable_animations = enabled;
+        foreach (int value in new int[] { 1, 10, 4, 0, 3, 5, 101 }) {
+            badge.update (make_watching_counts (300, 150, value));
+            assert (badge.viewer_count == value);
+            if (value > 0) {
+                assert (badge.visible && label.label == value.to_string ());
+            }
+        }
+        badge.update (make_watching_counts (300, 150, 0));
+        badge.update (null);
+        assert (!badge.visible && badge.opacity == 1 && label.label == "");
+    }
+    settings.gtk_enable_animations = animations;
+    window.destroy ();
+}
+
 private void test_indicator_subscribes_once () {
     var transport = new FakeRealtimeTransport ();
     var indicator = new TestWatchingSession (transport);
@@ -327,6 +352,7 @@ void main (string[] args) {
     Gtk.init ();
     GLib.Test.init (ref args);
     GLib.Test.add_func ("/watching-indicator/episode-count", test_episode_count_uses_only_its_uuid);
+    GLib.Test.add_func ("/watching-indicator/rapid-updates", test_rapid_count_updates);
     GLib.Test.add_func ("/watching-indicator/subscribe-once", test_indicator_subscribes_once);
     GLib.Test.add_func ("/watching-indicator/stale-release", test_indicator_ignores_stale_release_counts);
     GLib.Test.add_func ("/watching-indicator/reconnect-resync", test_indicator_reconnects_with_capped_backoff_and_resyncs);

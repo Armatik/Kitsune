@@ -118,7 +118,7 @@ namespace Kitsune {
             Object (title: release.name.main);
             this.release = release;
             this.episode = episode;
-            viewers = new WatchingIndicator (episode.id);
+            viewers = new WatchingIndicator (episode.id, viewers_slot);
             viewers_slot.append (viewers);
             viewers.bind_property ("visible", viewers_slot, "visible", BindingFlags.SYNC_CREATE);
             this.library = library;
