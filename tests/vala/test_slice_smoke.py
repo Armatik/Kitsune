@@ -22,8 +22,9 @@ EMPTY_COMMENTS = json.dumps({
 
 
 class FixtureServer:
-    def __init__(self, fixture_dir):
+    def __init__(self, fixture_dir, send_body=None):
         self.fixture_dir = Path(fixture_dir)
+        self.send_body = send_body
         self.requests = []
         self.lock = threading.Lock()
         self.server = None
@@ -31,6 +32,7 @@ class FixtureServer:
 
     def __enter__(self):
         fixture_dir = self.fixture_dir
+        send_body = self.send_body
         requests = self.requests
         lock = self.lock
 
@@ -73,7 +75,10 @@ class FixtureServer:
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                if send_body is None:
+                    self.wfile.write(body)
+                else:
+                    send_body(self.wfile, body)
 
             def log_message(self, format, *args):
                 pass
