@@ -858,6 +858,60 @@ int main (string[] args) {
         }
     });
 
+    Test.add_func ("/player-view/viewers-large-text", () => {
+        var gtk_settings = Gtk.Settings.get_default ();
+        int original_dpi = gtk_settings.gtk_xft_dpi;
+        var window = new Gtk.Window () { decorated = false, default_width = 320, default_height = 720 };
+        try {
+            gtk_settings.gtk_xft_dpi = 192 * 1024;
+            var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
+                player_memory_settings_backend ());
+            var release = make_release ();
+            release.episodes[0].id = "436d35b1-7163-42b9-b20c-4dbccec62e51";
+            var backend = new FakeBackend ();
+            var view = new Kitsune.PlayerView (release, release.episodes[0], null, null, settings, backend);
+            window.child = view;
+            window.present ();
+            backend.emit_position (3600, 4354);
+            var parser = new Json.Parser ();
+            parser.load_from_data ("""{"page":304,"watching":152,"episodes":{"%s":152}}"""
+                .printf (release.episodes[0].id), -1);
+            view.set_watching_counts (new Kitsune.WatchingCounts.from_json (parser.get_root ()));
+
+            // Let the compact layout and the new counter settle.
+            int frames = 0;
+            view.add_tick_callback ((widget, clock) => {
+                return widget.get_width () == 0 || ++frames < 2;
+            });
+            var deadline = get_monotonic_time () + 3 * TimeSpan.SECOND;
+            while (frames < 2 && get_monotonic_time () < deadline) {
+                MainContext.default ().iteration (false);
+                Thread.usleep (1000);
+            }
+            assert (frames == 2 && view.get_width () <= 320);
+            var type = typeof (Kitsune.PlayerView);
+            var position = view.get_template_child (type, "position_label") as Gtk.Label;
+            var duration = view.get_template_child (type, "duration_label") as Gtk.Label;
+            var title = view.get_template_child (type, "title_label") as Gtk.Label;
+            var volume = view.get_template_child (type, "volume_scale") as Gtk.Scale;
+            var badge = find_child<Kitsune.WatchingIndicator> (view);
+            assert (title.label.has_prefix ("Episode 1"));
+            assert (position.label == "1:00:00" && duration.label == "1:12:34");
+            assert (badge.viewer_count == 152);
+            foreach (var control in new Gtk.Widget[] { title, position, badge, volume, duration }) {
+                Graphene.Rect bounds;
+                assert (control.get_mapped ());
+                assert (control.compute_bounds (view, out bounds));
+                assert (bounds.origin.x >= 0 && bounds.origin.x + bounds.size.width <= view.get_width ());
+            }
+        } catch (GLib.Error error) {
+            Test.fail_printf ("%s", error.message);
+        } finally {
+            window.destroy ();
+            gtk_settings.gtk_xft_dpi = original_dpi;
+        }
+    });
+
     Test.add_func ("/player-view/episodes-and-cadence", () => {
         try {
             var directory = StoreTest.make_directory ();

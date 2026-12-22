@@ -32,6 +32,7 @@ namespace Kitsune {
         [GtkChild] private unowned Gtk.Overlay main_overlay;
         [GtkChild] private unowned Gtk.Picture picture;
         [GtkChild] private unowned Gtk.Overlay controls_box;
+        [GtkChild] private unowned Adw.BreakpointBin controls_layout;
         [GtkChild] private unowned Gtk.Box top_bar;
         [GtkChild] private unowned Gtk.Label title_label;
         [GtkChild] private unowned Gtk.Button fullscreen_btn;
@@ -150,6 +151,7 @@ namespace Kitsune {
                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
                 css_registered = true;
             }
+            controls_layout.notify["current-breakpoint"].connect (setup_title);
             setup_title ();
             setup_paintable ();
             setup_rotation ();
@@ -178,7 +180,11 @@ namespace Kitsune {
             string ordinal = episode.ordinal == (int) episode.ordinal
                 ? ((int) episode.ordinal).to_string ()
                 : episode.ordinal.to_string ();
-            title_label.label = _("%s — Episode %s").printf (release.name.main, ordinal);
+            // Keep the episode number next to the viewing stats when
+            // there is only enough room for part of the title.
+            title_label.label = controls_layout.current_breakpoint != null
+                ? _("Episode %s — %s").printf (ordinal, release.name.main)
+                : _("%s — Episode %s").printf (release.name.main, ordinal);
         }
 
         private void setup_paintable () {
