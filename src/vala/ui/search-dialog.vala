@@ -73,7 +73,11 @@ namespace Kitsune {
         private TagsSnapshot? current_tags = null;
         private string current_query = "";
         private string[] section_categories = {};
-        private int[] section_indices = {};
+        private Gtk.ListBoxRow[] section_headers = {};
+        private int[] section_loaded = {};
+        private uint append_idle;
+        private ulong size_handler;
+        private const int ROW_BATCH = 16;
         private string[] tab_categories = {};
         private Gtk.ToggleButton[] tab_buttons = {};
         private bool suppress_entry = false;
@@ -659,7 +663,8 @@ namespace Kitsune {
                 listbox.remove ((Gtk.ListBoxRow) child);
             }
             section_categories = {};
-            section_indices = {};
+            section_headers = {};
+            section_loaded = {};
         }
 
         private void render_results () {
@@ -667,8 +672,6 @@ namespace Kitsune {
                 return;
             }
             clear_rows ();
-            int total = 0;
-            int index = 0;
             foreach (var category in SearchResults.ordered_categories (settings)) {
                 if (category_count (category) == 0) {
                     continue;
@@ -676,46 +679,68 @@ namespace Kitsune {
                 var header = make_section_header (category_label (category), category);
                 listbox.append (header);
                 section_categories += category;
-                section_indices += index++;
-                switch (category) {
-                    case "anime":
-                        foreach (var meta in results.anime) {
-                            listbox.append (make_anime_row (meta));
-                            index++;
-                            total++;
-                        }
-                        break;
-                    case "genres":
-                        foreach (var genre in results.genres) {
-                            listbox.append (make_genre_row (genre));
-                            index++;
-                            total++;
-                        }
-                        break;
-                    case "franchises":
-                        foreach (var franchise in results.franchises) {
-                            listbox.append (make_franchise_row (franchise));
-                            index++;
-                            total++;
-                        }
-                        break;
-                    case "tags":
-                        foreach (var tag in results.tags) {
-                            listbox.append (make_tag_row (tag));
-                            index++;
-                            total++;
-                        }
-                        break;
-                }
+                section_headers += header;
+                section_loaded += 0;
+                append_section (section_categories.length - 1);
             }
             rebuild_tabs ();
-            if (total > 0) {
+            if (section_categories.length > 0) {
                 stack.set_visible_child_name ("results");
                 setup_scroll_tracking ();
                 check_ongoing_refresh ();
             } else {
                 stack.set_visible_child_name (current_query.length == 0 ? "empty" : "no-results");
             }
+        }
+
+        // A broad one-letter match may span thousands of titles. Materialize
+        // only the first screen of each category until scrolling approaches it.
+        // Header widgets stay valid when earlier sections acquire more rows.
+        private void append_section (int section) {
+            var category = section_categories[section];
+            int limit = int.min (category_count (category), section_loaded[section] + ROW_BATCH);
+            int next = section_headers[section].get_index () + 1 + section_loaded[section];
+            int64 deadline = get_monotonic_time () + 4000;
+            while (section_loaded[section] < limit) {
+                int i = section_loaded[section]++;
+                Gtk.ListBoxRow row;
+                switch (category) {
+                    case "anime": row = make_anime_row (results.anime[i]); break;
+                    case "genres": row = make_genre_row (results.genres[i]); break;
+                    case "franchises": row = make_franchise_row (results.franchises[i]); break;
+                    case "tags": row = make_tag_row (results.tags[i]); break;
+                    default: assert_not_reached ();
+                }
+                listbox.insert (row, next++);
+                if (get_monotonic_time () >= deadline) {
+                    break;
+                }
+            }
+        }
+
+        private void schedule_more_rows () {
+            if (append_idle != 0 || disposed || is_closed) {
+                return;
+            }
+            append_idle = Idle.add (() => {
+                append_idle = 0;
+                var adjustment = scrolled.get_vadjustment ();
+                double top = adjustment.value;
+                double bottom = top + adjustment.page_size;
+                for (int i = 0; i < section_categories.length; i++) {
+                    if (section_loaded[i] >= category_count (section_categories[i])) {
+                        continue;
+                    }
+                    var last = listbox.get_row_at_index (section_headers[i].get_index () + section_loaded[i]);
+                    double x, y = 0;
+                    if (last != null && last.translate_coordinates (listbox, 0, 0, out x, out y) &&
+                        y + last.get_height () > top && y < bottom + 240) {
+                        append_section (i);
+                        break;
+                    }
+                }
+                return Source.REMOVE;
+            });
         }
 
         private Gtk.ListBoxRow make_section_header (string label, string category) {
@@ -1129,7 +1154,7 @@ namespace Kitsune {
             set_active_tab (category);
             for (int index = 0; index < section_categories.length; index++) {
                 if (section_categories[index] == category) {
-                    var row = listbox.get_row_at_index (section_indices[index]);
+                    var row = section_headers[index];
                     if (row != null) {
                         double x;
                         double y;
@@ -1157,16 +1182,19 @@ namespace Kitsune {
                 return;
             }
             scroll_handler = adjustment.value_changed.connect (on_scroll_changed);
+            size_handler = adjustment.changed.connect (schedule_more_rows);
+            schedule_more_rows ();
         }
 
         private void on_scroll_changed (Gtk.Adjustment adjustment) {
+            schedule_more_rows ();
             if (section_categories.length == 0) {
                 return;
             }
             double bottom = adjustment.value + adjustment.page_size;
             string? active = null;
             for (int index = 0; index < section_categories.length; index++) {
-                var row = listbox.get_row_at_index (section_indices[index]);
+                var row = section_headers[index];
                 if (row == null) {
                     continue;
                 }
@@ -1182,6 +1210,14 @@ namespace Kitsune {
         }
 
         private void disconnect_scroll () {
+            if (append_idle != 0) {
+                Source.remove (append_idle);
+                append_idle = 0;
+            }
+            if (size_handler != 0) {
+                scrolled.get_vadjustment ().disconnect (size_handler);
+                size_handler = 0;
+            }
             if (scroll_handler != 0) {
                 var adjustment = scrolled.get_vadjustment ();
                 if (adjustment != null) {

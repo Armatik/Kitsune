@@ -545,6 +545,40 @@ private void test_oracle_structure_and_css () {
     assert (search_dialog_quick_play_button_count (f.dialog) == 0);
 }
 
+private void test_broad_search () {
+    var f = search_dialog_fixture ();
+    var items = new Kitsune.Franchise[2000];
+    for (int i = 0; i < items.length; i++) {
+        items[i] = new Kitsune.Franchise () {
+            id = i.to_string (), name = "Z series %d".printf (i),
+            first_year = 2010, last_year = 2022, total_releases = 8
+        };
+    }
+    try {
+        f.library.search_index.update_franchises (items);
+    } catch (GLib.Error error) {
+        assert_not_reached ();
+    }
+    int64 start = get_monotonic_time ();
+    f.dialog.set_query ("z");
+    GLib.Test.message ("Query returned in %.2f ms", (get_monotonic_time () - start) / 1000.0);
+    assert (search_dialog_row (f.dialog, "franchise", "0") != null);
+    assert (search_dialog_row (f.dialog, "franchise", "1999") == null);
+    var list = search_dialog_list (f.dialog);
+    var scrolled = (Gtk.ScrolledWindow) list.get_ancestor (typeof (Gtk.ScrolledWindow));
+    var adjustment = scrolled.get_vadjustment ();
+    assert (search_dialog_spin_until (() => adjustment.upper > adjustment.page_size && adjustment.page_size > 0));
+    assert (search_dialog_spin_until (() => {
+        adjustment.value = adjustment.upper - adjustment.page_size;
+        return search_dialog_row (f.dialog, "franchise", "32") != null;
+    }));
+    adjustment.value = adjustment.upper - adjustment.page_size;
+    f.dialog.set_query ("f");
+    search_dialog_spin_for (80);
+    assert (search_dialog_row (f.dialog, "anime", "42") != null);
+    assert (search_dialog_row (f.dialog, "franchise", "0") == null);
+}
+
 private void test_debounce_local_one_character_and_signals () {
     var f = search_dialog_fixture ();
     int query_count = 0;
@@ -1317,6 +1351,7 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
     SearchResultsTests.register_tests ();
     Kitsune.QuickPlaySelectorTestCases.register_tests ();
+    GLib.Test.add_func ("/search-dialog/broad", test_broad_search);
     GLib.Test.add_func ("/search-dialog/oracle-structure-css", test_oracle_structure_and_css);
     GLib.Test.add_func ("/search-dialog/debounce-local-one-character-signals", test_debounce_local_one_character_and_signals);
     GLib.Test.add_func ("/search-dialog/entry-edit-signals-once", test_real_entry_edit_emits_once_without_set_text_reentry);
