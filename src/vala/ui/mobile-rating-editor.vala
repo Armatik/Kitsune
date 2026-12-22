@@ -262,7 +262,10 @@ public class Kitsune.MobileRatingEditor : Gtk.Box, Kitsune.RatingEditor {
         int target = score.clamp (0, 10);
         selected_score = target == 0 ? null : (int?) target;
         render_selection ();
-        if (!initial_scroll_pending) {
+        // A tap can arrive after allocation but before the first tick. Once
+        // the carousel has a size, the next swipe must win over that tap.
+        if (carousel.get_width () > 0) {
+            initial_scroll_pending = false;
             carousel.scroll_to (score_buttons.get (target).get_parent (), true);
         }
     }

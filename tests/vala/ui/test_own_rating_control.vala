@@ -1268,27 +1268,33 @@ private void test_narrow_placeholder_deletes_existing_rating () {
 
 private void test_narrow_interrupted_scroll_confirms_visible_score () {
     try {
-        var endpoints = new OwnRatingControlEndpoints ();
-        endpoints.own_rating = """{"release_id":42,"score":9}""";
-        var control = own_control (endpoints);
-        control.set_narrow (true);
-        var window = own_show (control, 360);
-        assert (own_spin_until (() => own_has_label (control, "9")));
-        own_open_editor (control);
-        var dialog = own_editor_dialog ();
-        var carousel = own_find_descendant (dialog, typeof (Adw.Carousel)) as Adw.Carousel;
-        assert (carousel != null && own_spin_until (() => carousel.get_width () > 0 &&
-            Math.fabs (carousel.position - 9) < 0.01));
-        own_score_button (dialog, 8).clicked ();
-        own_spin_for (40);
-        var seven = own_score_button (dialog, 7);
-        carousel.scroll_to (seven.get_parent (), false);
-        assert (own_spin_until (() => Math.fabs (carousel.position - 7) < 0.01));
-        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
-        own_labeled_button (dialog, "Set rating").clicked ();
-        assert (own_spin_until (() => endpoints.post_requests == 1));
-        assert (endpoints.request_body == "{\"score\":7}");
-        window.destroy ();
+        foreach (bool wait_for_motion in new bool[] { false, true }) {
+            var endpoints = new OwnRatingControlEndpoints ();
+            endpoints.own_rating = """{"release_id":42,"score":9}""";
+            var control = own_control (endpoints);
+            control.set_narrow (true);
+            var window = own_show (control, 360);
+            assert (own_spin_until (() => own_has_label (control, "9")));
+            own_open_editor (control);
+            var dialog = own_editor_dialog ();
+            var carousel = own_find_descendant (dialog, typeof (Adw.Carousel)) as Adw.Carousel;
+            assert (carousel != null && own_spin_until (() => carousel.get_width () > 0 &&
+                Math.fabs (carousel.position - 9) < 0.01));
+            own_score_button (dialog, 8).clicked ();
+            if (wait_for_motion) {
+                // Interrupt an actual transition, independent of frame rate.
+                assert (own_spin_until (() => carousel.position < 8.99));
+            }
+            var seven = own_score_button (dialog, 7);
+            carousel.scroll_to (seven.get_parent (), false);
+            assert (own_spin_until (() => Math.fabs (carousel.position - 7) < 0.01));
+            assert (seven.has_css_class ("rating-score-selected"));
+            assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+            own_labeled_button (dialog, "Set rating").clicked ();
+            assert (own_spin_until (() => endpoints.post_requests == 1));
+            assert (endpoints.request_body == "{\"score\":7}");
+            window.destroy ();
+        }
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
     }
