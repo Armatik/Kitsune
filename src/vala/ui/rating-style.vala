@@ -5,18 +5,18 @@ internal class Kitsune.RatingStyle : Object {
     private const string CSS = """
         .rating-ambilight-8 {
             opacity: 0.16;
-            filter: blur(16px) saturate(1.4) brightness(1.05);
-            transform: translateY(5px) scale(1.03);
+            filter: blur(14px) saturate(1.4) brightness(1.05);
+            transform: translateY(4px) scale(1.025);
         }
         .rating-ambilight-9 {
             opacity: 0.3;
-            filter: blur(18px) saturate(1.6) brightness(1.1);
-            transform: translateY(6px) scale(1.05);
+            filter: blur(15px) saturate(1.6) brightness(1.1);
+            transform: translateY(5px) scale(1.043);
         }
         .rating-ambilight-10 {
             opacity: 0.58;
-            filter: blur(22px) saturate(2.0) brightness(1.25);
-            transform: translateY(7px) scale(1.09);
+            filter: blur(19px) saturate(2.0) brightness(1.25);
+            transform: translateY(6px) scale(1.076);
         }
         .own-rating-low { color: @error_color; }
         .own-rating-neutral { color: alpha(@window_fg_color, 0.6); }

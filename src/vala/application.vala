@@ -17,10 +17,10 @@ public class Kitsune.ValaApplication : Adw.Application {
         flowboxchild { transition: background 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), outline-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), outline-width 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), outline-offset 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94); }
         .navigation-sidebar row { transition: background 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), outline-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), outline-width 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), outline-offset 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94); }
         .card-hover-glow { transition: box-shadow 200ms ease; }
-        .card-hover-glow:hover { box-shadow: 0 0 14px 2px alpha(currentColor, 0.35), 0 6px 18px alpha(black, 0.18); }
+        .card-hover-glow:hover { box-shadow: 0 6px 18px alpha(black, 0.18); }
         .card-hover-glow:active { box-shadow: none; }
         flowbox > flowboxchild.card-hover-cell, flowbox > flowboxchild.card-hover-cell:hover, flowbox > flowboxchild.card-hover-cell:active { background: none; }
-        .card-ambilight { filter: blur(14px) saturate(1.6) brightness(1.1); transform: translateY(6px) scale(1.04); opacity: 0; transition: opacity 200ms ease; }
+        .card-ambilight { filter: blur(12px) saturate(1.6) brightness(1.1); transform: translateY(5px) scale(1.034); opacity: 0; transition: opacity 200ms ease; }
         .card-hover-cell:hover .card-ambilight { opacity: 0.85; }
         .release-chip { padding: 4px 10px; border-radius: 9999px; background: alpha(currentColor, 0.1); transition: background 150ms ease-in-out; }
         .release-chip:hover { background: alpha(currentColor, 0.18); }

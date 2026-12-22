@@ -7,10 +7,7 @@ namespace Kitsune {
         public const int CARD_HEIGHT = 135;
 
         private const string EPISODE_CARD_CSS = """
-            .episode-card { border-radius: 12px; background: alpha(currentColor, 0.08);
-                transition: box-shadow 200ms ease; }
-            .episode-card:hover { box-shadow: 0 0 14px 2px alpha(currentColor, 0.35),
-                0 6px 18px alpha(black, 0.18); }
+            .episode-card { border-radius: 12px; background: alpha(currentColor, 0.08); }
             .episodes-grid > flowboxchild { background: none; padding: 0; }
             .episodes-grid > flowboxchild:hover { background: none; }
             .episodes-grid > flowboxchild:active { background: none; }
@@ -70,7 +67,7 @@ namespace Kitsune {
             surface = new Gtk.Overlay () {
                 width_request = CARD_WIDTH,
                 height_request = CARD_HEIGHT,
-                css_classes = { "episode-card" },
+                css_classes = { "episode-card", "card-hover-glow" },
                 overflow = Gtk.Overflow.HIDDEN,
             };
             picture = new Gtk.Picture () {

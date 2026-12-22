@@ -256,7 +256,8 @@ private void test_colored_poster_produces_css_hover_ambilight () {
     provider.load_from_string (Kitsune.ValaApplication.STATIC_CSS);
     assert (css_errors == 0);
     string css = Kitsune.ValaApplication.STATIC_CSS.replace ("\n", " ").replace ("        ", " ");
-    assert (css.contains (".card-ambilight { filter: blur(14px) saturate(1.6) brightness(1.1); transform: translateY(6px) scale(1.04); opacity: 0; transition: opacity 200ms ease; }"));
+    assert (css.contains (".card-hover-glow:hover { box-shadow: 0 6px 18px alpha(black, 0.18); }"));
+    assert (css.contains (".card-ambilight { filter: blur(12px) saturate(1.6) brightness(1.1); transform: translateY(5px) scale(1.034); opacity: 0; transition: opacity 200ms ease; }"));
     assert (css.contains (".card-hover-cell:hover .card-ambilight { opacity: 0.85; }"));
     assert (card.has_css_class ("card-hover-cell"));
     assert (poster.get_parent ().has_css_class ("card-hover-glow"));
