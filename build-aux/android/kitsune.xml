@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<app xmlns="https://sp1rit.arpa/pixiewood/">
+  <metainfo vercalc="sem121010">
+    <component xmlns="https://specifications.freedesktop.org/metainfo/1.0" type="desktop-application">
+      <id>net.armatik.Kitsune</id>
+      <name>Kitsune</name>
+      <summary>Watch anime from AniLiberty</summary>
+      <releases><release version="2.0.0"/></releases>
+    </component>
+  </metainfo>
+  <style>
+    <theme name="adw"/>
+    <icon type="generate">
+      <drawable target="foreground" scale=".55" type="svg" path="src://data/icons/hicolor/scalable/apps/net.armatik.Kitsune.svg"/>
+      <color target="background">#fff4eb</color>
+    </icon>
+  </style>
+  <dependencies>
+    <glib revision="e712095f35f4f4d6398eece956869268b8c7c17c"><patch>hack</patch><patch>pthread-restrictions</patch></glib>
+    <harfbuzz revision="8b91135df759d0a43ae1774ca9a9f4d2e07eb7fd"/>
+    <fontconfig revision="ae86e0bdf03d1440523af008e0bac7b58837dba7"/>
+    <gtk revision="9fae511e7704325280fa6e5a3ad2d48a6bb5ed52"/>
+    <libadwaita revision="50e4639160e8fa82d10c9dfd9219171f8c90318d"/>
+  </dependencies>
+  <build target="kitsune">
+    <architectures><arch>aarch64</arch></architectures>
+    <configure-options>
+      <option>-Dc_link_args=-Wl,-z,max-page-size=16384</option>
+      <option>-Dcpp_link_args=-Wl,-z,max-page-size=16384</option>
+      <option>-Dgtk:media-gstreamer=disabled</option>
+      <option>-Dgtk:print-cups=disabled</option>
+      <option>-Dgtk:build-demos=false</option>
+      <option>-Dgtk:build-testsuite=false</option>
+      <option>-Dgtk:build-examples=false</option>
+      <option>-Dgtk:build-tests=false</option>
+      <option>-Dgtk:introspection=disabled</option>
+      <option>-Dgtk:documentation=false</option>
+
+      <option>-Dlibadwaita:examples=false</option>
+      <option>-Dlibadwaita:tests=false</option>
+      <option>-Dlibadwaita:introspection=disabled</option>
+      <option>-Dlibadwaita:documentation=false</option>
+
+      <option>-Dglib:tests=false</option>
+      <option>-Dglib:introspection=disabled</option>
+      <option>-Dharfbuzz:tests=disabled</option>
+      <option>-Dharfbuzz:docs=disabled</option>
+      <option>-Dharfbuzz:introspection=disabled</option>
+      <option>-Dharfbuzz:icu_builtin=true</option>
+      <option>-Dcairo:tests=disabled</option>
+      <option>-Dfontconfig:tests=disabled</option>
+      <option>-Dfontconfig:doc=disabled</option>
+
+      <option>-Djson-glib:documentation=disabled</option>
+      <option>-Djson-glib:tests=false</option>
+      <option>-Djson-glib:conformance=false</option>
+      <option>-Djson-glib:installed_tests=false</option>
+      <option>-Djson-glib:introspection=disabled</option>
+
+      <option>-Dlibsoup:tls_check=true</option>
+      <option>-Dlibsoup:tests=false</option>
+      <option>-Dlibsoup:docs=disabled</option>
+      <option>-Dlibsoup:introspection=disabled</option>
+      <option>-Dlibsoup:vapi=disabled</option>
+      <option>-Dlibsoup:sysprof=disabled</option>
+
+      <option>-Dglib-networking:gnome_proxy=disabled</option>
+      <option>-Dglib-networking:environment_proxy=disabled</option>
+      <option>-Dglib-networking:gnutls=disabled</option>
+      <option>-Dglib-networking:openssl=enabled</option>
+      <option>-Dglib-networking:libproxy=disabled</option>
+      <option>-Dglib-networking:default_library=static</option>
+    </configure-options>
+  </build>
+</app>

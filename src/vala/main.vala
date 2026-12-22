@@ -10,6 +10,9 @@ public int main (string[] args) {
         return 0;
     }
 
+#if ANDROID
+    Kitsune.android_setup ();
+#endif
     GLib.Intl.setlocale (GLib.LocaleCategory.ALL, "");
     var locale_dir = GLib.Environment.get_variable ("KITSUNE_LOCALEDIR");
     if (locale_dir == null || locale_dir == "") {
@@ -21,5 +24,8 @@ public int main (string[] args) {
 
     Adw.init ();
     var application = new Kitsune.ValaApplication ();
+#if ANDROID
+    application.flags |= ApplicationFlags.NON_UNIQUE;
+#endif
     return application.run (args);
 }

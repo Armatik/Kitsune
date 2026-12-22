@@ -24,8 +24,15 @@ kitsune_vala_lib_dependencies = vala_dependencies + [
   dependency('json-glib-1.0'),
   dependency('gmodule-2.0'),
   dependency('libsoup-3.0'),
-  dependency('gstreamer-1.0'),
 ]
+if android
+  kitsune_vala_lib_dependencies += dependency('gioopenssl')
+  kitsune_vala_lib_dependencies += declare_dependency(
+    include_directories: include_directories('../../build-aux/android/player'),
+  )
+else
+  kitsune_vala_lib_dependencies += dependency('gstreamer-1.0')
+endif
 
 if host_machine.system() == 'linux'
   kitsune_vala_lib_dependencies += dependency('libsecret-1', version: '>=0.19.0')
@@ -43,6 +50,9 @@ subdir('storage')
 subdir('auth')
 subdir('sync')
 subdir('platform')
+if android
+  kitsune_platform_c_sources += files('../../build-aux/android/player/player.c')
+endif
 subdir('ui')
 subdir('player')
 
@@ -98,8 +108,13 @@ kitsune_vala_dep = declare_dependency(
   include_directories: include_directories('.'),
 )
 
+exe_options = {}
+if android
+  exe_options = {'android_exe_type': 'application'}
+endif
 kitsune_vala = executable('kitsune',
   vala_main,
+  kwargs: exe_options,
   c_args: ['-DGETTEXT_PACKAGE="kitsune"'],
   dependencies: kitsune_vala_dep,
   install: true,

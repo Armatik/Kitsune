@@ -128,12 +128,16 @@ namespace Kitsune {
                 playback_uid = sync.current_uid ();
             }
             this.settings = settings;
+#if ANDROID
+            this.player = backend;
+#else
             try {
                 this.player = backend ?? new GstPlayer ();
             } catch (PlayerError e) {
                 GLib.critical ("%s", e.message);
                 this.player = backend;
             }
+#endif
             this.episodes = release.episodes;
             for (int i = 0; i < episodes.length; i++) {
                 if (episodes[i].ordinal == episode.ordinal) {

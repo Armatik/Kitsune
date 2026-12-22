@@ -34,9 +34,16 @@ if host_machine.system() == 'darwin'
   add_languages('objc', native: false)
 endif
 
+android = host_machine.system() == 'android'
+if android
+  subdir('build-aux/android')
+endif
 subdir('src')
 subdir('data')
 subdir('po')
+if android
+  subdir_done()
+endif
 subdir('tests')
 
 # update-desktop-database is Linux-only; skip the post-install step on

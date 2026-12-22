@@ -65,10 +65,14 @@ namespace Kitsune {
                 Memory.cmp ((uint8*) input + 8, "WEBP", 4) != 0) {
                 return false;
             }
+#if ANDROID
+            var module = Module.open ("libwebpdecoder.so", ModuleFlags.LOCAL | ModuleFlags.LAZY);
+#else
             var module = Module.open ("libwebp.so.7", ModuleFlags.LOCAL | ModuleFlags.LAZY);
             if (module == null) {
                 module = Module.open ("libwebp.7.dylib", ModuleFlags.LOCAL | ModuleFlags.LAZY);
             }
+#endif
             void* info_symbol = null;
             void* decode_symbol = null;
             if (module == null || !module.symbol ("WebPGetInfo", out info_symbol) ||

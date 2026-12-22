@@ -153,7 +153,9 @@ public class Kitsune.ValaApplication : Adw.Application {
                     library.paths.data_dir.get_child ("pending_ops.json"));
                 sync = new Kitsune.SyncEngine (client, library, queue);
                 library.writer = sync;
-#if !macos
+#if ANDROID
+                var tokens = new Kitsune.AndroidTokenStore ();
+#elif !macos
                 var tokens = new Kitsune.SecretTokenStore (Kitsune.ApplicationProfile.ID, "session");
 #else
                 var tokens = new Kitsune.KeychainTokenStore (Kitsune.ApplicationProfile.ID, "session");
