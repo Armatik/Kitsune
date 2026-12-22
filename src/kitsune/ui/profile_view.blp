@@ -67,7 +67,7 @@ template $KitsuneProfileView: Gtk.Box {
             Gtk.Box {
               orientation: vertical;
               spacing: 4;
-              halign: center;
+              halign: fill;
               margin-top: 4;
               margin-bottom: 14;
 
@@ -86,6 +86,48 @@ template $KitsuneProfileView: Gtk.Box {
 
                   styles ["flat", "circular"]
                 }
+
+                Gtk.ToggleButton diagnostics_button {
+                  visible: false;
+                  icon-name: "dialog-information-symbolic";
+                  tooltip-text: _("Network diagnostics");
+                  styles ["flat", "circular"]
+                }
+              }
+
+              Gtk.Label sync_detail_label {
+                visible: false;
+                justify: center;
+                wrap: true;
+                max-width-chars: 38;
+                styles ["dim-label", "caption"]
+              }
+
+              Gtk.Label sync_status_label {
+                visible: false;
+                justify: center;
+                wrap: true;
+                max-width-chars: 38;
+                styles ["caption"]
+              }
+
+              Gtk.ProgressBar import_progress {
+                visible: false;
+                halign: fill;
+                margin-top: 4;
+                margin-bottom: 4;
+              }
+
+              Gtk.Revealer diagnostics_details {
+                reveal-child: bind diagnostics_button.active;
+                transition-type: slide_down;
+                child: Gtk.Label diagnostics_label {
+                  justify: center;
+                  wrap: true;
+                  wrap-mode: word_char;
+                  max-width-chars: 32;
+                  styles ["dim-label", "caption"]
+                };
               }
 
               Gtk.Box pending_row {

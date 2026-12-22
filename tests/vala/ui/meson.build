@@ -170,6 +170,8 @@ endif
 
 vala_window_tests = executable('vala-window-tests',
   'test_window.vala',
+  'test-session.vala',
+  store_test_utils_mirror,
   vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
   c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
   dependencies: kitsune_vala_dep,
@@ -287,7 +289,7 @@ vala_profile_view_tests = executable('vala-profile-view-tests',
   'test_profile_view.vala',
   kitsune_vala_resources,
   vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
-  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND', '-DGETTEXT_PACKAGE="kitsune"'],
   dependencies: kitsune_vala_dep,
 )
 
@@ -406,6 +408,7 @@ test('vala_search_dialog', vala_search_dialog_tests,
 
 vala_search_navigation_tests = executable('vala-search-navigation-tests',
   'test_search_navigation.vala',
+  'test-session.vala',
   vala_catalog_test_server,
   store_test_utils_mirror,
   kitsune_vala_resources,
@@ -452,6 +455,7 @@ test('vala_adult_gating', vala_adult_gating_tests,
 
 vala_application_actions_tests = executable('vala-application-actions-tests',
   'test_application_actions.vala',
+  'test-session.vala',
   kitsune_vala_resources,
   vala_catalog_test_server,
   store_test_utils_mirror,
