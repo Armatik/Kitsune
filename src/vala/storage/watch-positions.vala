@@ -285,7 +285,9 @@ namespace Kitsune {
         }
 
         internal PositionUpdate begin_update (EpisodeIndexStore index) {
-            return new PositionUpdate (load (), index.load_store ());
+            var before = store.load_store (true);
+            cached = before.snapshot;
+            return new PositionUpdate (before, index.load_store ());
         }
 
         internal ServerTimecodeApplySummary commit_update (PositionUpdate update) {
@@ -294,11 +296,12 @@ namespace Kitsune {
                 return summary;
             }
             try {
-                // Both local edits and external file changes can happen while
-                // the worker is preparing this response. Recheck the write
-                // gate and compare the file version before the atomic rename.
-                var current = store.load_store ();
-                if (!current.can_write || current.status != update.before.status ||
+                // A replacement with the same mtime can have the same GIO ETag.
+                var current = store.load_store (true);
+                var original = update.before.source_bytes;
+                bool unchanged = original == null ? current.source_bytes == null :
+                    current.source_bytes != null && original.compare (current.source_bytes) == 0;
+                if (!unchanged || !current.can_write || current.status != update.before.status ||
                     current.etag != update.before.etag || cached != update.before.snapshot) {
                     throw new IOError.BUSY ("Watch positions changed during synchronization");
                 }
