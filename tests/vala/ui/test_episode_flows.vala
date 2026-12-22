@@ -1115,7 +1115,14 @@ private void test_episode_viewers_in_both_layouts () {
         var partial = list.get_row_at_index (1);
         var progress = find_descendant_type (partial, typeof (Gtk.ProgressBar));
         var other = find_descendant_type (partial, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
-        assert (other.viewer_count == 3 && progress != null && other.get_parent () == progress.get_parent ());
+        assert (other.viewer_count == 3 && progress != null);
+        pump_until (() => other.get_width () > 0 && progress.get_width () > 0 && !other.has_css_class ("viewer-enter"), 1000);
+        Graphene.Rect viewers, bar;
+        assert (other.compute_bounds (partial, out viewers));
+        assert (progress.compute_bounds (partial, out bar));
+        assert (viewers.origin.x + viewers.size.width < bar.origin.x);
+        assert (Math.fabs (viewers.origin.y + viewers.size.height / 2 -
+            bar.origin.y - bar.size.height / 2) <= 1);
         assert (!find_descendant_type (list.get_row_at_index (2), typeof (Kitsune.WatchingIndicator)).visible);
 
         e3_find_view_toggle (view, "grid").active = true;
