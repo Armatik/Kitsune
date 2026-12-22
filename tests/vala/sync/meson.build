@@ -27,3 +27,13 @@ test('vala_sync_engine', vala_sync_engine_tests,
   depends: vala_test_schemas,
   timeout: 60,
 )
+
+vala_rating_sync_tests = executable('vala-rating-sync-tests',
+  'test_rating_sync.vala',
+  sync_store_test_utils_mirror,
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_rating_sync', vala_rating_sync_tests,
+  env: vala_test_env,
+)

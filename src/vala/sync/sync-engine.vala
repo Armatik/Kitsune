@@ -24,6 +24,7 @@ namespace Kitsune {
     // timecodes in batches of at most 50, one queue snapshot save per HTTP
     // response, exponential backoff owned by PendingQueue.
     public class SyncEngine : Object, LibraryWriter, AccountDataWiper {
+        public const int FULL_INTERVAL_SECONDS = 24 * 60 * 60;
         private const uint RETRY_INTERVAL_SECONDS = 10;
         internal static string[] known_kinds = {
             "add_favorite", "remove_favorite", "add_collection",
@@ -51,6 +52,8 @@ namespace Kitsune {
         internal uint64 epoch = 0;
         private SyncDrainDispatcher drain_dispatcher;
         private SyncPullMerger pull_merger;
+
+        public ApiTransport transport { get { return client.transport; } }
 
         public bool can_dispatch {
             get {
@@ -201,7 +204,7 @@ namespace Kitsune {
             return node;
         }
 
-        private static Json.Node timecode_payload (string episode_id, double position, bool is_watched) {
+        internal static Json.Node timecode_payload (string episode_id, double position, bool is_watched) {
             var object = new Json.Object ();
             object.set_string_member ("episode_id", episode_id);
             object.set_double_member ("time", position);
