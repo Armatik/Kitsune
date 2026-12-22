@@ -62,7 +62,7 @@ namespace Kitsune {
 
             child = box;
             populate ();
-            tags_handler = library.tags_changed.connect ((changed_id) => { populate (); });
+            tags_handler = library.tags_changed.connect (on_tags_changed);
         }
 
         public override void dispose () {
@@ -79,6 +79,22 @@ namespace Kitsune {
             }
             server_actions_available = available;
             populate ();
+        }
+
+        private void on_tags_changed (int changed_id) {
+            if (changed_id == 0 || changed_id == release_id) {
+                populate ();
+            }
+        }
+
+        private static void bind_toggle (Gtk.CheckButton check, TagPopover popover, string tag_id) {
+            var reference = WeakRef (popover);
+            check.toggled.connect ((button) => {
+                var target = reference.get () as TagPopover;
+                if (target != null) {
+                    target.on_tag_toggled (tag_id, button.active);
+                }
+            });
         }
 
         private void populate () {
@@ -119,8 +135,7 @@ namespace Kitsune {
                     sensitive = !synced || server_actions_available,
                     valign = Gtk.Align.CENTER
                 };
-                string tag_id = tag.id;
-                check.toggled.connect (() => { on_tag_toggled (tag_id, check.active); });
+                bind_toggle (check, this, tag.id);
                 row.add_suffix (check);
                 row.activatable_widget = check;
                 list.append (row);
