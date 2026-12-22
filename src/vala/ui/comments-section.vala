@@ -16,7 +16,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private Kitsune.CommentComposer? reply_composer = null;
     private Gtk.Label closed_label;
     private GLib.Cancellable? request_cancellable = null;
-    private GLib.GenericArray<GLib.Cancellable> reply_cancellables = new GLib.GenericArray<GLib.Cancellable> ();
+    private HashTable<string, Cancellable> reply_cancellables = new HashTable<string, Cancellable> (str_hash, str_equal);
+    private HashTable<string, Gtk.Button> reply_load_buttons = new HashTable<string, Gtk.Button> (str_hash, str_equal);
+    private Gtk.Label login_hint;
+    private ulong token_handler;
+    private ulong account_handler;
+    private ulong offline_handler;
     private string? next_cursor = null;
     private bool has_more = false;
     private bool loading_more = false;
@@ -45,18 +50,11 @@ public class Kitsune.CommentsSection : Gtk.Box {
         margin_top = 12;
         margin_bottom = 12;
 
-        bool authenticated = client.transport.token != null && client.transport.token.length > 0;
-        if (authenticated) {
-            composer = new Kitsune.CommentComposer (client, release_id);
-            connect_composer (composer);
-            append (composer);
-        } else {
-            composer = null;
-            append (new Gtk.Label (_("Sign in to comment")) {
-                use_markup = false,
-                css_classes = { "dim-label" }
-            });
-        }
+        login_hint = new Gtk.Label (_("Sign in to comment")) {
+            use_markup = false,
+            css_classes = { "dim-label" }
+        };
+        append (login_hint);
         closed_label = new Gtk.Label (_("Comments are closed")) {
             visible = false,
             use_markup = false,
@@ -81,7 +79,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             halign = Gtk.Align.CENTER,
             css_classes = { "pill" }
         };
-        retry_button.clicked.connect (refresh);
+        retry_button.clicked.connect (retry);
         append (status_box);
         list = new Gtk.ListBox () {
             selection_mode = Gtk.SelectionMode.NONE,
@@ -97,7 +95,52 @@ public class Kitsune.CommentsSection : Gtk.Box {
         };
         more_button.clicked.connect (load_more);
         append (more_button);
+        token_handler = client.transport.notify["token"].connect (on_session_changed);
+        account_handler = client.transport.notify["account-pending"].connect (on_session_changed);
+        offline_handler = client.transport.notify["offline"].connect (update_offline_state);
+        on_session_changed ();
+    }
+
+    private bool signed_in () {
+        return client.transport.token != null && client.transport.token.length > 0;
+    }
+
+    private void on_session_changed () {
+        if (disposed) {
+            return;
+        }
+        // Draft text and the server's is_liked flags belong to one session.
+        if (composer != null) {
+            composer.set_closed (true);
+            composer.cancel_pending ();
+            remove (composer);
+            composer = null;
+        }
+        login_hint.visible = !signed_in ();
+        if (signed_in () && !client.transport.account_pending) {
+            composer = new CommentComposer (client, release_id);
+            composer.set_closed (closed);
+            composer.set_narrow (has_css_class ("narrow"));
+            composer.comment_created.connect (on_comment_created);
+            prepend (composer);
+        }
         refresh ();
+        update_offline_state ();
+    }
+
+    private void retry () {
+        if (!client.transport.offline) {
+            refresh ();
+        }
+    }
+
+    private void update_offline_state () {
+        bool online = !client.transport.offline;
+        retry_button.sensitive = online;
+        more_button.sensitive = online && has_more && !loading_more && !reconciling;
+        foreach (var id in reply_load_buttons.get_keys ()) {
+            reply_load_buttons.lookup (id).sensitive = online && !reply_cancellables.contains (id);
+        }
     }
 
     public void refresh () {
@@ -126,8 +169,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
         }
         status_box.visible = false;
         list.visible = false;
-        spinner.visible = true;
-        request_page (null);
+        spinner.visible = !signed_in () || !client.transport.account_pending;
+        if (spinner.visible) {
+            request_page (this, null);
+        }
     }
 
     private void reconcile_first_page () {
@@ -140,7 +185,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
         more_button.sensitive = false;
         retry_button.visible = false;
         spinner.visible = true;
-        request_page (null);
+        request_page (this, null);
     }
 
     public void set_narrow (bool narrow) {
@@ -165,28 +210,33 @@ public class Kitsune.CommentsSection : Gtk.Box {
         }
     }
 
-    private void connect_composer (Kitsune.CommentComposer composer) {
-        var section_ref = GLib.WeakRef (this);
-        composer.comment_created.connect ((comment) => {
-            var section = section_ref.get () as Kitsune.CommentsSection;
-            if (section != null && !section.disposed) {
-                section.insert_created_comment (comment);
-                section.reconcile_first_page ();
+    private void on_comment_created (Comment comment) {
+        if (!disposed && signed_in () && !client.transport.account_pending) {
+            insert_created_comment (comment);
+            reconcile_first_page ();
+        }
+    }
+
+    private void clear_reply_composer () {
+        if (reply_composer != null) {
+            reply_composer.set_closed (true);
+            reply_composer.cancel_pending ();
+            var parent = reply_composer.get_parent () as Gtk.Box;
+            if (parent != null) {
+                parent.remove (reply_composer);
             }
-        });
+            reply_composer = null;
+        }
     }
 
     private void show_reply_composer (Kitsune.CommentRow row, string parent_id, string author) {
-        if (disposed || closed) {
+        if (disposed || closed || !signed_in () || client.transport.account_pending || client.transport.offline ||
+            !row.is_ancestor (list)) {
             return;
         }
-        if (reply_composer != null && reply_composer.get_parent () != null) {
-            var old_parent = reply_composer.get_parent () as Gtk.Box;
-            old_parent.remove (reply_composer);
-        }
-        reply_composer = new Kitsune.CommentComposer (client, release_id, parent_id, author);
-        reply_composer.set_closed (closed);
-        connect_composer (reply_composer);
+        clear_reply_composer ();
+        reply_composer = new CommentComposer (client, release_id, parent_id, author);
+        reply_composer.comment_created.connect (on_comment_created);
         row.append (reply_composer);
     }
 
@@ -221,26 +271,25 @@ public class Kitsune.CommentsSection : Gtk.Box {
     }
 
     private void load_more () {
-        if (disposed || reconciling || loading_more || !has_more || next_cursor == null ||
+        if (disposed || client.transport.offline || reconciling || loading_more || !has_more || next_cursor == null ||
             consumed_cursors.contains (next_cursor)) {
             return;
         }
         loading_more = true;
         more_button.sensitive = false;
-        request_page (next_cursor);
+        request_page (this, next_cursor);
     }
 
-    private void request_page (string? cursor) {
-        var request_id = generation;
-        var cancellable = new GLib.Cancellable ();
-        request_cancellable = cancellable;
-        var section_ref = GLib.WeakRef (this);
-        client.get_release_comments.begin (release_id, 5, cursor, cancellable, (source, result) => {
-            var section = section_ref.get () as Kitsune.CommentsSection;
-            if (section == null) {
-                return;
+    private static void request_page (CommentsSection owner, string? cursor) {
+        var request_id = owner.generation;
+        var cancellable = new Cancellable ();
+        owner.request_cancellable = cancellable;
+        var section_ref = WeakRef (owner);
+        owner.client.get_release_comments.begin (owner.release_id, 5, cursor, cancellable, (source, result) => {
+            var section = section_ref.get () as CommentsSection;
+            if (section != null) {
+                section.finish_page (request_id, result);
             }
-            section.finish_page (request_id, result);
         });
     }
 
@@ -254,6 +303,9 @@ public class Kitsune.CommentsSection : Gtk.Box {
                 return;
             }
             comments_count_changed (page.comments_count);
+            if (disposed || request_id != generation) {
+                return;
+            }
             request_cancellable = null;
             spinner.visible = false;
             bool appending = loading_more;
@@ -286,7 +338,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
                 has_more = page.has_more && next_cursor != null && !consumed_cursors.contains (next_cursor);
             }
             more_button.visible = has_more;
-            more_button.sensitive = has_more;
+            more_button.sensitive = has_more && !client.transport.offline;
             list.visible = roots.length > 0;
             if (roots.length == 0) {
                 show_status (_("No comments yet"), false);
@@ -304,7 +356,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             loading_more = false;
             reconciling = false;
             spinner.visible = false;
-            more_button.sensitive = has_more;
+            more_button.sensitive = has_more && !client.transport.offline;
             show_status (_("Failed to load comments"), true);
         }
     }
@@ -375,16 +427,11 @@ public class Kitsune.CommentsSection : Gtk.Box {
             var row = find_root_row (comment.id);
             var button = new Gtk.Button.with_label (_("Show replies")) {
                 halign = Gtk.Align.START,
+                sensitive = !client.transport.offline,
                 css_classes = { "flat" }
             };
-            var section_ref = GLib.WeakRef (this);
-            string id = comment.id;
-            button.clicked.connect (() => {
-                var section = section_ref.get () as Kitsune.CommentsSection;
-                if (section != null) {
-                    section.load_replies (id, button);
-                }
-            });
+            reply_load_buttons.insert (comment.id, button);
+            connect_load_replies (this, comment.id, button);
             row.append (button);
         }
     }
@@ -392,13 +439,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private Kitsune.CommentRow make_comment_row (Kitsune.Comment comment) {
         var content = new Kitsune.CommentRow (comment, images, client, release_id);
         content.set_data<string> ("comment-id", comment.id);
-        var section_ref = GLib.WeakRef (this);
-        content.reply_requested.connect ((row, parent_id, author) => {
-            var section = section_ref.get () as Kitsune.CommentsSection;
-            if (section != null) {
-                section.show_reply_composer (row, parent_id, author);
-            }
-        });
+        content.reply_requested.connect (show_reply_composer);
         return content;
     }
 
@@ -441,58 +482,64 @@ public class Kitsune.CommentsSection : Gtk.Box {
         }
     }
 
-    private void load_replies (string id, Gtk.Button button) {
-        if (disposed) {
-            return;
-        }
-        button.sensitive = false;
-        request_replies (id, button, null);
+    private static void connect_load_replies (CommentsSection owner, string id, Gtk.Button button) {
+        var section_ref = WeakRef (owner);
+        var button_ref = WeakRef (button);
+        button.clicked.connect (() => {
+            var section = section_ref.get () as CommentsSection;
+            var target = button_ref.get () as Gtk.Button;
+            if (section == null || section.disposed || target == null || section.client.transport.offline ||
+                section.reply_load_buttons.lookup (id) != target || section.reply_cancellables.contains (id)) {
+                return;
+            }
+            var cancellable = new Cancellable ();
+            target.sensitive = false;
+            section.reply_cancellables.insert (id, cancellable);
+            request_replies (section, id, cancellable, null);
+        });
     }
 
-    private void request_replies (string id, Gtk.Button button, string? cursor) {
-        var request_id = generation;
-        var cancellable = new GLib.Cancellable ();
-        reply_cancellables.add (cancellable);
-        var section_ref = GLib.WeakRef (this);
-        var button_ref = GLib.WeakRef (button);
-        client.get_comment_replies.begin (release_id, id, 50, cursor, cancellable, (source, result) => {
-            var section = section_ref.get () as Kitsune.CommentsSection;
-            if (section == null || section.disposed || request_id != section.generation) {
-                return;
+    private static void request_replies (CommentsSection owner, string id, Cancellable cancellable, string? cursor) {
+        var section_ref = WeakRef (owner);
+        owner.client.get_comment_replies.begin (owner.release_id, id, 50, cursor, cancellable, (source, result) => {
+            var section = section_ref.get () as CommentsSection;
+            if (section != null && !section.disposed && section.reply_cancellables.lookup (id) == cancellable) {
+                section.finish_replies (id, cancellable, cursor, result);
             }
-            try {
-                var page = client.get_comment_replies.end (result);
-                var target = button_ref.get () as Gtk.Button;
-                if (target != null && target.get_parent () is Gtk.Box) {
-                    var parent = target.get_parent () as Gtk.Box;
-                    parent.remove (target);
-                }
-                var root_row = section.find_root_list_row (id);
-                if (root_row != null) {
-                    int position = root_row.get_index () + section.embedded_counts.get (id) + 1;
-                    var reply_ids = section.rendered_replies.get (id);
-                    foreach (var reply in page.comments) {
-                        if (reply_ids.contains (reply.id)) {
-                            continue;
-                        }
-                        reply_ids.set (reply.id, true);
-                        section.embedded_counts.set (id, section.embedded_counts.get (id) + 1);
-                        section.append_reply_row (reply, position++);
-                    }
-                }
-                section.reply_cancellables.remove (cancellable);
-                if (page.has_more && page.next_cursor != null && page.next_cursor != cursor) {
-                    section.request_replies (id, button, page.next_cursor);
-                }
-                return;
-            } catch (GLib.Error error) {
-                var target = button_ref.get () as Gtk.Button;
-                if (target != null) {
-                    target.sensitive = true;
-                }
-            }
-            section.reply_cancellables.remove (cancellable);
         });
+    }
+
+    private void finish_replies (string id, Cancellable cancellable, string? cursor, AsyncResult result) {
+        var button = reply_load_buttons.lookup (id);
+        try {
+            var page = client.get_comment_replies.end (result);
+            var root_row = find_root_list_row (id);
+            if (root_row != null) {
+                int position = root_row.get_index () + embedded_counts.get (id) + 1;
+                var reply_ids = rendered_replies.get (id);
+                foreach (var reply in page.comments) {
+                    if (reply_ids.contains (reply.id)) {
+                        continue;
+                    }
+                    reply_ids.set (reply.id, true);
+                    embedded_counts.set (id, embedded_counts.get (id) + 1);
+                    append_reply_row (reply, position++);
+                }
+            }
+            if (page.has_more && page.next_cursor != null && page.next_cursor != cursor) {
+                request_replies (this, id, cancellable, page.next_cursor);
+                return;
+            }
+            reply_load_buttons.remove (id);
+            if (button != null && button.get_parent () is Gtk.Box) {
+                ((Gtk.Box) button.get_parent ()).remove (button);
+            }
+        } catch (Error error) {
+            if (button != null) {
+                button.sensitive = !client.transport.offline;
+            }
+        }
+        reply_cancellables.remove (id);
     }
 
     private Kitsune.CommentRow? find_root_row (string id) {
@@ -530,6 +577,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
 
     private void show_status (string text, bool retry) {
         status_label.label = text;
+        retry_button.visible = retry;
         if (retry && retry_button.get_parent () == null) {
             status_box.append (retry_button);
         } else if (!retry && retry_button.get_parent () != null) {
@@ -539,10 +587,16 @@ public class Kitsune.CommentsSection : Gtk.Box {
     }
 
     private void clear_list () {
+        clear_reply_composer ();
+        reply_load_buttons.remove_all ();
         while (true) {
             var row = list.get_first_child () as Gtk.ListBoxRow;
             if (row == null) {
                 break;
+            }
+            var content = row.child as CommentRow;
+            if (content != null) {
+                content.cancel_pending ();
             }
             list.remove (row);
         }
@@ -554,10 +608,11 @@ public class Kitsune.CommentsSection : Gtk.Box {
             request_cancellable.cancel ();
             request_cancellable = null;
         }
-        for (int index = 0; index < reply_cancellables.length; index++) {
-            reply_cancellables.get (index).cancel ();
+        foreach (var token in reply_cancellables.get_values ()) {
+            token.cancel ();
         }
-        reply_cancellables.remove_range (0, reply_cancellables.length);
+        reply_cancellables.remove_all ();
+        update_offline_state ();
     }
 
     public override void dispose () {
@@ -565,20 +620,14 @@ public class Kitsune.CommentsSection : Gtk.Box {
             return;
         }
         disposed = true;
+        SignalHandler.disconnect (client.transport, token_handler);
+        SignalHandler.disconnect (client.transport, account_handler);
+        SignalHandler.disconnect (client.transport, offline_handler);
         cancel_request ();
         if (composer != null) {
             composer.cancel_pending ();
         }
-        if (reply_composer != null) {
-            reply_composer.cancel_pending ();
-        }
-        for (var child = list.get_first_child (); child != null; child = child.get_next_sibling ()) {
-            var list_row = child as Gtk.ListBoxRow;
-            var row = list_row.child as Kitsune.CommentRow;
-            if (row != null) {
-                row.cancel_pending ();
-            }
-        }
+        clear_list ();
         base.dispose ();
     }
 }

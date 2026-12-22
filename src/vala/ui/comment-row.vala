@@ -12,15 +12,19 @@ public class Kitsune.CommentRow : Gtk.Box {
     private Gtk.Label? spoiler_label = null;
     private Gtk.Button? reveal_button = null;
     private Gtk.Button? like_button = null;
+    private Gtk.Button? reply_button = null;
     private Gtk.Label? like_error = null;
     private bool like_in_flight = false;
     private bool disposed = false;
+    private ulong offline_handler;
+    private uint64 token_generation;
 
     public CommentRow (Kitsune.Comment comment, Kitsune.ImageLoader images,
                        Kitsune.ApiClient? client = null, int release_id = 0) {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 6);
         this.comment = comment;
         this.client = client;
+        token_generation = client == null ? 0 : client.transport.token_generation;
         this.release_id = release_id;
         margin_top = 12;
         margin_bottom = 12;
@@ -75,8 +79,7 @@ public class Kitsune.CommentRow : Gtk.Box {
             append (message_label);
         }
 
-        bool authenticated = client != null && client.transport.token != null && client.transport.token.length > 0;
-        if (!comment.is_tombstone && authenticated) {
+        if (!comment.is_tombstone && current_session ()) {
             var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             like_button = new Gtk.Button.with_label (like_text ()) {
                 halign = Gtk.Align.START,
@@ -84,14 +87,10 @@ public class Kitsune.CommentRow : Gtk.Box {
             };
             like_button.clicked.connect (toggle_like);
             actions.append (like_button);
-            var reply_button = new Gtk.Button.with_label (_("Reply")) {
+            reply_button = new Gtk.Button.with_label (_("Reply")) {
                 css_classes = { "flat" }
             };
-            reply_button.clicked.connect (() => {
-                if (!disposed) {
-                    reply_requested (this, comment.id, comment.author.nickname);
-                }
-            });
+            reply_button.clicked.connect (request_reply);
             actions.append (reply_button);
             append (actions);
             like_error = new Gtk.Label ("") {
@@ -105,6 +104,35 @@ public class Kitsune.CommentRow : Gtk.Box {
         if (!comment.is_tombstone && comment.author.avatar_thumbnail != null) {
             load_avatar.begin (images, comment.author.avatar_thumbnail, avatar, avatar_cancellable);
         }
+        if (client != null) {
+            offline_handler = client.transport.notify["offline"].connect (update_action_sensitivity);
+        }
+        update_action_sensitivity ();
+    }
+
+    private bool current_session () {
+        if (disposed || client == null) {
+            return false;
+        }
+        var transport = client.transport;
+        return token_generation == transport.token_generation && !transport.account_pending &&
+            transport.token != null && transport.token.length > 0;
+    }
+
+    private void request_reply () {
+        if (current_session () && !client.transport.offline) {
+            reply_requested (this, comment.id, comment.author.nickname);
+        }
+    }
+
+    private void update_action_sensitivity () {
+        bool available = current_session () && !client.transport.offline;
+        if (like_button != null) {
+            like_button.sensitive = available && !like_in_flight;
+        }
+        if (reply_button != null) {
+            reply_button.sensitive = available;
+        }
     }
 
     private string like_text () {
@@ -112,7 +140,7 @@ public class Kitsune.CommentRow : Gtk.Box {
     }
 
     private void toggle_like () {
-        if (disposed || like_in_flight || client == null) {
+        if (!current_session () || like_in_flight || client.transport.offline) {
             return;
         }
         bool old_liked = comment.is_liked;
@@ -126,23 +154,28 @@ public class Kitsune.CommentRow : Gtk.Box {
         like_in_flight = true;
         var cancellable = new GLib.Cancellable ();
         like_cancellable = cancellable;
-        var row_ref = GLib.WeakRef (this);
-        client.set_comment_liked.begin (release_id, comment.id, liked, cancellable, (source, result) => {
-            var row = row_ref.get () as Kitsune.CommentRow;
-            if (row == null || row.disposed) {
+        send_like (this, cancellable, old_liked, old_count);
+    }
+
+    private static void send_like (CommentRow owner, Cancellable cancellable, bool old_liked, int old_count) {
+        var row_ref = WeakRef (owner);
+        owner.client.set_comment_liked.begin (owner.release_id, owner.comment.id, !old_liked,
+            cancellable, (source, result) => {
+            var row = row_ref.get () as CommentRow;
+            if (row == null || !row.current_session () || row.like_cancellable != cancellable) {
                 return;
             }
             row.like_cancellable = null;
             try {
                 row.client.set_comment_liked.end (result);
                 row.like_in_flight = false;
-                row.like_button.sensitive = true;
+                row.update_action_sensitivity ();
             } catch (Kitsune.ApiError error) {
                 row.comment.is_liked = old_liked;
                 row.comment.likes_count = old_count;
                 row.like_button.label = row.like_text ();
                 row.like_in_flight = false;
-                row.like_button.sensitive = true;
+                row.update_action_sensitivity ();
                 if (error.code != Kitsune.ApiError.CANCELLED) {
                     row.like_error.label = _("Failed to update like");
                     row.like_error.visible = true;
@@ -196,6 +229,10 @@ public class Kitsune.CommentRow : Gtk.Box {
             return;
         }
         disposed = true;
+        if (offline_handler != 0) {
+            GLib.SignalHandler.disconnect (client.transport, offline_handler);
+            offline_handler = 0;
+        }
         avatar_cancellable.cancel ();
         cancel_pending ();
         base.dispose ();

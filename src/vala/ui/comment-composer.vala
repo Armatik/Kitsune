@@ -14,11 +14,14 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private bool in_flight = false;
     private bool closed = false;
     private bool disposed = false;
+    private ulong offline_handler;
+    private uint64 token_generation;
 
     public CommentComposer (Kitsune.ApiClient client, int release_id,
                             string? parent_id = null, string author = "") {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 6);
         this.client = client;
+        token_generation = client.transport.token_generation;
         this.release_id = release_id;
         this.parent_id = parent_id;
         entry = new Adw.EntryRow () {
@@ -47,6 +50,14 @@ public class Kitsune.CommentComposer : Gtk.Box {
             css_classes = { "dim-label" }
         };
         append (status_label);
+        offline_handler = client.transport.notify["offline"].connect (update_sensitivity);
+        update_sensitivity ();
+    }
+
+    private bool current_session () {
+        var transport = client.transport;
+        return !disposed && token_generation == transport.token_generation && !transport.account_pending &&
+            transport.token != null && transport.token.length > 0;
     }
 
     public void set_narrow (bool narrow) {
@@ -60,7 +71,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
     }
 
     private void submit () {
-        if (disposed || closed || in_flight) {
+        if (!current_session () || closed || in_flight || client.transport.offline) {
             return;
         }
         string message = entry.text;
@@ -73,12 +84,16 @@ public class Kitsune.CommentComposer : Gtk.Box {
         update_sensitivity ();
         var cancellable = new GLib.Cancellable ();
         request_cancellable = cancellable;
-        var composer_ref = GLib.WeakRef (this);
-        client.create_comment.begin (release_id, message, parent_id, spoiler.active,
-            cancellable, (source, result) => {
-                var composer = composer_ref.get () as Kitsune.CommentComposer;
-                if (composer != null) {
-                    composer.finish_submit (result);
+        send (this, message, cancellable);
+    }
+
+    private static void send (CommentComposer composer, string message, Cancellable cancellable) {
+        var reference = WeakRef (composer);
+        composer.client.create_comment.begin (composer.release_id, message, composer.parent_id,
+            composer.spoiler.active, cancellable, (source, result) => {
+                var target = reference.get () as CommentComposer;
+                if (target != null && target.request_cancellable == cancellable && target.current_session ()) {
+                    target.finish_submit (result);
                 }
             });
     }
@@ -113,15 +128,20 @@ public class Kitsune.CommentComposer : Gtk.Box {
     }
 
     private void update_sensitivity () {
-        entry.sensitive = !closed && !in_flight;
-        spoiler.sensitive = !closed && !in_flight;
-        send_button.sensitive = !closed && !in_flight;
+        bool available = current_session () && !closed && !in_flight && !client.transport.offline;
+        entry.sensitive = available;
+        spoiler.sensitive = available;
+        send_button.sensitive = available;
     }
 
     public void cancel_pending () {
         if (request_cancellable != null) {
             request_cancellable.cancel ();
             request_cancellable = null;
+            in_flight = false;
+            if (!disposed) {
+                update_sensitivity ();
+            }
         }
     }
 
@@ -130,6 +150,10 @@ public class Kitsune.CommentComposer : Gtk.Box {
             return;
         }
         disposed = true;
+        if (offline_handler != 0) {
+            GLib.SignalHandler.disconnect (client.transport, offline_handler);
+            offline_handler = 0;
+        }
         cancel_pending ();
         base.dispose ();
     }
