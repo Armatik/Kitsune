@@ -2,7 +2,6 @@
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
 public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
-    private const string[] TAB_NAMES = { "episodes", "comments", "related", "team", "torrents" };
     private const string LIST_PROGRESS_CSS = """
         .list-progress { margin-top: 4px; }
         .list-progress trough { min-height: 4px; }
@@ -102,7 +101,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private ulong collection_moved_handler = 0;
     private ulong episodes_filter_handler = 0;
     private Adw.ToggleGroup tabs_toggle;
-    private string[] visible_tabs = {};
+    private bool has_related;
+    private int? comments_total;
     private Adw.Spinner header_spinner;
     private Gtk.Image header_check;
     private Gtk.Box header_status;
@@ -177,10 +177,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         offline_handler = client.transport.notify["offline"].connect (apply_library_availability);
         comments_page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         comments_section = new Kitsune.CommentsSection (client, release.id, image_loader);
-        comments_section.comments_count_changed.connect ((count) => {
-            release.comments_count = count;
-            rebuild_tabs ();
-        });
+        comments_section.comments_count_changed.connect (on_comments_count_changed);
         comments_section.set_closed (release.is_comments_closed);
         comments_page.append (comments_section);
         tabs_stack.add_titled (comments_page, "comments", _("Comments"));
@@ -487,11 +484,13 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             try {
                 var franchise = client.get_franchise_for_release.end (result);
                 if (franchise == null) {
-                    target.remove_tab ("related");
+                    target.has_related = false;
+                    target.sync_tabs ();
                     return;
                 }
                 target.populate_related (franchise);
-                target.add_tab ("related");
+                target.has_related = true;
+                target.sync_tabs ();
             } catch (ApiError error) {
             }
         });
@@ -507,7 +506,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         populate_team ();
         populate_torrents ();
         comments_section.set_closed (release.is_comments_closed);
-        sync_static_tabs ();
+        sync_tabs ();
         tabs_stack.queue_resize ();
         apply_adult_policy ();
     }
@@ -1458,98 +1457,53 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             }
         });
         tabs_header.append (tabs_toggle);
-        add_tab ("episodes");
-        add_tab ("comments");
-        sync_static_tabs ();
+        sync_tabs ();
     }
 
-    private void sync_static_tabs () {
+    private void on_comments_count_changed (int count) {
+        // The comments endpoint may be newer than the release summary.
+        comments_total = count;
+        release.comments_count = count;
+        tabs_toggle.get_toggle_by_name ("comments").label = tab_label ("comments");
+    }
+
+    private void sync_tabs () {
+        string[] names = { "episodes", "comments" };
+        if (has_related) {
+            names += "related";
+        }
         if (release.members.length > 0) {
-            add_tab ("team");
-        } else {
-            remove_tab ("team");
+            names += "team";
         }
         if (release.torrents.length > 0) {
-            add_tab ("torrents");
-        } else {
-            remove_tab ("torrents");
+            names += "torrents";
         }
-        rebuild_tabs ();
-    }
 
-    private void add_tab (string name) {
-        if (has_tab (name)) {
-            return;
+        // Preserve the buttons and focus in the unchanged prefix. Updating
+        // the optional tabs must not switch the stack during an async load.
+        string? active = tabs_toggle.active_name;
+        uint keep = 0;
+        while (keep < names.length && keep < tabs_toggle.n_toggles &&
+               tabs_toggle.get_toggle (keep).name == names[keep]) {
+            keep++;
         }
-        string[] updated = {};
-        bool inserted = false;
-        foreach (var existing in visible_tabs) {
-            if (!inserted && tab_index (name) < tab_index (existing)) {
-                updated += name;
-                inserted = true;
-            }
-            updated += existing;
+        tabs_toggle.freeze_notify ();
+        while (tabs_toggle.n_toggles > keep) {
+            tabs_toggle.remove (tabs_toggle.get_toggle (tabs_toggle.n_toggles - 1));
         }
-        if (!inserted) {
-            updated += name;
+        for (uint i = keep; i < names.length; i++) {
+            tabs_toggle.add (new Adw.Toggle () { name = names[i], label = tab_label (names[i]) });
         }
-        visible_tabs = updated;
-        rebuild_tabs ();
-    }
-
-    private void remove_tab (string name) {
-        if (!has_tab (name)) {
-            return;
-        }
-        string[] updated = {};
-        foreach (var existing in visible_tabs) {
-            if (existing != name) {
-                updated += existing;
-            }
-        }
-        visible_tabs = updated;
-        rebuild_tabs ();
-        if (visible_tabs.length > 0) {
-            tabs_toggle.active_name = "episodes";
-        }
-    }
-
-    private bool has_tab (string name) {
-        foreach (var existing in visible_tabs) {
-            if (existing == name) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void rebuild_tabs () {
-        tabs_toggle.remove_all ();
-        foreach (var name in visible_tabs) {
-            tabs_toggle.add (new Adw.Toggle () {
-                name = name,
-                label = tab_label (name)
-            });
-        }
-        if (has_tab ("episodes")) {
-            tabs_toggle.active_name = "episodes";
-        }
-    }
-
-    private static int tab_index (string name) {
-        for (int index = 0; index < TAB_NAMES.length; index++) {
-            if (TAB_NAMES[index] == name) {
-                return index;
-            }
-        }
-        return -1;
+        tabs_toggle.active_name = active != null && active in names ? active : "episodes";
+        tabs_toggle.get_toggle_by_name ("comments").label = tab_label ("comments");
+        tabs_toggle.thaw_notify ();
     }
 
     private string tab_label (string name) {
         switch (name) {
             case "comments":
-                return release.comments_count > 0
-                    ? _("Comments (%d)").printf (release.comments_count) : _("Comments");
+                int count = comments_total ?? release.comments_count;
+                return count > 0 ? _("Comments (%d)").printf (count) : _("Comments");
             case "related": return _("Related");
             case "team": return _("Team");
             case "torrents": return _("Torrents");

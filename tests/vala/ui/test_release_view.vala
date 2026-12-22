@@ -648,6 +648,8 @@ private void test_comments_tab_refreshes_positive_and_zero_counts () {
     assert (spin_until (() => endpoints.release_requests == 1));
     spin_for (40);
     assert (endpoints.comment_requests == 1);
+    toggles.active_name = "comments";
+    var before = toggles.get_toggle_by_name ("comments");
     endpoints.comments_count = 0;
     section.refresh ();
     assert (spin_until (() => {
@@ -655,6 +657,31 @@ private void test_comments_tab_refreshes_positive_and_zero_counts () {
         return comments.label == "Comments";
     }));
     assert (endpoints.comment_requests == 2);
+    assert (toggles.active_name == "comments" && section.get_mapped ());
+    assert (toggles.get_toggle_by_name ("comments") == before);
+    window.destroy ();
+}
+
+private void test_comments_tab_survives_late_release_sections () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.with_franchise = true;
+    endpoints.delay_first_related = true;
+    endpoints.comments_count = 5;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    var comments = find_descendant (view, typeof (Kitsune.CommentsSection)) as Kitsune.CommentsSection;
+    tabs.active_name = "comments";
+    var window = show_view (view, 390);
+    assert (spin_until (() => endpoints.related_requests == 1 && endpoints.comment_requests == 1));
+    endpoints.release_related ();
+    assert (spin_until (() => tabs.get_toggle_by_name ("related") != null));
+    assert (tabs.active_name == "comments" && comments.get_mapped ());
+    assert (spin_until (() => tabs.get_toggle_by_name ("comments").label == "Comments (5)"));
+    endpoints.with_franchise = false;
+    view.retry ();
+    assert (spin_until (() => tabs.get_toggle_by_name ("related") == null));
+    assert (tabs.active_name == "comments" && comments.get_mapped ());
     window.destroy ();
 }
 
@@ -1694,6 +1721,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);
     Test.add_func ("/release-view/comments-tab", test_comments_tab_count_order_and_closed_state);
     Test.add_func ("/release-view/comments-tab-refresh-count", test_comments_tab_refreshes_positive_and_zero_counts);
+    Test.add_func ("/release-view/comments-tab-preserve", test_comments_tab_survives_late_release_sections);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);
     Test.add_func ("/release-view/related-poster-spinner-success", test_related_poster_spinner_hidden_after_success);
     Test.add_func ("/release-view/related-poster-spinner-failure", test_related_poster_spinner_hidden_after_failure);
