@@ -10,8 +10,17 @@ assets=.pixiewood/android/app/src/main/assets
 mkdir -p "$assets/share/glib-2.0/schemas" "$assets/share/locale/ru/LC_MESSAGES"
 cp .pixiewood/bin-aarch64/data/net.armatik.Kitsune.gschema.xml .pixiewood/root/share/glib-2.0/schemas/
 glib-compile-schemas --strict --targetdir="$assets/share/glib-2.0/schemas" .pixiewood/root/share/glib-2.0/schemas
-cp .pixiewood/bin-aarch64/po/ru/LC_MESSAGES/kitsune.mo "$assets/share/locale/ru/LC_MESSAGES/"
+cp .pixiewood/bin-aarch64/po/ru/LC_MESSAGES/kitsune.mo \
+    .pixiewood/bin-aarch64/subprojects/gtk/po/ru/LC_MESSAGES/gtk40.mo \
+    .pixiewood/bin-aarch64/subprojects/libadwaita/po/ru/LC_MESSAGES/libadwaita.mo \
+    "$assets/share/locale/ru/LC_MESSAGES/"
 /work/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded -o .pixiewood/root/lib/arm64-v8a/libwebpdecoder.so /work/webp/libwebpdecoder.so
+
+# Avoid clipping Android bitmap strikes at fractional GTK scales.
+mkdir -p "$assets/etc/fonts/emoji"
+cp /work/Noto-COLRv1.ttf /work/Noto-OFL.txt "$assets/etc/fonts/emoji/"
+sed '/<dir>\/system\/fonts\//i\  <dir prefix="relative">emoji</dir>\n  <selectfont><rejectfont><glob>/system/fonts/NotoColorEmoji*.ttf</glob></rejectfont></selectfont>' \
+    .pixiewood/root/etc/fonts/fonts.conf > "$assets/etc/fonts/fonts.conf"
 
 # Rasterize symbolic icons on the host. Android GTK lacks the desktop SVG loader.
 dest="$PWD/$assets/share/icons/Adwaita"
@@ -22,8 +31,15 @@ find /usr/share/icons/Adwaita/symbolic /work/project/data/icons/hicolor/scalable
 cat > "$dest/index.theme" <<'END'
 [Icon Theme]
 Name=Adwaita
-Directories=symbolic/actions
+Directories=symbolic/actions,scalable/apps
 Inherits=hicolor
+
+[scalable/apps]
+Size=128
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Applications
 
 [symbolic/actions]
 Size=16
@@ -33,6 +49,20 @@ Type=Scalable
 Context=Actions
 END
 )
+mkdir -p "$dest/scalable/apps"
+python3 - "$dest/scalable/apps" <<'PY'
+import gi
+import sys
+from pathlib import Path
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf
+
+for svg in Path("data/icons/hicolor/scalable/apps").glob("*.svg"):
+    icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(svg), 512, 512, True)
+    icon.savev(str(Path(sys.argv[1]) / (svg.stem + ".png")), "png", [], [])
+PY
+# GTK only replaces unpacked resources on upgrade if this fingerprint changes.
+head -c 128 /dev/urandom > "$assets/afpr"
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/tmp.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT

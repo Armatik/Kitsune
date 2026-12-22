@@ -26,8 +26,10 @@ namespace Kitsune {
         Environment.set_variable ("KITSUNE_LOCALEDIR", Path.build_filename (share, "locale"), true);
         Environment.set_variable ("GSETTINGS_SCHEMA_DIR",
             Path.build_filename (share, "glib-2.0", "schemas"), true);
-        Environment.set_variable ("FONTCONFIG_FILE",
-            Path.build_filename (Environment.get_system_config_dirs ()[0], "fonts", "fonts.conf"), true);
+        var fonts = Path.build_filename (Environment.get_system_config_dirs ()[0], "fonts");
+        Environment.set_variable ("XDG_CACHE_HOME", cache, true);
+        Environment.set_variable ("FONTCONFIG_PATH", fonts, true);
+        Environment.set_variable ("FONTCONFIG_FILE", Path.build_filename (fonts, "fonts.conf"), true);
         // All pixbuf loaders are built in. Avoid repeatedly probing for a module cache.
         Environment.set_variable ("GDK_PIXBUF_MODULE_FILE", "/dev/null", true);
 

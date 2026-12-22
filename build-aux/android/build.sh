@@ -26,6 +26,9 @@ checkout() {
         git -C "$dir" checkout -q --detach "$rev"
     fi
 }
+emoji=https://raw.githubusercontent.com/googlefonts/noto-emoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/fonts
+fetch Noto-COLRv1.ttf "$emoji/Noto-COLRv1.ttf" 0ae57fe58645638523ba35f388d93739d292539a9acb84df5700c81b1e1a28d2
+fetch Noto-OFL.txt "$emoji/LICENSE" 6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2
 google=https://dl.google.com/android/repository
 fetch android-ndk-r27c-linux.zip "$google/android-ndk-r27c-linux.zip" 59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc
 fetch platform-36_r02.zip "$google/platform-36_r02.zip" 37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e

@@ -25,6 +25,8 @@ public int main (string[] args) {
     Adw.init ();
     var application = new Kitsune.ValaApplication ();
 #if ANDROID
+    Intl.bindtextdomain ("libadwaita", locale_dir);
+    Intl.bindtextdomain ("gtk40", locale_dir);
     application.flags |= ApplicationFlags.NON_UNIQUE;
 #endif
     return application.run (args);
