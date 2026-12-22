@@ -6,7 +6,11 @@
 // ImageLoader and a missing image falls back to the placeholder.
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/genre_card.ui")]
-public class Kitsune.GenreCard : Gtk.FlowBoxChild {
+public class Kitsune.GenreCard : Gtk.FlowBoxChild, Kitsune.PosterCard {
+    [GtkChild] private unowned Gtk.Box card_box;
+    [GtkChild] private unowned Adw.Clamp poster_clamp;
+    [GtkChild] private unowned Adw.Clamp text_clamp;
+    [GtkChild] private unowned Gtk.Overlay poster_overlay;
     [GtkChild] private unowned Gtk.Picture picture;
     [GtkChild] private unowned Gtk.Image placeholder;
     [GtkChild] private unowned Adw.Spinner spinner;
@@ -16,6 +20,11 @@ public class Kitsune.GenreCard : Gtk.FlowBoxChild {
     public Kitsune.Genre genre { get; construct; }
     private Kitsune.ImageLoader image_loader;
     private Kitsune.CardAmbilight card_ambilight;
+
+    public void set_compact (bool compact) {
+        PosterCard.size_poster (compact, card_box, poster_clamp, text_clamp,
+                                poster_overlay, picture, card_ambilight.picture);
+    }
 
     public GenreCard (Kitsune.Genre genre, Kitsune.ImageLoader image_loader) {
         Object (genre: genre);
@@ -32,7 +41,7 @@ public class Kitsune.GenreCard : Gtk.FlowBoxChild {
         // like ReleaseCard.
         add_css_class ("card-hover-cell");
         picture.add_css_class ("card-hover-glow");
-        card_ambilight = new Kitsune.CardAmbilight ((Gtk.Overlay) picture.get_parent (), picture);
+        card_ambilight = new Kitsune.CardAmbilight (poster_overlay, picture);
 
         string? image = genre.image;
         if (image != null) {

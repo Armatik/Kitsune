@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_card.ui")]
-public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
-#if ANDROID
+public class Kitsune.ReleaseCard : Gtk.FlowBoxChild, Kitsune.PosterCard {
     [GtkChild] private unowned Gtk.Box card_box;
     [GtkChild] private unowned Adw.Clamp poster_clamp;
     [GtkChild] private unowned Adw.Clamp text_clamp;
     [GtkChild] private unowned Gtk.Overlay poster_overlay;
-#endif
     [GtkChild] private unowned Gtk.Picture picture;
     [GtkChild] private unowned Gtk.Box picture_clipper;
     [GtkChild] private unowned Gtk.Picture ambilight;
@@ -28,19 +26,15 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
     private ulong adult_policy_handler = 0;
     private bool disposed = false;
 
+    public void set_compact (bool compact) {
+        PosterCard.size_poster (compact, card_box, poster_clamp, text_clamp,
+                                poster_overlay, picture, card_ambilight.picture);
+    }
+
     public ReleaseCard (Kitsune.Release release, Kitsune.ImageLoader image_loader,
                         Kitsune.AdultContentPolicy? adult_policy = null,
                         Kitsune.Library? library = null) {
         Object (release: release);
-#if ANDROID
-        const int width = 150;
-        const int height = 210;
-        card_box.width_request = width;
-        poster_clamp.maximum_size = text_clamp.maximum_size = width;
-        poster_overlay.set_size_request (width, height);
-        ambilight.set_size_request (width, height);
-        picture.set_size_request (width, height);
-#endif
         this.library = library;
         register_badge_css ();
         refresh_tag_badges ();

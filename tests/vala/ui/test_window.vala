@@ -658,7 +658,7 @@ private void test_width_override_applies_narrow_layout () {
     assert (window.default_width == 480);
     var multi = find_descendant (window, typeof (Adw.MultiLayoutView)) as Adw.MultiLayoutView;
     var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
-    assert (spin_until (() => multi.layout_name == "narrow" && catalog_flowbox (catalog).get_max_children_per_line () == 1));
+    assert (spin_until (() => multi.layout_name == "narrow" && catalog_flowbox (catalog).get_max_children_per_line () == 2));
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -1398,11 +1398,11 @@ private void test_tag_pill_pushes_tag_releases_page () {
     assert (nav.visible_page.child is Adw.ToolbarView);
     var releases = find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) as Kitsune.TagReleasesView;
     var releases_grid = find_descendant (releases, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
-    assert (releases_grid.get_max_children_per_line () == 1);
+    assert (releases_grid.get_max_children_per_line () == 2);
     window.set_default_size (1000, 700);
     assert (spin_until (() => multi.layout_name == "wide" && releases_grid.get_max_children_per_line () == 6));
     window.set_default_size (480, 700);
-    assert (spin_until (() => multi.layout_name == "narrow" && releases_grid.get_max_children_per_line () == 1));
+    assert (spin_until (() => multi.layout_name == "narrow" && releases_grid.get_max_children_per_line () == 2));
     assert (critical_count == 0);
     window.destroy ();
 }
@@ -1437,7 +1437,7 @@ private void test_profile_collection_uses_inline_adaptive_detail () {
     assert (button_by_tooltip (window, "Back").visible);
 
     window.set_default_size (480, 700);
-    assert (spin_until (() => multi.layout_name == "narrow" && releases_grid.get_max_children_per_line () == 1));
+    assert (spin_until (() => multi.layout_name == "narrow" && releases_grid.get_max_children_per_line () == 2));
     assert (stack.visible_child_name == "profile-tag" && nav.visible_page.tag == "main");
     window.set_default_size (1000, 700);
     assert (spin_until (() => multi.layout_name == "wide" && releases_grid.get_max_children_per_line () == 6));
@@ -3833,14 +3833,14 @@ private void test_discovery_views_follow_narrow_state () {
     assert (genres != null);
     var grid = find_descendant (genres, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
     assert (spin_until (() => grid.get_first_child () != null));
-    assert (grid.get_max_children_per_line () == 1);
+    assert (grid.get_max_children_per_line () == 2);
 
     franchises_button.clicked ();
     var franchises = find_descendant (window, typeof (Kitsune.FranchisesView)) as Kitsune.FranchisesView;
     assert (franchises != null);
     var franchises_grid = find_descendant (franchises, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
     assert (spin_until (() => franchises_grid.get_first_child () != null));
-    assert (franchises_grid.get_max_children_per_line () == 1);
+    assert (franchises_grid.get_max_children_per_line () == 2);
 
     // Layout changes propagate to both concrete discovery views.
     window.set_default_size (1000, 700);
@@ -3849,8 +3849,8 @@ private void test_discovery_views_follow_narrow_state () {
         && franchises_grid.get_max_children_per_line () == 6));
     window.set_default_size (480, 700);
     assert (spin_until (() => multi.layout_name == "narrow"
-        && grid.get_max_children_per_line () == 1
-        && franchises_grid.get_max_children_per_line () == 1));
+        && grid.get_max_children_per_line () == 2
+        && franchises_grid.get_max_children_per_line () == 2));
     assert (critical_count == 0);
     window.destroy ();
 }

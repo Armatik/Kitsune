@@ -637,6 +637,8 @@ private void run_test_narrow_propagates () {
     assert (flowbox_of (grid).get_min_children_per_line () == 1);
 
     var genres_flowbox = flowbox_of (grid);
+    assert (genres_flowbox.get_max_children_per_line () == 2);
+    assert (genres_flowbox.get_first_child ().get_first_child ().width_request == 150);
     GLib.Signal.emit_by_name (genres_flowbox, "child-activated",
                               genres_flowbox.get_first_child ());
     var releases_grid = releases_grid_of (view);
@@ -645,6 +647,7 @@ private void run_test_narrow_propagates () {
 
     view.set_narrow (false);
     assert (flowbox_of (grid).get_min_children_per_line () == 2);
+    assert (genres_flowbox.get_first_child ().get_first_child ().width_request == 180);
     assert (flowbox_of (releases_grid).get_min_children_per_line () == 2);
     window.destroy ();
 }

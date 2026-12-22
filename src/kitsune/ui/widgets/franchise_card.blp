@@ -4,7 +4,7 @@ using Gtk 4.0;
 using Adw 1;
 
 template $KitsuneFranchiseCard: Gtk.FlowBoxChild {
-  Gtk.Box {
+  Gtk.Box card_box {
     orientation: vertical;
     spacing: 6;
     margin-start: 6;
@@ -13,11 +13,11 @@ template $KitsuneFranchiseCard: Gtk.FlowBoxChild {
     margin-bottom: 6;
     width-request: 180;
 
-    Adw.Clamp {
+    Adw.Clamp poster_clamp {
       maximum-size: 180;
       valign: start;
 
-      Gtk.Overlay {
+      Gtk.Overlay poster_overlay {
         width-request: 180;
         height-request: 250;
 
@@ -48,7 +48,7 @@ template $KitsuneFranchiseCard: Gtk.FlowBoxChild {
       }
     }
 
-    Adw.Clamp {
+    Adw.Clamp text_clamp {
       maximum-size: 180;
       valign: start;
 

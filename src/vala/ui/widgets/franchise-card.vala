@@ -6,7 +6,11 @@
 // coordinator-owned, and the card mirrors the template behavior exactly.
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/franchise_card.ui")]
-public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
+public class Kitsune.FranchiseCard : Gtk.FlowBoxChild, Kitsune.PosterCard {
+    [GtkChild] private unowned Gtk.Box card_box;
+    [GtkChild] private unowned Adw.Clamp poster_clamp;
+    [GtkChild] private unowned Adw.Clamp text_clamp;
+    [GtkChild] private unowned Gtk.Overlay poster_overlay;
     [GtkChild] private unowned Gtk.Picture picture;
     [GtkChild] private unowned Gtk.Image placeholder;
     [GtkChild] private unowned Adw.Spinner spinner;
@@ -24,6 +28,11 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
         return title_label.get_text ();
     }
 
+    public void set_compact (bool compact) {
+        PosterCard.size_poster (compact, card_box, poster_clamp, text_clamp,
+                                poster_overlay, picture, card_ambilight.picture);
+    }
+
     public FranchiseCard (Franchise franchise, ImageLoader image_loader) {
         Object (franchise: franchise, image_loader: image_loader);
     }
@@ -33,7 +42,7 @@ public class Kitsune.FranchiseCard : Gtk.FlowBoxChild {
         // ReleaseCard and GenreCard.
         add_css_class ("card-hover-cell");
         picture.add_css_class ("card-hover-glow");
-        card_ambilight = new CardAmbilight ((Gtk.Overlay) picture.get_parent (), picture);
+        card_ambilight = new CardAmbilight (poster_overlay, picture);
 
         title_label.set_label (franchise.name);
 

@@ -1,5 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+public interface Kitsune.PosterCard : Object {
+    public abstract void set_compact (bool compact);
+
+    internal static void size_poster (bool compact, Gtk.Box box, Adw.Clamp poster, Adw.Clamp text,
+                                      Gtk.Overlay overlay, Gtk.Picture image, Gtk.Picture glow) {
+        int width = compact ? 150 : 180;
+        int height = compact ? 210 : 250;
+        box.width_request = width;
+        poster.maximum_size = text.maximum_size = width;
+        overlay.set_size_request (width, height);
+        image.set_size_request (width, height);
+        glow.set_size_request (width, height);
+    }
+}
+
 [GtkTemplate (ui = "/net/armatik/Kitsune/content_grid.ui")]
 public class Kitsune.ContentGrid : Gtk.Box {
     private const double SCROLL_UP_THRESHOLD = 600;
@@ -18,6 +33,7 @@ public class Kitsune.ContentGrid : Gtk.Box {
     public signal void scroll_near_end ();
     public signal void retry ();
 
+    private bool narrow;
     private bool _has_content = false;
     private Gtk.Box? error_widget = null;
     private Gtk.Adjustment vadjustment;
@@ -67,18 +83,14 @@ public class Kitsune.ContentGrid : Gtk.Box {
     }
 
     public void set_narrow (bool narrow) {
-        if (narrow) {
-            flowbox.set_min_children_per_line (1);
-#if ANDROID
-            flowbox.set_max_children_per_line (2);
-#else
-            flowbox.set_max_children_per_line (1);
-#endif
-            content_box.set_margin_bottom (52);
-        } else {
-            flowbox.set_min_children_per_line (2);
-            flowbox.set_max_children_per_line (6);
-            content_box.set_margin_bottom (0);
+        if (this.narrow == narrow) { return; }
+        this.narrow = narrow;
+        flowbox.set_min_children_per_line (narrow ? 1 : 2);
+        flowbox.set_max_children_per_line (narrow ? 2 : 6);
+        flowbox.set_column_spacing (narrow ? 6 : 12);
+        content_box.set_margin_bottom (narrow ? 52 : 0);
+        for (var child = flowbox.get_first_child (); child != null; child = child.get_next_sibling ()) {
+            if (child is PosterCard) { ((PosterCard) child).set_compact (narrow); }
         }
     }
 
@@ -200,6 +212,7 @@ public class Kitsune.ContentGrid : Gtk.Box {
             _has_content = true;
             initial_spinner.set_visible (false);
         }
+        if (widget is PosterCard) { ((PosterCard) widget).set_compact (narrow); }
         flowbox.append (widget);
     }
 

@@ -407,7 +407,7 @@ private void test_narrow_delegates_to_grid () {
     var view = catalog_view (endpoints);
     view.set_narrow (true);
     assert (flowbox_of (view).get_min_children_per_line () == 1);
-    assert (flowbox_of (view).get_max_children_per_line () == 1);
+    assert (flowbox_of (view).get_max_children_per_line () == 2);
     view.set_narrow (false);
     assert (flowbox_of (view).get_min_children_per_line () == 2);
     assert (flowbox_of (view).get_max_children_per_line () == 6);

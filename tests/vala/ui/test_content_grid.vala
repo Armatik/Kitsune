@@ -131,7 +131,7 @@ private void test_narrow_toggle () {
     var content_box = content_box_of (grid);
     grid.set_narrow (true);
     assert (flowbox.get_min_children_per_line () == 1);
-    assert (flowbox.get_max_children_per_line () == 1);
+    assert (flowbox.get_max_children_per_line () == 2);
     assert (content_box.get_margin_bottom () == 52);
     grid.set_narrow (false);
     assert (flowbox.get_min_children_per_line () == 2);
