@@ -37,10 +37,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private HashTable<string, CommentComposer> drafts = new HashTable<string, CommentComposer> (str_hash, str_equal);
     private HashTable<string, bool> consumed_cursors = new HashTable<string, bool> (str_hash, str_equal);
     private HashTable<string, bool> optimistic_roots = new HashTable<string, bool> (str_hash, str_equal);
-    private HashTable<string, bool> paged_roots = new HashTable<string, bool> (str_hash, str_equal);
     private bool has_loaded_later_pages;
-    private HashTable<string, GenericArray<Comment>> optimistic_replies =
-        new HashTable<string, GenericArray<Comment>> (str_hash, str_equal);
 
     public CommentsSection (ApiClient client, int release_id, ImageLoader images) {
         Object (orientation: Gtk.Orientation.VERTICAL, margin_top: 6, margin_bottom: 12);
@@ -141,7 +138,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
     }
 
     private void retry () {
-        if (!client.transport.offline) {
+        if (client.transport.offline) {
+            return;
+        }
+        if (list.visible) {
+            reconcile_first_page ();
+        } else {
             refresh ();
         }
     }
@@ -164,9 +166,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
         roots.remove_range (0, roots.length);
         consumed_cursors.remove_all ();
         optimistic_roots.remove_all ();
-        paged_roots.remove_all ();
         has_loaded_later_pages = false;
-        optimistic_replies.remove_all ();
         reconciling = false;
         clear_list ();
         next_cursor = null;
@@ -281,7 +281,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             if (!threads.contains (comment.id)) {
                 optimistic_roots.set (comment.id, true);
                 roots.insert (0, comment);
-                append_comment (comment, true);
+                append_comment (comment, 0);
             }
             list.visible = true;
             hide_status ();
@@ -301,13 +301,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
         if (thread == null || thread.has_reply (comment.id)) {
             return;
         }
-        var pending = optimistic_replies.get (thread.id);
-        if (pending == null) {
-            pending = new GenericArray<Comment> ();
-            optimistic_replies.set (thread.id, pending);
-        }
-        pending.add (comment);
-        thread.add_reply (comment.id, make_comment_row (comment, true));
+        thread.add_reply (comment.id, make_comment_row (comment, true), true);
     }
 
     private void load_more () {
@@ -353,7 +347,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             more_spinner.visible = false;
             more_button.label = _("Load more");
             bool appending = loading_more;
-            bool preserve_pagination = reconciling && has_loaded_later_pages;
+            bool preserve_pagination = reconciling && has_loaded_later_pages && page.has_more;
             loading_more = false;
             if (appending) {
                 has_loaded_later_pages = true;
@@ -370,9 +364,6 @@ public class Kitsune.CommentsSection : Gtk.Box {
                         continue;
                     }
                     roots.add (comment);
-                    if (appending) {
-                        paged_roots.set (comment.id, true);
-                    }
                     append_comment (comment);
                 }
             }
@@ -412,95 +403,121 @@ public class Kitsune.CommentsSection : Gtk.Box {
         }
     }
 
-    private void apply_first_page (Kitsune.CommentPage page) {
-        var merged = new GLib.GenericArray<Kitsune.Comment> ();
-        var server_ids = new GLib.HashTable<string, bool> (GLib.str_hash, GLib.str_equal);
+    private void apply_first_page (CommentPage page) {
+        // A post can push the previous page boundary down by one. The
+        // cursor may already be past that item if later pages were loaded.
+        var merged = new GenericArray<Comment> ();
+        var seen = new HashTable<string, bool> (str_hash, str_equal);
         foreach (var comment in page.comments) {
-            if (server_ids.contains (comment.id)) {
+            if (seen.contains (comment.id)) {
                 continue;
             }
-            server_ids.set (comment.id, true);
-            merged.add (with_optimistic_replies (comment));
+            seen[comment.id] = true;
+            optimistic_roots.remove (comment.id);
+            merged.add (comment);
+        }
+
+        bool tail = page.has_more;
+        for (int index = (int) roots.length - 1; index >= 0; index--) {
+            var previous = roots.get (index);
+            if (seen.contains (previous.id)) {
+                tail = false;
+            } else if (!tail && !optimistic_roots.contains (previous.id)) {
+                var removed = threads[previous.id];
+                removed.cancel_pending ();
+                list.remove (removed);
+                threads.remove (previous.id);
+            }
         }
         for (int index = 0; index < roots.length; index++) {
-            var comment = roots.get (index);
-            if ((optimistic_roots.contains (comment.id) || paged_roots.contains (comment.id)) &&
-                !server_ids.contains (comment.id)) {
-                merged.add (with_optimistic_replies (comment));
+            var previous = roots.get (index);
+            if (!seen.contains (previous.id) && threads.contains (previous.id)) {
+                merged.add (previous);
             }
         }
 
-        roots.remove_range (0, roots.length);
-        clear_list ();
+        // Reuse live threads, including their loaded replies, outstanding
+        // requests and collapse state. Only replace rows whose data changed.
+        var focus = get_root ()?.get_focus ();
         for (int index = 0; index < merged.length; index++) {
             var comment = merged.get (index);
-            roots.add (comment);
-            append_comment (comment);
-        }
-    }
-
-    private Kitsune.Comment with_optimistic_replies (Kitsune.Comment comment) {
-        var pending = optimistic_replies.get (comment.id);
-        if (pending == null) {
-            return comment;
-        }
-        var reply_ids = new GLib.HashTable<string, bool> (GLib.str_hash, GLib.str_equal);
-        foreach (var reply in comment.replies) {
-            reply_ids.set (reply.id, true);
-        }
-        for (int index = 0; index < pending.length; index++) {
-            var reply = pending.get (index);
-            if (!reply_ids.contains (reply.id)) {
-                reply_ids.set (reply.id, true);
-                var replies = comment.replies;
-                replies += reply;
-                comment.replies = replies;
+            var thread = threads[comment.id];
+            if (thread == null) {
+                append_comment (comment, index);
+                continue;
+            }
+            if (thread.comment != comment) {
+                thread.update_header (comment, make_comment_row (comment, false, thread.header));
+                sync_preview (thread);
+            }
+            if (thread.get_index () != index) {
+                list.remove (thread);
+                list.insert (thread, index);
             }
         }
-        return comment;
+        roots = merged;
+        if (focus != null && focus.is_ancestor (list) && !focus.has_focus) {
+            focus.grab_focus ();
+        }
     }
 
-    private CommentRow make_comment_row (Comment comment, bool reply) {
+    private CommentRow make_comment_row (Comment comment, bool reply, CommentRow? old = null) {
+        if (old != null) {
+            if (old.update_if_compatible (comment)) {
+                return old;
+            }
+            old.cancel_pending ();
+        }
         var row = new CommentRow (comment, images, client, release_id, reply);
         row.set_data<string> ("comment-id", comment.id);
         row.set_closed (closed);
         row.set_narrow (has_css_class ("narrow"));
         row.reply_requested.connect (show_reply_composer);
         var draft = drafts.lookup (comment.id);
-        if (draft != null && !comment.is_tombstone && !comment.is_spoiler_by_moderator) {
-            row.append (draft);
+        if (draft != null) {
+            var parent = draft.get_parent () as CommentRow;
+            if (parent != null) {
+                parent.remove (draft);
+            }
+            if (!comment.is_tombstone && !comment.is_spoiler_by_moderator) {
+                row.append (draft);
+            } else {
+                draft.cancel_pending ();
+                draft.set_closed (true);
+                drafts.remove (comment.id);
+            }
         }
         return row;
     }
 
-    private void append_comment (Comment comment, bool prepend = false) {
+    private void append_comment (Comment comment, int position = -1) {
         var thread = new CommentThread (comment, make_comment_row (comment, false));
         threads[comment.id] = thread;
         thread.load_requested.connect (load_replies);
         thread.set_offline (client.transport.offline);
-        for (int index = 0; index < comment.replies.length; index++) {
-            var reply = comment.replies[index];
-            if (index >= 3 && !drafts.contains (reply.id) && !is_new_reply (comment.id, reply.id)) {
-                continue;
-            }
-            if (!thread.has_reply (reply.id)) {
-                thread.add_reply (reply.id, make_comment_row (reply, true));
-            }
-        }
-        thread.prepare_replies ();
-        list.insert (thread, prepend ? 0 : -1);
+        sync_preview (thread);
+        list.insert (thread, position);
     }
 
-    private bool is_new_reply (string root_id, string id) {
-        var pending = optimistic_replies.lookup (root_id);
-        if (pending != null) {
-            for (int index = 0; index < pending.length; index++) {
-                if (pending.get (index).id == id) {
-                    return true;
-                }
+    private void sync_preview (CommentThread thread) {
+        var comment = thread.comment;
+        var seen = new HashTable<string, bool> (str_hash, str_equal);
+        CommentRow? after = null;
+        for (int index = 0; index < comment.replies.length; index++) {
+            var reply = comment.replies[index];
+            if (seen.contains (reply.id)) {
+                continue;
             }
+            seen[reply.id] = true;
+            var old = thread.lookup_reply (reply.id);
+            if (old == null && index >= 3 && !drafts.contains (reply.id)) {
+                continue;
+            }
+            var row = make_comment_row (reply, true, old);
+            thread.place_reply (reply.id, row, after);
+            after = row;
         }
-        return false;
+        thread.prepare_replies (seen);
     }
 
     private void load_replies (CommentThread thread) {
@@ -615,13 +632,18 @@ private class Kitsune.CommentThread : Gtk.ListBoxRow {
     internal Comment comment;
     internal string id { get { return comment.id; } }
     internal int remaining {
-        get { return int.max (comment.replies_count, comment.replies.length) - (int) replies.size (); }
+        get { return int.max (server_total, posted_total) - (int) replies.size (); }
     }
+    private int server_total {
+        get { return int.max (comment.replies_count, comment.replies.length); }
+    }
+    private int posted_total;
+    private HashTable<string, bool> posted = new HashTable<string, bool> (str_hash, str_equal);
     internal string? next_cursor;
     internal Cancellable? request;
     private HashTable<string, bool> cursors = new HashTable<string, bool> (str_hash, str_equal);
     private HashTable<string, CommentRow> replies = new HashTable<string, CommentRow> (str_hash, str_equal);
-    private CommentRow header;
+    internal CommentRow header { get; private set; }
     private Gtk.Box group;
     private Gtk.Box? discussion;
     private Gtk.Box? messages;
@@ -656,9 +678,53 @@ private class Kitsune.CommentThread : Gtk.ListBoxRow {
         group.append (branch);
     }
 
-    internal void prepare_replies () {
-        int count = remaining;
-        if (count <= 0) {
+    internal void update_header (Comment fresh, CommentRow row) {
+        comment = fresh;
+        if (row != header) {
+            group.remove (header);
+            header = row;
+            group.prepend (row);
+        }
+    }
+
+    internal void prepare_replies (HashTable<string, bool> seen) {
+        // The first GET can still report the count from before our POST.
+        // Confirm by ID and never evict a fetched reply to make room for a
+        // locally posted one. A complete preview supersedes older data.
+        foreach (var id in seen.get_keys ()) {
+            posted.remove (id);
+        }
+        if (posted.size () == 0 || server_total >= posted_total) {
+            posted_total = 0;
+        }
+        int confirmed = (int) replies.size () - (int) posted.size ();
+        if (server_total == comment.replies.length || confirmed > server_total) {
+            foreach (var id in replies.get_keys ()) {
+                if (!seen.contains (id) && !posted.contains (id)) {
+                    var removed = replies[id];
+                    removed.cancel_pending ();
+                    messages.remove (removed);
+                    replies.remove (id);
+                }
+            }
+        }
+        if (toggle != null) {
+            if (remaining <= 0) {
+                if (request != null) {
+                    request.cancel ();
+                }
+                finish_loading (false);
+            } else if (request == null && !error.visible) {
+                if (complete) {
+                    cursors.remove_all ();
+                    next_cursor = null;
+                }
+                complete = false;
+                update_toggle ();
+            }
+            return;
+        }
+        if (remaining <= 0) {
             return;
         }
         ensure_discussion ();
@@ -668,10 +734,10 @@ private class Kitsune.CommentThread : Gtk.ListBoxRow {
         };
         discussion.append (error);
         var controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
-        toggle = new Gtk.Button.with_label (
-            ngettext ("%d more reply", "%d more replies", count).printf (count)) {
-            name = "comment-more-replies", sensitive = !offline, css_classes = { "flat", "accent" }
+        toggle = new Gtk.Button () {
+            name = "comment-more-replies", css_classes = { "flat", "accent" }
         };
+        update_toggle ();
         toggle.clicked.connect (toggle_replies);
         controls.append (toggle);
         loading = new Adw.Spinner () {
@@ -698,7 +764,7 @@ private class Kitsune.CommentThread : Gtk.ListBoxRow {
     internal void set_offline (bool offline) {
         this.offline = offline;
         if (toggle != null) {
-            toggle.sensitive = complete || (!offline && request == null);
+            update_toggle ();
         }
     }
 
@@ -706,18 +772,62 @@ private class Kitsune.CommentThread : Gtk.ListBoxRow {
         return replies.contains (id);
     }
 
-    internal void add_reply (string id, CommentRow row) {
+    internal void add_reply (string id, CommentRow row, bool created = false) {
+        if (created) {
+            posted[id] = true;
+            posted_total = int.max (posted_total, server_total);
+            if (posted_total < int.MAX) {
+                posted_total++;
+            }
+        }
         ensure_discussion ();
         replies[id] = row;
         messages.append (row);
     }
 
+    internal CommentRow? lookup_reply (string id) {
+        return replies.lookup (id);
+    }
+
+    internal void place_reply (string id, CommentRow row, CommentRow? after) {
+        ensure_discussion ();
+        var old = replies.lookup (id);
+        if (old != row) {
+            if (old != null) {
+                messages.remove (old);
+            }
+            replies[id] = row;
+            messages.insert_child_after (row, after);
+        } else if (row.get_prev_sibling () != after) {
+            messages.reorder_child_after (row, after);
+        }
+    }
+
+    private void update_toggle () {
+        if (request != null) {
+            toggle.sensitive = false;
+            return;
+        }
+        toggle.visible = !complete || replies.size () > 0;
+        toggle.sensitive = complete || !messages.visible || !offline;
+        if (!messages.visible) {
+            toggle.label = _("Show replies");
+        } else if (complete) {
+            toggle.label = _("Hide replies");
+        } else if (error.visible) {
+            toggle.label = _("Retry");
+        } else {
+            int count = remaining;
+            toggle.label = ngettext ("%d more reply", "%d more replies", count).printf (count);
+        }
+    }
+
     private void toggle_replies () {
-        if (!complete) {
+        if (messages.visible && !complete) {
             load_requested ();
         } else {
             messages.visible = !messages.visible;
-            toggle.label = messages.visible ? _("Hide replies") : _("Show replies");
+            update_toggle ();
         }
     }
 
@@ -742,9 +852,7 @@ private class Kitsune.CommentThread : Gtk.ListBoxRow {
         complete = !failed;
         loading.visible = false;
         error.visible = failed;
-        toggle.label = failed ? _("Retry") : _("Hide replies");
-        toggle.sensitive = !failed || !offline;
-        toggle.visible = failed || replies.size () > 0;
+        update_toggle ();
         if (failed) {
             error.label = _("Failed to load replies");
             error.announce (error.label, Gtk.AccessibleAnnouncementPriority.MEDIUM);

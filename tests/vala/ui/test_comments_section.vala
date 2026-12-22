@@ -925,10 +925,12 @@ private void test_reconcile_retains_later_roots_and_next_cursor () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = one_page ("first", "first root").replace (
         "\"next\":null,\"has_more\":false", "\"next\":\"next-cursor\",\"has_more\":true");
+    endpoints.first_page = endpoints.first_page.replace ("],\"meta\"", "," +
+        returned_comment ("displaced", "bottom of page one") + "],\"meta\"");
     endpoints.next_page = one_page ("second", "second root").replace (
         "\"next\":null,\"has_more\":false", "\"next\":\"third-cursor\",\"has_more\":true");
     endpoints.third_page = one_page ("third", "third root");
-    endpoints.returned_comment = returned_comment ("created", "created root");
+    endpoints.returned_comment = returned_comment ("created", "waiting for server");
     endpoints.reconciled_page = "{\"data\":[" +
         returned_comment ("created", "created root") + "," +
         returned_comment ("first", "first root") +
@@ -947,6 +949,8 @@ private void test_reconcile_retains_later_roots_and_next_cursor () {
     assert (spin_until (() => endpoints.page_requests == 3 && has_text (section, "created root")));
     assert (has_text (section, "first root"));
     assert (has_text (section, "second root"));
+    assert (root_id_at (comments_list (section), 2) == "displaced");
+    assert (root_id_at (comments_list (section), 3) == "second");
     var more = find_button_widget (section, "Load more");
     assert (more != null && more.visible && more.sensitive);
     more.clicked ();
@@ -955,6 +959,154 @@ private void test_reconcile_retains_later_roots_and_next_cursor () {
     assert (text_occurrences (section, "second root") == 1);
     assert (text_occurrences (section, "created root") == 1);
     section.dispose ();
+}
+
+private void test_reconcile_retains_loaded_thread (bool collapsed) {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = """
+        {"data":[{"id":"root-uuid","message":"original","replies_count":4,"replies":[
+            {"id":"a","message":"old text"},{"id":"b","message":"deleted text"},
+            {"id":"c","message":"moderated text"}]}],
+            "meta":{"next":null,"has_more":false,"comments_count":5}}
+        """;
+        endpoints.replies_page = one_page ("d", "fourth reply");
+        endpoints.returned_comment = returned_comment ("new", "posted");
+        endpoints.reconciled_page = """
+        {"data":[{"id":"new","message":"posted"},{"id":"root-uuid","message":"updated root","replies_count":4,
+            "replies":[{"id":"a","message":"edited reply","likes_count":17},
+            {"id":"b","message":"deleted text","status":"DELETED"},
+            {"id":"c","message":"moderated text","is_spoiler_by_moderator":true}]}],
+            "meta":{"next":null,"has_more":false,"comments_count":6}}
+        """;
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        int count = 0;
+        section.comments_count_changed.connect ((value) => { count = value; });
+        var window = new Gtk.Window () {
+            default_width = 760, default_height = 800, child = new Gtk.ScrolledWindow () { child = section }
+        };
+        window.present ();
+        assert (spin_until (() => count == 5 && section.get_mapped ()));
+        var toggle = find_button_widget (section, "1 more reply");
+        toggle.clicked ();
+        assert (spin_until (() => has_text (section, "fourth reply")));
+        var row = find_label_widget (section, "fourth reply").get_ancestor (typeof (Kitsune.CommentRow));
+        find_button_widget (row, "Reply").clicked ();
+        var draft = comment_input (row, true);
+        draft.buffer.text = "still typing";
+        assert (spin_until (() => window.get_focus () == draft));
+        if (collapsed) {
+            toggle.clicked ();
+            assert (toggle.grab_focus () && !row.get_mapped ());
+        }
+
+        // A separate post completes while the user is editing a late reply.
+        comment_input (section).buffer.text = "posted";
+        find_button_widget (section, "Send").clicked ();
+        assert (spin_until (() => count == 6 && has_text (section, "updated root")));
+        assert (!has_text (section, "old text") && has_text (section, "edited reply"));
+        assert (find_button_widget (section, "♡ 17") != null);
+        assert (!has_text (section, "deleted text") && has_text (section, "Comment deleted"));
+        assert (!has_text (section, "moderated text") && has_text (section, "Hidden by moderator"));
+        assert (text_occurrences (section, "fourth reply") == 1);
+        assert (comment_input (section, true) == draft && draft.buffer.text == "still typing");
+        if (collapsed) {
+            assert (window.get_focus () == toggle && toggle.label == "Show replies" && !draft.get_mapped ());
+            toggle.clicked ();
+        } else {
+            assert (window.get_focus () == draft);
+        }
+        assert (draft.get_mapped () && endpoints.replies_requests == 1);
+
+        // A successful POST may precede the updated reply total on the server.
+        endpoints.returned_comment = returned_comment ("e", "my response", "d");
+        assert (editor_key (draft, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
+        assert (spin_until (() => endpoints.page_requests == 3 && transport.scheduler.active == 0));
+        assert (text_occurrences (section, "fourth reply") == 1);
+        assert (text_occurrences (section, "my response") == 1);
+        assert (window.get_focus () == find_button_widget (row, "Reply"));
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_post_returns_focus_to_originating_thread () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = """
+        {"data":[{"id":"other","message":"unrelated"},{"id":"root-uuid","message":"target"}],
+            "meta":{"next":null,"has_more":false,"comments_count":2}}
+        """;
+        endpoints.returned_comment = returned_comment ("reply-id", "posted", "root-uuid");
+        endpoints.reconciled_page = """
+        {"data":[{"id":"other","message":"unrelated"},{"id":"root-uuid","message":"target",
+            "likes_count":21,"replies_count":1,"replies":[{"id":"reply-id","message":"confirmed"}]}],
+            "meta":{"next":null,"has_more":false,"comments_count":3}}
+        """;
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        var window = new Gtk.Window () { default_width = 760, default_height = 800, child = section };
+        window.present ();
+        assert (spin_until (() => section.get_mapped () && has_text (section, "target")));
+        var row = find_label_widget (section, "target").get_ancestor (typeof (Kitsune.CommentRow));
+        var reply = find_button_widget (row, "Reply");
+        reply.clicked ();
+        var draft = comment_input (row, true);
+        draft.buffer.text = "posted";
+        assert (spin_until (() => window.get_focus () == draft));
+        assert (editor_key (draft, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
+        assert (spin_until (() => has_text (section, "confirmed")));
+        assert (window.get_focus () == reply && comment_input (section, true) == null);
+        assert (find_button_widget (row, "♡ 21") != null);
+        assert (!has_text (section, "posted") && endpoints.create_requests == 1);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_reconcile_response_counts_and_removals () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = """
+        {"data":[{"id":"root-uuid","message":"root","replies_count":2,
+            "replies":[{"id":"a","message":"first reply"}]}],
+            "meta":{"next":null,"has_more":false,"comments_count":3}}
+        """;
+        endpoints.replies_page = one_page ("b", "second reply");
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        assert (spin_until (() => find_button_widget (section, "1 more reply") != null));
+        var toggle = find_button_widget (section, "1 more reply");
+        toggle.clicked ();
+        assert (spin_until (() => has_text (section, "second reply")));
+        endpoints.returned_comment = returned_comment ("new", "posted");
+        endpoints.reconciled_page = """
+        {"data":[{"id":"new","message":"posted"},{"id":"root-uuid","message":"three replies",
+            "replies_count":3,"replies":[{"id":"a","message":"first reply"}]}],
+            "meta":{"next":null,"has_more":false,"comments_count":5}}
+        """;
+        comment_input (section).buffer.text = "posted";
+        find_button_widget (section, "Send").clicked ();
+        assert (spin_until (() => has_text (section, "three replies")));
+        assert (toggle.label == "1 more reply" && has_text (section, "second reply"));
+        endpoints.returned_comment = returned_comment ("next", "posted again");
+        endpoints.reconciled_page = """
+        {"data":[{"id":"next","message":"posted again"},{"id":"root-uuid","message":"one reply",
+            "replies_count":1,"replies":[{"id":"a","message":"first reply"}]}],
+            "meta":{"next":null,"has_more":false,"comments_count":3}}
+        """;
+        comment_input (section).buffer.text = "posted again";
+        find_button_widget (section, "Send").clicked ();
+        assert (spin_until (() => has_text (section, "one reply")));
+        assert (!has_text (section, "second reply") && !has_text (section, "posted"));
+        assert (text_occurrences (section, "first reply") == 1);
+        section.dispose ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
 }
 
 private void test_account_switch_drops_private_drafts_and_stale_actions () {
@@ -1316,5 +1468,9 @@ public int main (string[] args) {
     Test.add_func ("/comments/long-spoiler-phone", test_long_spoiler_and_nickname_fit_phone);
     Test.add_func ("/comments/replies-retry-cursor", test_reply_failure_continues_at_failed_cursor);
     Test.add_func ("/comments/nested-reply", test_nested_reply_stays_in_its_thread);
+    Test.add_func ("/comments/reconcile-expanded", () => { test_reconcile_retains_loaded_thread (false); });
+    Test.add_func ("/comments/reconcile-collapsed", () => { test_reconcile_retains_loaded_thread (true); });
+    Test.add_func ("/comments/reconcile-origin-focus", test_post_returns_focus_to_originating_thread);
+    Test.add_func ("/comments/reconcile-counts", test_reconcile_response_counts_and_removals);
     return Test.run ();
 }

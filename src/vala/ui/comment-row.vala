@@ -82,6 +82,27 @@ public class Kitsune.CommentRow : Gtk.Box {
         }
     }
 
+    // A changed reaction count need not disturb focus or an open spoiler.
+    internal bool update_if_compatible (Comment updated) {
+        if (comment.message != updated.message || comment.status != updated.status ||
+            comment.is_spoiler != updated.is_spoiler ||
+            comment.is_spoiler_by_moderator != updated.is_spoiler_by_moderator ||
+            comment.author.nickname != updated.author.nickname ||
+            comment.author.avatar_thumbnail != updated.author.avatar_thumbnail ||
+            comment.created_at != updated.created_at) {
+            return false;
+        }
+        if (like_cancellable == null && (comment.is_liked != updated.is_liked ||
+                                        comment.likes_count != updated.likes_count)) {
+            if (like_button == null) {
+                return false;
+            }
+            comment = updated;
+            render_like ();
+        }
+        return true;
+    }
+
     private Gtk.Label message_widget () {
         // Let Pango break long URLs without displaying inserted hyphens
         // or modifying the selectable text.
