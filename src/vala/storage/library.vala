@@ -61,6 +61,7 @@ namespace Kitsune {
         public EpisodeIndexStore episode_index { get; construct; }
         public SearchIndex search_index { get; construct; }
         public ReleaseCache release_cache { get; construct; }
+        public RatingHistoryStore rating_history { get; construct; }
         public AutoScanStore scan_store { get; construct; }
         public bool writes_blocked { get; private set; }
         // The injected writer backing every store, shared with sync-side
@@ -88,6 +89,8 @@ namespace Kitsune {
                     episode_index: index,
                     search_index: search,
                     release_cache: cache,
+                    rating_history: new RatingHistoryStore (
+                        paths.data_dir.get_child ("rating_history.json"), atomic_writer),
                     scan_store: new AutoScanStore (
                         paths.data_dir.get_child ("auto_collections.json"), atomic_writer));
             cache.storage_warning.connect ((warning) => { storage_warning (warning); });
@@ -575,7 +578,7 @@ namespace Kitsune {
         }
 
         // Wipe favorites + the five collection memberships, every watch
-        // position and the episode index. Custom tags and release/poster
+        // position, rating history and the episode index. Custom tags and release/poster
         // caches survive; read-only/corrupt gates fail the wipe without
         // overwriting unknown-version files.
         public bool clear_synced_local () {
@@ -628,6 +631,7 @@ namespace Kitsune {
             }
             try {
                 episode_index.clear ();
+                rating_history.clear_all ();
             } catch (GLib.Error error) {
                 storage_warning (_("Could not save library data: %s").printf (error.message));
                 ok = false;

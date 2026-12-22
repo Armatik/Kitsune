@@ -96,6 +96,16 @@ test('vala_release_cache', vala_release_cache_tests,
   env: vala_test_env,
 )
 
+vala_rating_history_store_tests = executable('vala-rating-history-store-tests',
+  'test_rating_history_store.vala',
+  'store-test-utils.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_rating_history_store', vala_rating_history_store_tests,
+  env: vala_test_env,
+)
+
 vala_auto_collections_tests = executable('vala-auto-collections-tests',
   'test_auto_collections.vala',
   'store-test-utils.vala',
