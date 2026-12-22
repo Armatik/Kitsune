@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 12:00+0300\n"
+"POT-Creation-Date: 2026-12-22 12:08+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -459,7 +459,7 @@ msgid "No torrents available"
 msgstr ""
 
 #: src/kitsune/ui/release_view.blp:350
-#: src/kitsune/ui/widgets/content_grid.blp:101
+#: src/kitsune/ui/widgets/content_grid.blp:105
 msgid "Scroll to top"
 msgstr ""
 
@@ -487,7 +487,7 @@ msgstr ""
 msgid "Try a different search query"
 msgstr ""
 
-#: src/kitsune/ui/widgets/content_grid.blp:69
+#: src/kitsune/ui/widgets/content_grid.blp:72
 #: src/vala/ui/comments-section.vala:90 src/vala/ui/tag-releases-view.vala:337
 msgid "That's all!"
 msgstr ""

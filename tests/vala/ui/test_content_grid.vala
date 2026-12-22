@@ -61,7 +61,7 @@ private Gtk.Label end_label_of (Kitsune.ContentGrid grid) {
 }
 
 private Gtk.Revealer pull_refresh_revealer_of (Kitsune.ContentGrid grid) {
-    return direct_child_of_type (content_box_of (grid), typeof (Gtk.Revealer)) as Gtk.Revealer;
+    return find_descendant (grid.get_scrolled_window (), typeof (Gtk.Revealer)) as Gtk.Revealer;
 }
 
 private Gtk.Revealer scroll_up_revealer_of (Kitsune.ContentGrid grid) {
@@ -258,11 +258,23 @@ private void test_show_error_with_content_and_retry () {
 private void test_pull_refresh_revealer () {
     var grid = new Kitsune.ContentGrid ();
     var revealer = pull_refresh_revealer_of (grid);
+    var window = show_grid (grid);
+    grid.width_request = 1760;
+    populate (grid, 60);
+    assert (spin_until (() => grid.get_width () > 1600 && flowbox_of (grid).get_width () > 0));
+    int cards_width = flowbox_of (grid).get_width ();
     assert (!revealer.get_reveal_child ());
     grid.set_pull_refresh_active (true);
-    assert (revealer.get_reveal_child ());
+    assert (spin_until (() => revealer.child_revealed && revealer.child.get_width () > 0));
+    var viewport = revealer.get_ancestor (typeof (Gtk.Viewport));
+    assert (revealer.child.get_width () == viewport.get_width ());
+    assert (cards_width < viewport.get_width () && flowbox_of (grid).get_width () == cards_width);
+    Graphene.Rect spinner;
+    assert (revealer.child.get_first_child ().compute_bounds (viewport, out spinner));
+    assert (Math.fabs (spinner.origin.x + spinner.size.width / 2 - viewport.get_width () / 2.0) <= 1);
     grid.set_pull_refresh_active (false);
-    assert (!revealer.get_reveal_child ());
+    assert (spin_until (() => !revealer.child_revealed));
+    window.destroy ();
 }
 
 private void test_scroll_revealer_and_near_end () {
