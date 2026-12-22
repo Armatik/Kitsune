@@ -118,40 +118,43 @@ private class FranchiseEndpoints : Object {
         }
         if (path.has_prefix ("/franchise-poster")) {
             image_requests++;
-            message.set_status (200, null);
-            message.set_response ("image/png", Soup.MemoryUse.COPY,
-                FRANCHISE_POSTER_BYTES);
             if (delay_image) {
                 delay_image = false;
                 delayed_image = message;
                 message.pause ();
+                return;
             }
+            message.set_status (200, null);
+            message.set_response ("image/png", Soup.MemoryUse.COPY,
+                FRANCHISE_POSTER_BYTES);
             return;
         }
         if (path == "/anime/franchises") {
             list_requests++;
             last_list_path = path;
-            message.set_status (list_status, null);
-            message.set_response ("application/json", Soup.MemoryUse.COPY,
-                list_response.data);
             if (delay_list) {
                 delay_list = false;
                 delayed_list = message;
                 message.pause ();
+                return;
             }
+            message.set_status (list_status, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                list_response.data);
             return;
         }
         if (path.has_prefix ("/anime/franchises/")) {
             detail_requests++;
             last_detail_path = path;
-            message.set_status (detail_status, null);
-            message.set_response ("application/json", Soup.MemoryUse.COPY,
-                detail_response.data);
             if (delay_detail) {
                 delay_detail = false;
                 delayed_detail = message;
                 message.pause ();
+                return;
             }
+            message.set_status (detail_status, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                detail_response.data);
             return;
         }
         message.set_status (404, null);
@@ -433,11 +436,12 @@ private void test_fresh_cache_no_request () {
     var host = new Gtk.Window ();
     host.set_child (view);
     host.present ();
-    view.refresh ();
     assert (spin_until (() => flowbox_children (grid_of (view)) == 1, 3000));
+    pump ();
     assert (endpoints.list_requests == 0);
     var grid = grid_of (view);
     assert (grid != null);
+    assert (card_names (grid)[0] == "Cached");
     host.destroy ();
     endpoints.server.disconnect ();
     remove_directory (directory);
@@ -448,6 +452,7 @@ private void test_fresh_cache_no_request () {
 private void test_stale_cache_refreshes () {
     var endpoints = make_endpoints ();
     var directory = make_directory ("stale");
+    endpoints.delay_list = true;
     Kitsune.Franchise[] cached = {};
     var preloaded = new Kitsune.Franchise ();
     preloaded.id = "old";
@@ -467,16 +472,55 @@ private void test_stale_cache_refreshes () {
     var host = new Gtk.Window ();
     host.set_child (view);
     host.present ();
-    view.refresh ();
-    assert (spin_until (() => endpoints.list_requests == 1, 3000));
-    drain_idles ();
     var grid = grid_of (view);
     assert (grid != null);
-    assert (flowbox_children (grid) == 3);
+    assert (spin_until (() => endpoints.list_requests == 1 && flowbox_children (grid) == 1));
+    assert (card_names (grid)[0] == "Old");
+    endpoints.release_delayed ();
+    assert (spin_until (() => flowbox_children (grid) == 3));
+    assert (endpoints.list_requests == 1);
     // The refreshed index now holds the fetched entries and a fresh stamp.
     var refreshed = reloaded.search_index.get_franchises ();
     assert (refreshed != null);
     assert (refreshed.length == 3);
+    host.destroy ();
+    endpoints.server.disconnect ();
+    remove_directory (directory);
+}
+
+private void test_explicit_refresh_keeps_cache_on_failure () {
+    var endpoints = make_endpoints ();
+    var directory = make_directory ("explicit");
+    var library = make_library (directory);
+    var cached = new Kitsune.Franchise () { id = "cached", name = "Cached" };
+    try {
+        library.search_index.update_franchises ({cached});
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    var view = new Kitsune.FranchisesView (make_client (endpoints),
+        make_image_loader (directory), library);
+    var host = new Gtk.Window ();
+    host.set_child (view);
+    host.present ();
+    var grid = grid_of (view);
+    assert (spin_until (() => flowbox_children (grid) == 1));
+    assert (endpoints.list_requests == 0);
+    endpoints.list_status = 503;
+    view.refresh ();
+    assert (spin_until (() => grid_has_error (grid), 1500));
+    assert (endpoints.list_requests == 1 && card_names (grid)[0] == "Cached");
+    assert (library.search_index.get_franchises ()[0].name == "Cached");
+    endpoints.list_status = 200;
+    endpoints.list_response = "{}";
+    click_retry (grid);
+    assert (spin_until (() => endpoints.list_requests == 2 && grid_has_error (grid)));
+    assert (card_names (grid)[0] == "Cached");
+    endpoints.list_response = FRANCHISES_JSON;
+    click_retry (grid);
+    assert (spin_until (() => flowbox_children (grid) == 3));
+    assert (endpoints.list_requests == 3 && !grid_has_error (grid));
+    assert (library.search_index.get_franchises ().length == 3);
     host.destroy ();
     endpoints.server.disconnect ();
     remove_directory (directory);
@@ -553,6 +597,139 @@ private void test_typed_activation_and_detail_fetch () {
     assert (!view.in_releases);
     assert (view.current_item_name == "");
     host.destroy ();
+    endpoints.server.disconnect ();
+    remove_directory (directory);
+}
+
+private void test_detached_detail_does_not_forward () {
+    var endpoints = make_endpoints ();
+    var directory = make_directory ("detach");
+    var view = new Kitsune.FranchisesView (make_client (endpoints),
+        make_image_loader (directory), make_library (directory));
+    var host = new Gtk.Window ();
+    host.set_child (view);
+    host.present ();
+    var grid = grid_of (view);
+    var flowbox = flowbox_of (grid);
+    assert (spin_until (() => flowbox_children (grid) == 3));
+    int forwarded = 0;
+    view.release_activated.connect (() => { forwarded++; });
+    endpoints.delay_detail = true;
+    GLib.Signal.emit_by_name (flowbox, "child-activated", flowbox.get_first_child ());
+    assert (spin_until (() => endpoints.delayed_detail != null));
+    var first = view.franchise_releases_view () as Kitsune.FranchiseReleasesView;
+    var request = first.fetch_cancellable_snapshot ();
+    view.go_back ();
+    assert (request.is_cancelled ());
+    assert (!view.in_releases && view.franchise_releases_view () == null);
+    first.release_activated (new Kitsune.Release ());
+    assert (forwarded == 0);
+    GLib.Signal.emit_by_name (flowbox, "child-activated", flowbox.get_first_child ());
+    var second = view.franchise_releases_view ();
+    assert (spin_until (() => flowbox_children (grid_of (second)) == 3));
+    assert (endpoints.detail_requests == 2);
+    endpoints.detail_response = LATE_DETAIL_JSON;
+    endpoints.release_delayed ();
+    pump ();
+    assert (flowbox_children (grid_of (first)) == 0);
+    assert (release_names (grid_of (second))[0] == "Fate");
+    second.release_activated (new Kitsune.Release ());
+    assert (forwarded == 1);
+    // Replacing a nested view must revoke its activation signal as well.
+    GLib.Signal.emit_by_name (flowbox, "child-activated", flowbox.get_first_child ());
+    second.release_activated (new Kitsune.Release ());
+    assert (forwarded == 1);
+    var third = view.franchise_releases_view () as Kitsune.FranchiseReleasesView;
+    var pending = third.fetch_cancellable_snapshot ();
+    host.set_child (null);
+    view.dispose ();
+    assert (pending.is_cancelled ());
+    third.release_activated (new Kitsune.Release ());
+    assert (forwarded == 1);
+    host.destroy ();
+    endpoints.server.disconnect ();
+    remove_directory (directory);
+}
+
+private void test_abandoned_views_cancel_inflight () {
+    var endpoints = make_endpoints ();
+    var directory = make_directory ("lifetime");
+    var client = make_client (endpoints);
+    var loader = make_image_loader (directory);
+    endpoints.delay_list = true;
+    Kitsune.FranchisesView? view = new Kitsune.FranchisesView (client, loader, make_library (directory));
+    var list_ref = GLib.WeakRef (view);
+    var list_cancel = view.fetch_cancellable_snapshot ();
+    assert (spin_until (() => endpoints.delayed_list != null));
+    view = null;
+    assert (spin_until (() => list_ref.get () == null, 1000));
+    assert (list_cancel.is_cancelled ());
+    endpoints.release_delayed ();
+
+    endpoints.delay_detail = true;
+    var franchise = new Kitsune.Franchise () { id = "alpha", name = "Alpha" };
+    Kitsune.FranchiseReleasesView? detail = new Kitsune.FranchiseReleasesView (franchise, client, loader);
+    var detail_ref = GLib.WeakRef (detail);
+    var detail_cancel = detail.fetch_cancellable_snapshot ();
+    assert (spin_until (() => endpoints.delayed_detail != null));
+    detail = null;
+    assert (spin_until (() => detail_ref.get () == null, 1000));
+    assert (detail_cancel.is_cancelled ());
+    endpoints.release_delayed ();
+    endpoints.server.disconnect ();
+    remove_directory (directory);
+}
+
+private void test_detail_refresh_keeps_cards_on_error () {
+    var endpoints = make_endpoints ();
+    var directory = make_directory ("detail-refresh");
+    var franchise = new Kitsune.Franchise () { id = "alpha", name = "Alpha" };
+    var detail = new Kitsune.FranchiseReleasesView (franchise,
+        make_client (endpoints), make_image_loader (directory));
+    var host = new Gtk.Window ();
+    host.set_child (detail);
+    host.present ();
+    var grid = grid_of (detail);
+    assert (spin_until (() => flowbox_children (grid) == 3));
+    endpoints.detail_status = 503;
+    detail.refresh ();
+    assert (spin_until (() => grid_has_error (grid)));
+    assert (flowbox_children (grid) == 3);
+    endpoints.detail_status = 200;
+    endpoints.detail_response = LATE_DETAIL_JSON;
+    click_retry (grid);
+    assert (spin_until (() => flowbox_children (grid) == 1));
+    assert (release_names (grid)[0] == "LateRelease");
+    assert (endpoints.detail_requests == 3);
+    host.destroy ();
+    endpoints.server.disconnect ();
+    remove_directory (directory);
+}
+
+private void test_failed_refresh_before_map_retains_pending_batch () {
+    var endpoints = make_endpoints ();
+    var directory = make_directory ("preloaded-refresh");
+    var franchise = new Kitsune.Franchise () { id = "alpha", name = "Alpha" };
+    Kitsune.Release[] cached = {};
+    for (int id = 1; id <= 7; id++) {
+        cached += new Kitsune.Release () { id = id, alias = "pre-%d".printf (id) };
+    }
+    franchise.releases = cached;
+    var view = new Kitsune.FranchiseReleasesView (franchise,
+        make_client (endpoints), make_image_loader (directory));
+    endpoints.detail_status = 503;
+    view.refresh ();
+    var grid = grid_of (view);
+    assert (spin_until (() => grid_has_error (grid)));
+    var window = new Gtk.Window ();
+    window.set_child (view);
+    window.present ();
+    assert (spin_until (() => flowbox_children (grid) == cached.length, 1000));
+    assert (grid_has_error (grid));
+    endpoints.detail_status = 200;
+    click_retry (grid);
+    assert (spin_until (() => flowbox_children (grid) == 3 && !grid_has_error (grid)));
+    window.destroy ();
     endpoints.server.disconnect ();
     remove_directory (directory);
 }
@@ -952,6 +1129,11 @@ public int main (string[] args) {
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
+    Test.add_func ("/franchises/refresh-keeps-cards", test_explicit_refresh_keeps_cache_on_failure);
+    Test.add_func ("/franchises/detail-refresh-keeps-cards", test_detail_refresh_keeps_cards_on_error);
+    Test.add_func ("/franchises/detached-detail", test_detached_detail_does_not_forward);
+    Test.add_func ("/franchises/abandoned-views", test_abandoned_views_cancel_inflight);
+    Test.add_func ("/franchises/preloaded-failed-refresh", test_failed_refresh_before_map_retains_pending_batch);
     Test.add_func ("/franchises/cache-first-render",
         test_cache_first_render_and_index_update);
     Test.add_func ("/franchises/fresh-cache-no-request",

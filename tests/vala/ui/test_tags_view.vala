@@ -13,6 +13,8 @@ private class TagEndpoints : Object {
     internal int release_requests = 0;
     internal int non_get_requests = 0;
     internal bool fail_release_2 = false;
+    internal bool wrong_release = false;
+    internal bool extend_catalog = false;
 
     internal TagEndpoints () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Tags-Test");
@@ -29,6 +31,25 @@ private class TagEndpoints : Object {
         if (message.get_method () != "GET") {
             non_get_requests++;
         }
+        if (path == "/offline") {
+            try {
+                message.get_socket ().close ();
+            } catch (GLib.Error error) {
+            }
+            return;
+        }
+        if (path == "/online") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, "{}".data);
+            return;
+        }
+        if (extend_catalog && path.has_prefix ("/anime/releases/")) {
+            int id = int.parse (path.substring ("/anime/releases/".length));
+            release_requests++;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, release_json (id).data);
+            return;
+        }
         if (path == "/anime/releases/1") {
             release_requests++;
             message.set_status (200, null);
@@ -42,7 +63,8 @@ private class TagEndpoints : Object {
                 return;
             }
             message.set_status (200, null);
-            message.set_response ("application/json", Soup.MemoryUse.COPY, RELEASE_2_JSON.data);
+            string body = wrong_release ? RELEASE_1_JSON : RELEASE_2_JSON;
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             return;
         }
         message.set_status (404, null);
@@ -71,7 +93,7 @@ private class WithheldTagEndpoints : Object {
         foreach (var message in pending) {
             message.set_status (200, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY, RELEASE_2_JSON.data);
-            server.unpause_message (message);
+            message.unpause ();
         }
         pending = {};
     }
@@ -80,9 +102,9 @@ private class WithheldTagEndpoints : Object {
         if (message.get_method () != "GET") {
             non_get_requests++;
         }
-        if (path == "/anime/releases/2") {
+        if (path.has_prefix ("/anime/releases/")) {
             release_requests++;
-            server.pause_message (message);
+            message.pause ();
             pending += message;
             return;
         }
@@ -671,6 +693,300 @@ private void test_add_card_creates_tag () {
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
+private void test_indexed_cards_do_not_read_raw_files () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {1, 2});
+    seed_cache (library, 1, RELEASE_1_JSON);
+    seed_cache (library, 2, RELEASE_2_JSON);
+    // Title 1 was evicted from the raw cache, but both summaries are valid.
+    try {
+        library.paths.cache_dir.get_child ("releases/1.json").delete ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    var endpoints = new TagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var releases = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var window = show_widget (releases);
+    var flow = find_descendant (releases, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) == 2));
+    var first = flow.get_first_child () as Kitsune.ReleaseCard;
+    assert (first.release.name.main == "Cached title");
+    assert (first.release.alias == "release-1");
+    assert (library.release_cache.hits == 0 && endpoints.release_requests == 0);
+    window.destroy ();
+
+    var view = new Kitsune.TagsView (library, client, loader);
+    view.set_view_mode (true);
+    window = show_widget (view);
+    var row = expander_by_title (view, "Smoke tag");
+    row.expanded = true;
+    assert (mini_card (row, 1) != null && mini_card (row, 2) != null);
+    assert (library.release_cache.hits == 0 && endpoints.release_requests == 0);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void test_legacy_raw_cache_without_index () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {1});
+    seed_cache (library, 1, RELEASE_1_JSON);
+    try {
+        library.search_index.clear_releases ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    var endpoints = new TagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var releases = new Kitsune.TagReleasesView (tag, library, client, loader);
+    assert (library.release_cache.hits == 0);
+    var window = show_widget (releases);
+    var flow = find_descendant (releases, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) == 1));
+    assert (endpoints.release_requests == 0);
+    window.destroy ();
+
+    var view = new Kitsune.TagsView (library, client, loader);
+    view.set_view_mode (true);
+    window = show_widget (view);
+    var row = expander_by_title (view, "Smoke tag");
+    row.expanded = true;
+    assert (spin_until (() => mini_card (row, 1) != null));
+    assert (endpoints.release_requests == 0);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void test_pending_request_limit_and_disposal () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13});
+    var endpoints = new WithheldTagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    Kitsune.TagReleasesView? view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    Gtk.Window? window = show_widget (view);
+    var scheduler = client.transport.scheduler;
+    assert (spin_until (() => endpoints.release_requests == Kitsune.RequestScheduler.BACKGROUND_LIMIT));
+    assert (scheduler.queued == 0 && scheduler.active == Kitsune.RequestScheduler.BACKGROUND_LIMIT);
+    var reference = WeakRef (view);
+    window.destroy ();
+    window = null;
+    view = null;
+    assert (spin_until (() => reference.get () == null && scheduler.active == 0, 1000));
+    endpoints.finish_request ();
+    assert (endpoints.release_requests == Kitsune.RequestScheduler.BACKGROUND_LIMIT);
+    assert (library.release_cache.get_count () == 0);
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void test_pre_logout_request_is_detached () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {2});
+    var endpoints = new WithheldTagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    client.transport.token = "session-a";
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var window = show_widget (view);
+    var flow = find_descendant (view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => endpoints.release_requests == 1));
+    client.transport.token = null;
+    assert (spin_until (() => client.transport.scheduler.active == 0, 1000));
+    endpoints.finish_request ();
+    assert (count_cards (flow, typeof (Kitsune.ReleaseCard)) == 0);
+    assert (library.release_cache.get_count () == 0);
+    assert (endpoints.release_requests == 1);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void test_wrong_response_does_not_replace_missing_title () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {2});
+    var endpoints = new TagEndpoints ();
+    endpoints.wrong_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var window = show_widget (view);
+    var flow = find_descendant (view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => endpoints.release_requests == 1 &&
+        find_visible_descendant (view, typeof (Adw.Spinner)) == null));
+    assert (count_cards (flow, typeof (Kitsune.ReleaseCard)) == 0);
+    assert (library.release_cache.get_count () == 0);
+    endpoints.wrong_release = false;
+    view.refresh ();
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) == 1));
+    assert (library.release_cache.get (2) != null);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void change_network_state (Kitsune.ApiTransport transport, bool offline) {
+    bool done = false;
+    transport.request_json.begin ("GET", offline ? "/offline" : "/online", null, null,
+        (obj, result) => {
+            try {
+                transport.request_json.end (result);
+            } catch (Kitsune.ApiError error) {
+            }
+            done = true;
+        });
+    assert (spin_until (() => done));
+    assert (transport.offline == offline);
+}
+
+private void test_offline_miss_waits_for_recovery () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {1, 2});
+    seed_cache (library, 1, RELEASE_1_JSON);
+    var endpoints = new TagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    change_network_state (client.transport, true);
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var window = show_widget (view);
+    var flow = find_descendant (view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) >= 1 &&
+        find_visible_descendant (view, typeof (Adw.Spinner)) == null));
+    assert (endpoints.release_requests == 0 && client.transport.offline);
+    change_network_state (client.transport, false);
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) == 2));
+    assert (endpoints.release_requests == 1);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void test_index_poster_compatibility () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {1, 2});
+    const string OLD_URL = "https://127.0.0.1/old.png";
+    const string NEW_URL = "https://127.0.0.1/new.png";
+    var root = File.new_for_path (directory);
+    try {
+        foreach (var url in new string[] {OLD_URL, NEW_URL}) {
+            string hash = Checksum.compute_for_string (ChecksumType.SHA256, url);
+            var file = root.get_child (hash.substring (0, 16) + ".png");
+            var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 2, 1);
+            pixbuf.fill ((uint32) 0xe02030ff);
+            pixbuf.save (file.get_path (), "png");
+        }
+        // An older version-1 index has neither "poster" nor "alias".
+        StoreTest.write_file (library.paths.cache_dir.get_child ("index.json"),
+            """{"version":1,"releases":{"1":{"main":"Original","poster_preview":"%s","is_adult":true}}}"""
+                .printf (OLD_URL));
+        library = new Kitsune.Library (library.paths);
+        seed_cache (library, 2, """{"id":2,"name":{"main":"New"},"poster":{"src":"%s"}}""".printf (NEW_URL));
+        library = new Kitsune.Library (library.paths);
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    var endpoints = new TagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (root);
+    var view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var window = show_widget (view);
+    var flow = find_descendant (view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) == 2));
+    var old = flow.get_first_child () as Kitsune.ReleaseCard;
+    var current = flow.get_last_child () as Kitsune.ReleaseCard;
+    assert (old.release.poster == OLD_URL && old.release.alias == "" && old.release.is_adult);
+    assert (current.release.poster == NEW_URL && current.release.poster_preview == null);
+    assert (spin_until (() => loader.disk_hits == 2));
+    assert (endpoints.release_requests == 0 && library.release_cache.hits == 0);
+    window.destroy ();
+    StoreTest.remove_tree (root);
+}
+
+private void test_mapped_membership_cancels_stale_fetch () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {1, 2});
+    seed_cache (library, 1, RELEASE_1_JSON);
+    var endpoints = new WithheldTagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var window = show_widget (view);
+    var flow = find_descendant (view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => endpoints.release_requests == 1));
+    assert (library.set_membership (tag.id, 2, false));
+    assert (spin_until (() => client.transport.scheduler.active == 0 &&
+        find_visible_descendant (view, typeof (Adw.Spinner)) == null));
+    endpoints.finish_request ();
+    assert (count_cards (flow, typeof (Kitsune.ReleaseCard)) == 1);
+    assert (library.release_cache.get (2) == null);
+    assert (endpoints.release_requests == 1);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void test_remap_uses_current_summary () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var tag = seed_custom_tag (library, new int[] {1});
+    seed_cache (library, 1, RELEASE_1_JSON);
+    var endpoints = new TagEndpoints ();
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var stack = new Gtk.Stack ();
+    stack.add_named (view, "tag");
+    stack.add_named (new Gtk.Label ("Release"), "detail");
+    var window = show_widget (stack);
+    assert (spin_until (() => label_with_text (view, "Cached title") != null));
+    stack.visible_child_name = "detail";
+    assert (spin_until (() => !view.get_mapped ()));
+    seed_cache (library, 1, RELEASE_1_JSON.replace ("Cached title", "Updated title"));
+    stack.visible_child_name = "tag";
+    assert (spin_until (() => label_with_text (view, "Updated title") != null, 1000));
+    assert (endpoints.release_requests == 0 && library.release_cache.hits == 0);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
+private void test_all_bounded_batches_finish_once () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    int[] ids = {};
+    for (int id = 1; id <= 17; id++) {
+        ids += id;
+    }
+    var tag = seed_custom_tag (library, ids);
+    var endpoints = new TagEndpoints ();
+    endpoints.extend_catalog = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+    var view = new Kitsune.TagReleasesView (tag, library, client, loader);
+    var window = show_widget (view);
+    var flow = find_descendant (view, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) == ids.length &&
+        find_visible_descendant (view, typeof (Adw.Spinner)) == null));
+    assert (endpoints.release_requests == ids.length);
+    assert (library.release_cache.get_count () == ids.length);
+    assert (library.search_index.get_count () == ids.length);
+    var seen = new HashTable<int, bool> (direct_hash, direct_equal);
+    for (var child = flow.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        int id = ((Kitsune.ReleaseCard) child).release.id;
+        assert (!seen.contains (id));
+        seen[id] = true;
+    }
+    view.refresh ();
+    assert (spin_until (() => count_cards (flow, typeof (Kitsune.ReleaseCard)) == ids.length));
+    assert (endpoints.release_requests == ids.length && library.release_cache.hits == 0);
+    window.destroy ();
+    StoreTest.remove_tree (File.new_for_path (directory));
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -688,5 +1004,15 @@ public int main (string[] args) {
     Test.add_func ("/tags-view/list-expand-refresh-activate", test_list_rows_expand_cache_and_preserve_refresh_state);
     Test.add_func ("/tags-view/weak-subscription", test_tags_changed_subscription_does_not_retain_view);
     Test.add_func ("/tags-view/add-card-create", test_add_card_creates_tag);
+    Test.add_func ("/tags-view/index-only", test_indexed_cards_do_not_read_raw_files);
+    Test.add_func ("/tags-view/legacy-raw", test_legacy_raw_cache_without_index);
+    Test.add_func ("/tags-view/pending-limit-dispose", test_pending_request_limit_and_disposal);
+    Test.add_func ("/tags-view/pre-logout", test_pre_logout_request_is_detached);
+    Test.add_func ("/tags-view/wrong-release", test_wrong_response_does_not_replace_missing_title);
+    Test.add_func ("/tags-view/offline-recovery", test_offline_miss_waits_for_recovery);
+    Test.add_func ("/tags-view/poster-compatibility", test_index_poster_compatibility);
+    Test.add_func ("/tags-view/membership-changed", test_mapped_membership_cancels_stale_fetch);
+    Test.add_func ("/tags-view/summary-changed", test_remap_uses_current_summary);
+    Test.add_func ("/tags-view/bounded-batches", test_all_bounded_batches_finish_once);
     return Test.run ();
 }

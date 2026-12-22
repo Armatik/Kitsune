@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Franchises discovery grid. Port of src/kitsune/ui/franchises_view.py on top
-// of the shared ItemsGridView: cache-first render from SearchIndex, network
-// fetch only on TTL miss, and the index updated only after a successful
-// non-empty fetch.
+// Render fresh cache immediately. Stale cards stay visible while the
+// network refreshes the index or while the user retries a failed request.
 
 public class Kitsune.FranchisesView : ItemsGridView {
     private ApiClient client;
     private Library library;
     private ImageLoader image_loader;
-    private GLib.Cancellable? fetch_cancellable = null;
-    private uint fetch_generation = 0;
-    private NestedReleasesView? nested = null;
 
     public FranchisesView (ApiClient client, ImageLoader image_loader, Library library) {
         this.client = client;
@@ -20,48 +15,43 @@ public class Kitsune.FranchisesView : ItemsGridView {
         load ();
     }
 
-    public override void refresh () {
-        cancel_fetch ();
-        grid.clear ();
-        grid.clear_error ();
-        retry ();
-    }
-
     protected override void load_items () {
-        grid.set_spinner_visible (true);
-        var cached = library.search_index.get_franchises ();
+        var fresh = library.search_index.get_franchises ();
+        var cached = fresh ?? library.search_index.get_franchises (false);
         if (cached != null) {
             items_loaded (cached);
-            return;
         }
-        fetch_generation++;
-        uint generation = fetch_generation;
-        var cancellable = new GLib.Cancellable ();
-        fetch_cancellable = cancellable;
-        var reference = GLib.WeakRef (this);
-        client.get_franchises.begin (cancellable, (source, result) => {
-            var view = (Kitsune.FranchisesView) reference.get ();
-            if (view == null || generation != view.fetch_generation) {
-                return;
-            }
-            view.fetch_cancellable = null;
-            view.grid.set_spinner_visible (false);
-            Franchise[] franchises = {};
-            try {
-                franchises = client.get_franchises.end (result);
-            } catch (GLib.Error error) {
-                view.items_failed ();
-                return;
-            }
+        if (fresh == null) {
+            refresh ();
+        }
+    }
 
-            if (franchises.length > 0) {
-                try {
-                    view.library.search_index.update_franchises (franchises);
-                } catch (GLib.Error error) {
-                }
+    public override void refresh () {
+        var request = begin_list_request ();
+        client.get_franchises.begin (request, list_callback (this, request));
+    }
+
+    private static AsyncReadyCallback list_callback (FranchisesView owner, Cancellable request) {
+        var reference = WeakRef (owner);
+        return (source, result) => {
+            var view = reference.get () as FranchisesView;
+            if (view == null || !view.finish_list_request (request)) {
+                return;
             }
-            view.items_loaded (franchises);
-        });
+            try {
+                var items = view.client.get_franchises.end (result);
+                if (items.length > 0) {
+                    try {
+                        view.library.search_index.update_franchises (items);
+                    } catch (Error error) {
+                        // A cache write failure must not hide server data.
+                    }
+                }
+                view.items_loaded (items);
+            } catch (ApiError error) {
+                view.items_failed ();
+            }
+        };
     }
 
     protected override Gtk.Widget create_card (GLib.Object item) {
@@ -84,30 +74,14 @@ public class Kitsune.FranchisesView : ItemsGridView {
     }
 
     protected override void show_item_releases (GLib.Object item) {
-        nested = new FranchiseReleasesView ((Franchise) item, client, image_loader, library);
-        show_releases (item, nested);
+        show_releases (item, new FranchiseReleasesView ((Franchise) item, client, image_loader, library));
     }
 
-    // Read accessor so hosts and tests can inspect the swapped-in nested view.
     public NestedReleasesView? franchise_releases_view () {
-        return nested;
+        return releases_view;
     }
 
-    // Read accessor so tests can prove the in-flight list request was cancelled.
-    public GLib.Cancellable? fetch_cancellable_snapshot () {
-        return fetch_cancellable;
-    }
-
-    private void cancel_fetch () {
-        fetch_generation++;
-        if (fetch_cancellable != null) {
-            fetch_cancellable.cancel ();
-            fetch_cancellable = null;
-        }
-    }
-
-    public override void dispose () {
-        cancel_fetch ();
-        base.dispose ();
+    public Cancellable? fetch_cancellable_snapshot () {
+        return list_request;
     }
 }
