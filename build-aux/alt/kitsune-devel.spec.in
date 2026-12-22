@@ -1,0 +1,51 @@
+%define _unpackaged_files_terminate_build 1
+%define app_id net.armatik.Kitsune.Devel
+
+Name: kitsune-devel
+Version: @VERSION@
+Release: alt0.git@RUN@
+Summary: Development build of the Kitsune anime client
+License: GPL-3.0-or-later
+Group: Video
+URL: https://altlinux.space/armatik/Kitsune
+Source: %name-%version.tar
+
+BuildRequires(pre): rpm-macros-meson
+BuildRequires: meson dbus gcc vala gettext-tools blueprint-compiler
+BuildRequires: libgtk4-devel libadwaita-devel libgtk4-gir libadwaita-gir
+BuildRequires: libjson-glib-devel libsoup3.0-devel gstreamer1.0-devel libsecret-devel
+Requires: glib-networking gst-plugin-gtk4 gst-plugins-base1.0 gst-plugins-good1.0
+Requires: gst-plugins-bad1.0 gst-libav
+Conflicts: kitsune
+
+%description
+Kitsune is a GTK4 and Libadwaita client for AniLiberty with a built-in
+GStreamer player. This development build uses a separate settings profile.
+
+%prep
+%setup
+
+%build
+%meson -Dprofile=development
+%meson_build src/vala/kitsune src/net.armatik.Kitsune.gresource \
+    data/%app_id.desktop data/%app_id.metainfo.xml \
+    po/ru/LC_MESSAGES/kitsune.mo tests/vala/vala-application-profile-tests
+
+%install
+DESTDIR=%buildroot meson install --no-rebuild -C %__builddir
+%find_lang kitsune
+
+%check
+test "$(%buildroot%_bindir/kitsune --version)" = "%version"
+meson test --no-rebuild -C %__builddir --print-errorlogs vala_application_profile
+
+%files -f kitsune.lang
+%doc README.md LICENSE
+%_bindir/kitsune
+%_datadir/applications/%app_id.desktop
+%_datadir/metainfo/%app_id.metainfo.xml
+%_datadir/glib-2.0/schemas/%app_id.gschema.xml
+%_datadir/icons/hicolor/scalable/apps/%app_id.svg
+%_datadir/icons/hicolor/symbolic/apps/%app_id-symbolic.svg
+%_datadir/icons/hicolor/scalable/actions/net.armatik.Kitsune.*.svg
+%_datadir/kitsune-devel/
