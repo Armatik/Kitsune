@@ -3,12 +3,6 @@
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
 public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, Kitsune.WatchingPage {
     private const string LIST_PROGRESS_CSS = """
-        splitbutton.favorite-over-poster > button {
-            background: alpha(black, 0.65);
-            color: white;
-        }
-        splitbutton.favorite-over-poster > button:hover { background: alpha(black, 0.76); }
-        splitbutton.favorite-over-poster > button:active { background: alpha(black, 0.85); }
         .list-progress { min-width: 60px; }
         .compact-episodes .list-progress { min-width: 36px; }
         .compact-episodes .episode-viewers { padding: 0 6px; }
@@ -1849,11 +1843,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         update_scroll_button ();
         int hero_height = hero.get_height ();
         bool past_hero = hero_height > 0 && scrolled.get_vadjustment ().value > hero_height;
-        if (narrow_mode && !past_hero) {
-            tag_split_btn.add_css_class ("favorite-over-poster");
-        } else {
-            tag_split_btn.remove_css_class ("favorite-over-poster");
-        }
         if (!narrow_mode) {
             toolbar.top_bar_style = Adw.ToolbarStyle.FLAT;
             toolbar.extend_content_to_top_edge = false;
