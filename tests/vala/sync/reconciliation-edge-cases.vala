@@ -471,32 +471,43 @@ private class BatchedAdvanceCase : EngineCase {
 // Even the exact same value can now be an intentional rewind.
 private class EditedAfterProgressReceiptCase : EngineCase {
     public override async void run () throws Error {
-        foreach (var target in new int[] {30, 40}) {
+        foreach (var target in new int[] {20, 30, 40}) {
+            bool posted = target == 20;
             var f = yield progress_fixture ("""[["ep",10,false]]""");
+            f.clock.time += 60;
             assert (f.library.save_position (42, 1, 40, "ep"));
             string id = stored_ops (f)[0].id;
-            f.server.timecodes_json = """[["ep",70,false]]""";
+            if (!posted) {
+                f.server.timecodes_json = """[["ep",70,false]]""";
+            }
             f.ops.fail_queue = true;
             f.engine.resume ();
             assert (!yield f.engine.drain_ready ());
             f.ops.fail_queue = false;
             f.engine.pause ();
-            assert (f.library.positions.get_position (42, 1) == 70);
+            assert (f.library.positions.get_position (42, 1) == (posted ? 40 : 70));
+            f.server.timecodes_json = """[["ep",70,false]]""";
             var file = f.paths.data_dir.get_child ("sync_snapshot.json");
-            assert (StoreTest.read_file (file).contains ("applied_progress"));
+            var receipt = Json.from_string (StoreTest.read_file (file));
+            assert (receipt.get_object ().get_object_member ("applied_operations").get_int_member (id) == 0);
+            if (target == 30) {
+                // Older development snapshots stored only progress receipts.
+                StoreTest.write_file (file, StoreTest.read_file (file).replace ("applied_operations", "applied_progress"));
+            }
             assert (f.library.save_position (42, 1, target, "ep"));
             assert (stored_ops (f)[0].id == id);
             f.recreate_engine ();
             f.engine.set_user_id (7);
             assert (yield f.engine.drain_ready ());
-            assert (f.server.count_path ("POST", PROGRESS_ENDPOINT) == 1 && f.queue.size == 0);
+            assert (f.server.count_path ("POST", PROGRESS_ENDPOINT) == (posted ? 2 : 1) && f.queue.size == 0);
             var request = f.server.requests[f.server.requests.length - 1];
             assert (request.method == "POST" && request.path == PROGRESS_ENDPOINT);
             var root = wire_root (request);
             var item = root.get_array ().get_object_element (0);
             assert (item.get_double_member ("time") == target && !item.has_member ("edit_revision"));
             assert (f.library.positions.get_position (42, 1) == target);
-            assert (!StoreTest.read_file (file).contains ("applied_progress"));
+            receipt = Json.from_string (StoreTest.read_file (file));
+            assert (receipt.get_object ().get_object_member ("applied_operations").get_int_member (id) == 1);
             f.cleanup ();
         }
     }

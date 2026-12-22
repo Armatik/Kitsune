@@ -500,15 +500,21 @@ namespace Kitsune {
 
         // Complete the second half of a queue acknowledgement after an
         // interrupted save. Never clear a newer value with the same queue ID.
-        internal bool clear_applied_progress (SyncCheckpoint state) throws Error {
-            if (state.applied_progress.get_size () == 0) {
+        internal bool clear_applied_operations (SyncCheckpoint state) throws Error {
+            if (state.applied_operations.get_size () == 0) {
                 return false;
             }
             string[] finished = {};
             foreach (var op in queue.for_user (state.uid)) {
-                if (op.operation == "save_timecode" && state.applied_progress.has_member (op.id) &&
-                    state.applied_progress.get_int_member (op.id) ==
-                        JsonUtils.int_member (op.read_payload ().get_object (), "edit_revision")) {
+                if (!state.applied_operations.has_member (op.id) || !(op.operation in known_kinds)) {
+                    continue;
+                }
+                int revision = op.operation == "save_timecode" ?
+                    JsonUtils.int_member (op.read_payload ().get_object (), "edit_revision") : 0;
+                if (state.applied_operations.get_int_member (op.id) == revision) {
+                    if (op.operation != "save_timecode" && !drain_dispatcher.mirror_receipt (op, state)) {
+                        throw new IOError.FAILED ("Could not recover membership mirror");
+                    }
                     finished += op.id;
                 }
             }
@@ -516,7 +522,7 @@ namespace Kitsune {
                 queue.mark_success_many (finished);
                 queue_changed (queue_size);
             }
-            state.applied_progress = new Json.Object ();
+            state.applied_operations = new Json.Object ();
             return finished.length > 0;
         }
 
@@ -745,7 +751,7 @@ namespace Kitsune {
                 if (resetting) {
                     state = new SyncCheckpoint (captured_uid);
                 } else {
-                    clear_applied_progress (state);
+                    clear_applied_operations (state);
                 }
                 bool full = force_full || state.history_page > 1 || state.last_full <= 0 ||
                     clock.now () < state.last_full ||
@@ -811,7 +817,7 @@ namespace Kitsune {
                 if (!verified_account () || uid != current_uid () || pull_cancel.is_cancelled ()) {
                     throw new IOError.CANCELLED ("Reindex cancelled");
                 }
-                clear_applied_progress (state);
+                clear_applied_operations (state);
                 ok = yield pull_merger.run_reindex (pull_cancel, state);
                 if (ok) {
                     yield state.save_async (this, pull_cancel);
@@ -874,16 +880,7 @@ namespace Kitsune {
             if (plan.confirmed.length == 0) {
                 return true;
             }
-            // The original intent remains in the queue until both the
-            // confirmed state and the local mirror have reached disk.
-            try {
-                checkpoint.save (library);
-                collection_activity = checkpoint.collection_activity;
-            } catch (Error error) {
-                return false;
-            }
-            if (!library.apply_server_memberships (false, plan.changes) ||
-                !pull_merger.confirm_memberships (plan)) {
+            if (!pull_merger.commit_memberships (checkpoint, plan, false)) {
                 return false;
             }
             conflicts = checkpoint.conflicts.get_size ();

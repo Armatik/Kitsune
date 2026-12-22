@@ -55,6 +55,18 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         var checked_progress = new GenericSet<PendingOperation> (direct_hash, direct_equal);
         while (engine.can_dispatch && !engine.late_completion (epoch, uid) &&
                generation == engine.transport.token_generation) {
+            if (state.applied_operations.get_size () > 0) {
+                try {
+                    if (engine.clear_applied_operations (state)) {
+                        dispatched_any = true;
+                        continue;
+                    }
+                } catch (Error error) {
+                    success = false;
+                    engine.start_retry_timer ();
+                    break;
+                }
+            }
             var ready = engine.queue.peek_ready (engine.clock.now ());
             Kitsune.PendingOperation? single = null;
             Kitsune.PendingOperation[] batch = {};
@@ -118,18 +130,6 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                 if (batch.length == 0) {
                     // Nothing dispatchable left (empty or unknown-only).
                     break;
-                }
-                if (state.applied_progress.get_size () > 0) {
-                    try {
-                        if (engine.clear_applied_progress (state)) {
-                            dispatched_any = true;
-                            continue;
-                        }
-                    } catch (Error error) {
-                        success = false;
-                        engine.start_retry_timer ();
-                        break;
-                    }
                 }
                 var advances = TimecodePlan.advances (state, ready, checked_progress, uncertain);
                 if (advances.size () != 0) {
@@ -217,18 +217,26 @@ internal class Kitsune.SyncDrainDispatcher : Object {
 
     // Queue-first means tags.json may still have the old value after a
     // failed local save. Only repair the latest edit for this resource.
-    private bool mirror_receipt (PendingOperation op) {
+    internal bool mirror_receipt (PendingOperation op, SyncCheckpoint state) {
         if (!engine.queue.is_latest (op)) {
             return true;
         }
         bool favorite = op.operation.has_suffix ("_favorite");
-        var target = MembershipPlan.target (op, favorite);
-        if (favorite || (target != null && target != "")) {
+        // A preflight can retire a stale DELETE before a complete baseline
+        // exists. Only the recorded changes need to be mirrored.
+        var changes = JsonUtils.object_member (state.membership_repairs, favorite ? "favorites" : "collections");
+        string key = op.release_id.to_string ();
+        if (changes == null || !changes.has_member (key)) {
+            return true;
+        }
+        var target = JsonUtils.nullable_string_member (changes, key);
+        if (target == null || (target != "" && (favorite ? target != "favorites" :
+            CollectionRegistry.find_by_tag (target) == null))) {
+            return false;
+        }
+        if (favorite || target != "") {
             return engine.library.apply_server_membership (
                 favorite ? "favorites" : target, op.release_id, target != "");
-        }
-        if (target == null) {
-            return true;
         }
         var snapshot = engine.library.tags_snapshot ();
         if (snapshot == null) {
@@ -236,9 +244,9 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         }
         foreach (var tag in snapshot.tags_for_release (op.release_id)) {
             if (CollectionRegistry.find_by_tag (tag.id) != null) {
-                var changes = new Json.Object ();
-                changes.set_string_member (op.release_id.to_string (), "");
-                return engine.library.apply_server_memberships (false, changes);
+                var removal = new Json.Object ();
+                removal.set_string_member (key, "");
+                return engine.library.apply_server_memberships (false, removal);
             }
         }
         return true;
@@ -307,13 +315,14 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                 return false;
             }
             engine.collection_activity = state.collection_activity;
-            if (!mirror_receipt (operation)) {
+            if (!mirror_receipt (operation, state)) {
                 throw new IOError.FAILED ("Could not mirror membership");
             }
             if (engine.late_completion (captured_epoch, captured_uid)) {
                 return false;
             }
             engine.queue.mark_success (operation.id);
+            state.finish_memberships (operation.operation.has_suffix ("_favorite"));
         } catch (GLib.Error error) {
             if (engine.late_completion (captured_epoch, captured_uid)) {
                 return false;
@@ -428,6 +437,7 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                 return false;
             }
             engine.queue.mark_success_many (ids);
+            state.applied_operations = new Json.Object ();
         } catch (GLib.Error error) {
             if (engine.late_completion (captured_epoch, captured_uid)) {
                 return false;

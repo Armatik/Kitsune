@@ -76,11 +76,6 @@ namespace Kitsune {
             return targets;
         }
 
-        private void confirm (PendingOperation op) {
-            int revision = JsonUtils.int_member (op.read_payload ().get_object (), "edit_revision");
-            delta.applied_progress.set_int_member (op.id, revision);
-        }
-
         private static bool matches_previous_send (Json.Object receipt, double remote) {
             double previous;
             if (StorageJson.number_member (receipt, "verify", out previous) && previous == remote) {
@@ -185,7 +180,7 @@ namespace Kitsune {
                         known = true;
                     }
                     if (desired == remote) {
-                        confirm (op);
+                        delta.confirm_progress (op);
                         // The operation may have reached disk just before the
                         // local position write failed. Repair it before ACK.
                         if (!matches_local (existing, remote)) {
@@ -200,7 +195,7 @@ namespace Kitsune {
                         }
                         if (strategy != MergeStrategy.PREFER_LOCAL && prior >= 0 &&
                             desired > 5 && desired >= prior && (remote == -1 || remote > desired)) {
-                            confirm (op);
+                            delta.confirm_progress (op);
                             apply += item.authoritative ();
                         }
                     }
@@ -258,7 +253,7 @@ namespace Kitsune {
         }
 
         internal void accept () {
-            checkpoint.applied_progress = delta.applied_progress;
+            checkpoint.applied_operations = delta.applied_operations;
             checkpoint.progress = delta.progress;
             checkpoint.progress_dates = delta.progress_dates;
             checkpoint.recent_sends = delta.recent_sends;

@@ -14,9 +14,9 @@ namespace Kitsune {
         // A crash between those writes must never turn the old local copy
         // into an apparent edit. Explicit queued intent still wins.
         internal Json.Object membership_repairs = new Json.Object ();
-        // Transient receipts for server progress accepted before the
-        // matching pending operation could be removed from its own file.
-        internal Json.Object applied_progress = new Json.Object ();
+        // Transient receipts bridge checkpoint and queue writes. Membership
+        // edits get fresh IDs, coalesced timecodes also need a revision.
+        internal Json.Object applied_operations = new Json.Object ();
         internal Json.Object progress = new Json.Object ();
         internal Json.Object progress_dates = new Json.Object ();
         internal Json.Object recent_sends = new Json.Object ();
@@ -88,7 +88,8 @@ namespace Kitsune {
                 return;
             }
             foreach (string key in new string[] { "favorites", "collections", "collection_activity", "progress", "conflicts",
-                                                   "unverified", "progress_dates", "recent_sends", "applied_progress",
+                                                   "unverified", "progress_dates", "recent_sends",
+                                                   "applied_operations", "applied_progress",
                                                    "history_progress", "new_titles", "titles", "membership_repairs" }) {
                 if (root.has_member (key) && JsonUtils.object_member (root, key) == null) {
                     throw new IOError.INVALID_DATA ("Invalid sync checkpoint");
@@ -100,11 +101,12 @@ namespace Kitsune {
             validate_map (collections, false);
             collection_activity = JsonUtils.object_member (root, "collection_activity") ?? new Json.Object ();
             membership_repairs = JsonUtils.object_member (root, "membership_repairs") ?? new Json.Object ();
-            applied_progress = JsonUtils.object_member (root, "applied_progress") ?? new Json.Object ();
-            foreach (var id in applied_progress.get_members ()) {
-                if (id.strip () == "" || !JsonUtils.has_type (applied_progress, id, typeof (int64)) ||
-                    applied_progress.get_int_member (id) < 0 || applied_progress.get_int_member (id) > int.MAX) {
-                    throw new IOError.INVALID_DATA ("Invalid progress acknowledgement");
+            applied_operations = JsonUtils.object_member (root, "applied_operations") ??
+                JsonUtils.object_member (root, "applied_progress") ?? new Json.Object ();
+            foreach (var id in applied_operations.get_members ()) {
+                if (id.strip () == "" || !JsonUtils.has_type (applied_operations, id, typeof (int64)) ||
+                    applied_operations.get_int_member (id) < 0 || applied_operations.get_int_member (id) > int.MAX) {
+                    throw new IOError.INVALID_DATA ("Invalid operation acknowledgement");
                 }
             }
             progress = JsonUtils.object_member (root, "progress") ?? new Json.Object ();
@@ -264,18 +266,44 @@ namespace Kitsune {
             }
         }
 
+        internal void confirm_progress (PendingOperation op) {
+            int revision = JsonUtils.int_member (op.read_payload ().get_object (), "edit_revision");
+            applied_operations.set_int_member (op.id, revision);
+        }
+
+        internal void confirm_memberships (bool favorites, Json.Object changes, string[] ids) {
+            membership_repairs.set_object_member (favorites ? "favorites" : "collections", changes);
+            foreach (var id in ids) {
+                applied_operations.set_int_member (id, 0);
+            }
+        }
+
+        // Successful queue removal retires these on the next checkpoint
+        // write. Until then a crash can leave only already-removed IDs.
+        internal void finish_memberships (bool favorites) {
+            string leg = favorites ? "favorites" : "collections";
+            if (membership_repairs.has_member (leg)) {
+                membership_repairs.remove_member (leg);
+            }
+            applied_operations = new Json.Object ();
+        }
+
         // Persist the acknowledgement before removing the pending operation.
         // Otherwise a deletion by a second device can look like an unsent ADD.
         internal void acknowledge (PendingOperation op, double now) {
             if (op.operation == "save_timecode") {
+                confirm_progress (op);
                 record_timecode (op, now, true);
                 return;
             }
             bool favorite = op.operation.has_suffix ("_favorite");
             var map = favorite ? favorites : collections;
             var target = MembershipPlan.target (op, favorite);
+            string key = op.release_id.to_string ();
+            var changes = new Json.Object ();
+            changes.set_string_member (key, target ?? "");
+            confirm_memberships (favorite, changes, {op.id});
             if (map != null && target != null) {
-                string key = op.release_id.to_string ();
                 if (!favorite) {
                     observe_collection (key, JsonUtils.string_member (map, key), target, now,
                         CollectionIntent.automatic (op));
@@ -304,8 +332,8 @@ namespace Kitsune {
             if (membership_repairs.get_size () != 0) {
                 root.set_object_member ("membership_repairs", membership_repairs);
             }
-            if (applied_progress.get_size () > 0) {
-                root.set_object_member ("applied_progress", applied_progress);
+            if (applied_operations.get_size () > 0) {
+                root.set_object_member ("applied_operations", applied_operations);
             }
             root.set_object_member ("progress", progress);
             if (progress_dates.get_size () > 0) {

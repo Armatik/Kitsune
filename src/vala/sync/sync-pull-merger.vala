@@ -39,40 +39,36 @@ namespace Kitsune {
             } else {
                 checkpoint.collections = remote;
             }
-            // Write the baseline and affected IDs first. If tags fail, the
-            // next pull knows exactly which local values are stale. A later
-            // successful save retires the marker without an extra disk write.
-            string leg = favorites ? "favorites" : "collections";
+            return commit_memberships (checkpoint, plan, favorites, changed, strategy == MergeStrategy.RESET_TO_SERVER);
+        }
+
+        // Both a pull and a guarded DELETE can confirm queued edits. Persist
+        // their IDs and any outstanding mirror changes before editing tags
+        // or the queue, even when the baseline itself has not changed.
+        internal bool commit_memberships (SyncCheckpoint checkpoint, MembershipPlan plan, bool favorites,
+                                          bool changed = false, bool reset = false) {
             try {
-                if (changed || plan.changes.get_size () != 0) {
-                    checkpoint.membership_repairs.set_object_member (leg, plan.changes);
+                if (changed || plan.changes.get_size () != 0 || plan.confirmed.length > 0) {
+                    checkpoint.confirm_memberships (favorites, plan.changes, plan.confirmed);
                     checkpoint.save (engine.library);
-                    if (!favorites && strategy != MergeStrategy.RESET_TO_SERVER) {
+                    if (!favorites && !reset) {
                         engine.collection_activity = checkpoint.collection_activity;
                     }
                 }
-            } catch (Error error) {
-                return false;
-            }
-            if (!engine.library.apply_server_memberships (favorites, plan.changes)) {
-                return false;
-            }
-            if (checkpoint.membership_repairs.has_member (leg)) {
-                checkpoint.membership_repairs.remove_member (leg);
-            }
-            return confirm_memberships (plan);
-        }
-
-        internal bool confirm_memberships (MembershipPlan plan) {
-            if (plan.confirmed.length > 0) {
-                try {
-                    engine.queue.mark_success_many (plan.confirmed);
-                    engine.queue_changed (engine.queue_size);
-                } catch (Error error) {
+                if (!engine.library.apply_server_memberships (favorites, plan.changes)) {
+                    engine.reconcile_before_drain = true;
                     return false;
                 }
+                if (plan.confirmed.length > 0) {
+                    engine.queue.mark_success_many (plan.confirmed);
+                    engine.queue_changed (engine.queue_size);
+                }
+                checkpoint.finish_memberships (favorites);
+                return true;
+            } catch (Error error) {
+                engine.reconcile_before_drain = true;
+                return false;
             }
-            return true;
         }
 
         private bool stale (uint64 epoch, int uid, Cancellable? cancel) {
@@ -261,9 +257,9 @@ namespace Kitsune {
                 return false;
             }
             plan.accept ();
-            if (checkpoint.applied_progress.get_size () > 0) {
+            if (checkpoint.applied_operations.get_size () > 0) {
                 checkpoint.save (engine.library);
-                engine.clear_applied_progress (checkpoint);
+                engine.clear_applied_operations (checkpoint);
             }
             return true;
         }

@@ -536,7 +536,154 @@ private class ForeignTimecodeCase : EngineCase {
     }
 }
 
+private class ReceiptThenRemoteEditCase : EngineCase {
+    public override async void run () throws Error {
+        foreach (var target in new string[] {"favorite", "collection", "progress"}) {
+            var f = new SyncFixture (false);
+            yield f.login ();
+            f.mark_reindexed ();
+            f.engine.pause ();
+            f.server.stateful_favorites = true;
+            f.server.stateful_collections = true;
+            f.server.collections_json = """[[42,"PLANNED"]]""";
+            f.server.timecodes_json = """[["ep",10,false]]""";
+            f.library.episode_index.save (new Kitsune.EpisodeIndexSnapshot (
+                {"ep"}, {new Kitsune.EpisodeIndexEntry (42, 1)}));
+            assert (yield f.engine.sync_now ());
+            f.clock.time += 60;
+            if (target == "favorite") { assert (f.library.toggle_favorite (42)); }
+            if (target == "collection") { assert (f.library.move_collection (42, "planned", "watching")); }
+            if (target == "progress") { assert (f.library.save_position (42, 1, 70, "ep")); }
+            f.ops.fail_queue = true;
+            f.engine.resume ();
+            assert (!yield f.engine.drain_ready ());
+            assert (f.queue.size == 1);
+            f.ops.fail_queue = false;
+            f.clock.time += 60;
+            // Another device makes a new edit after the confirmed write.
+            f.server.favorites_json = "[]";
+            f.server.collections_json = """[[42,"WATCHED"]]""";
+            f.server.timecodes_json = """[["ep",30,false]]""";
+            f.recreate_engine ();
+            f.engine.set_user_id (7);
+            assert (yield f.engine.drain_ready ());
+            assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == (target == "favorite" ? 1 : 0));
+            assert (f.server.count_path ("POST", "/accounts/users/me/collections") == (target == "collection" ? 1 : 0));
+            assert (f.server.count_path ("POST", PROGRESS_ENDPOINT) == (target == "progress" ? 1 : 0));
+            assert (f.queue.size == 0 && !f.library.is_favorited (42));
+            assert (f.library.positions.get_position (42, 1) == 30);
+            assert (f.library.tags_snapshot ().find ("watched").contains_release (42));
+            f.cleanup ();
+        }
+    }
+}
+
+// Both a full pull and a guarded DELETE can settle intent without a POST.
+// A newer edit on the other device must survive an interrupted queue clear.
+private class MembershipReadReceiptCase : EngineCase {
+    public override async void run () throws Error {
+        foreach (bool preflight in new bool[] { true, false }) {
+            var f = new SyncFixture (false);
+            yield f.login ();
+            f.mark_reindexed ();
+            f.engine.pause ();
+            f.server.collections_json = """[[42,"PLANNED"]]""";
+            assert (yield f.engine.sync_now ());
+            if (preflight) {
+                assert (f.library.set_membership ("planned", 42, false));
+                f.server.collections_json = """[[42,"WATCHED"]]""";
+                f.engine.resume ();
+            } else {
+                assert (f.library.toggle_favorite (42));
+                f.server.favorites_json = "[42]";
+            }
+            f.ops.fail_queue = true;
+            if (preflight) {
+                assert (!yield f.engine.drain_ready ());
+            } else {
+                assert (!yield f.engine.sync_now ());
+            }
+            assert (f.queue.size == 1);
+            f.ops.fail_queue = false;
+            f.server.favorites_json = "[]";
+            f.server.collections_json = """[[42,"PLANNED"]]""";
+            f.recreate_engine ();
+            f.engine.set_user_id (7);
+            assert (yield f.engine.drain_ready ());
+            assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 0);
+            assert (f.server.count_path ("DELETE", "/accounts/users/me/collections") == 0);
+            assert (f.queue.size == 0 && !f.library.is_favorited (42));
+            assert (f.library.tags_snapshot ().find ("planned").contains_release (42));
+            f.cleanup ();
+        }
+    }
+}
+
+private class FailedReceiptMirrorCase : EngineCase {
+    public override async void run () throws Error {
+        foreach (bool changed in new bool[] {false, true}) {
+            var f = new SyncFixture (false);
+            yield f.login ();
+            f.mark_reindexed ();
+            f.server.stateful_favorites = true;
+            assert (yield f.engine.sync_now ());
+            f.ops.fail_tags = true;
+            assert (!f.library.toggle_favorite (42));
+            assert (!yield f.engine.drain_ready ());
+            assert (f.queue.size == 1 && !f.library.is_favorited (42));
+            assert (f.server.favorites_json == "[42]");
+            if (!changed) {
+                assert (!yield f.engine.drain_ready ());
+                assert (f.queue.size == 1 && !f.library.is_favorited (42));
+            }
+            f.ops.fail_tags = false;
+            if (changed) {
+                f.server.favorites_json = "[]";
+            }
+            assert (yield f.engine.drain_ready ());
+            assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 1);
+            assert (f.server.count_path ("DELETE", "/accounts/users/me/favorites") == 0);
+            assert (f.queue.size == 0 && f.library.is_favorited (42) == !changed);
+            f.cleanup ();
+        }
+    }
+}
+
+// A preflight may be the first remote observation of this release. A
+// failed subsequent GET must not replace that observation with a DELETE.
+private class PreflightWithoutBaselineCase : EngineCase {
+    public override async void run () throws Error {
+        foreach (bool tags in new bool[] {false, true}) {
+            var f = new SyncFixture (false);
+            yield f.login ();
+            f.mark_reindexed ();
+            f.engine.pause ();
+            assert (f.library.apply_server_membership ("planned", 42, true));
+            assert (f.library.set_membership ("planned", 42, false));
+            f.server.collections_json = """[[42,"WATCHED"]]""";
+            f.ops.fail_tags = tags;
+            f.ops.fail_queue = !tags;
+            f.engine.resume ();
+            assert (!yield f.engine.drain_ready ());
+            assert (f.queue.size == 1);
+            f.ops.fail_tags = f.ops.fail_queue = false;
+            f.server.get_status_overrides["/accounts/users/me/collections/ids"] = 503;
+            f.recreate_engine ();
+            f.engine.set_user_id (7);
+            assert (!yield f.engine.drain_ready ());
+            assert (f.queue.size == 0);
+            assert (f.server.count_path ("DELETE", "/accounts/users/me/collections") == 0);
+            assert (f.library.tags_snapshot ().find ("watched").contains_release (42));
+            f.cleanup ();
+        }
+    }
+}
+
 internal void register_recovery_cases () {
+    Test.add_func ("/net/recovery/no-baseline-receipt", () => { new PreflightWithoutBaselineCase ().execute (); });
+    Test.add_func ("/net/recovery/receipt-mirror", () => { new FailedReceiptMirrorCase ().execute (); });
+    Test.add_func ("/net/recovery/receipt-read", () => { new MembershipReadReceiptCase ().execute (); });
+    Test.add_func ("/net/recovery/receipt-then-edit", () => { new ReceiptThenRemoteEditCase ().execute (); });
     Test.add_func ("/net/recovery/timecode-owner", () => { new ForeignTimecodeCase ().execute (); });
     Test.add_func ("/net/recovery/guest-empty-baseline", () => { new GuestEmptyBaselineCase ().execute (); });
     Test.add_func ("/net/recovery/guest-previous-baseline", () => { new GuestPreviousBaselineCase ().execute (); });
