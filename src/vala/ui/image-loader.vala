@@ -173,7 +173,8 @@ namespace Kitsune {
         private const int64 MAX_MEMORY_BYTES = 64 * 1024 * 1024;
         internal const int64 MAX_DOWNLOAD_SIZE = 30 * 1024 * 1024;
         private const size_t READ_BUFFER_BYTES = 64 * 1024;
-        private const uint MAX_ACTIVE = 4;
+        private const uint MAX_DOWNLOADS = 4;
+        private const uint MAX_DISK_READS = 2;
 
         public File cache_root { get; construct; }
         public uint64 memory_hits { get; private set; }
@@ -187,7 +188,9 @@ namespace Kitsune {
         private GenericArray<string> lru = new GenericArray<string> ();
         private HashTable<string, ImageRequest> requests =
             new HashTable<string, ImageRequest> (str_hash, str_equal);
-        private Queue<ImageRequest> waiting = new Queue<ImageRequest> ();
+        private Queue<ImageRequest> disk_queue = new Queue<ImageRequest> ();
+        private Queue<ImageRequest> download_queue = new Queue<ImageRequest> ();
+        private uint disk_reads;
 
         public ImageLoader (File cache_root, Soup.Session? session = null) {
             Object (cache_root: cache_root);
@@ -255,7 +258,11 @@ namespace Kitsune {
             if (request == null) {
                 request = new ImageRequest (resolved, key, scope == null);
                 requests.set (key, request);
-                waiting.push_tail (request);
+                if (request.cacheable) {
+                    disk_queue.push_tail (request);
+                } else {
+                    download_queue.push_tail (request);
+                }
             }
             request.subscribers++;
             CancellableSource? source = null;
@@ -278,32 +285,49 @@ namespace Kitsune {
             request.subscribers--;
             if (request.subscribers == 0 && requests.get (key) == request) {
                 requests.remove (key);
-                waiting.remove (request);
+                disk_queue.remove (request);
+                download_queue.remove (request);
                 request.cancel.cancel ();
             }
             return cancellable != null && cancellable.is_cancelled () ? null : request.texture;
         }
 
-        // Limit the whole pipeline, including disk hits and GTask decoders.
-        // This queue is independent of the API scheduler and its offline state.
+        // A slow connection must not block already cached posters. Keep the
+        // download budget through decode and write to bound buffered bodies.
         private void pump () {
-            while (active < MAX_ACTIVE && !waiting.is_empty ()) {
-                var request = waiting.pop_head ();
+            while (disk_reads < MAX_DISK_READS && !disk_queue.is_empty ()) {
+                disk_reads++;
                 active++;
-                execute.begin (request);
+                execute.begin (disk_queue.pop_head (), true);
+            }
+            while (active - disk_reads < MAX_DOWNLOADS && !download_queue.is_empty ()) {
+                active++;
+                execute.begin (download_queue.pop_head (), false);
             }
         }
 
-        private async void execute (ImageRequest request) {
+        private async void execute (ImageRequest request, bool disk) {
             uint timeout = 0;
             timeout = Timeout.add_seconds (20, () => {
                 timeout = 0;
                 request.cancel.cancel ();
                 return Source.REMOVE;
             });
-            var texture = yield fetch (request);
+            Gdk.Texture? texture;
+            if (disk) {
+                texture = yield read_cache (request);
+                disk_reads--;
+            } else {
+                texture = yield fetch (request);
+            }
             if (timeout != 0) {
                 Source.remove (timeout);
+            }
+            if (disk && texture == null && !request.cancel.is_cancelled ()) {
+                download_queue.push_tail (request);
+                active--;
+                pump ();
+                return;
             }
             if (requests.get (request.key) == request) {
                 requests.remove (request.key);
@@ -319,27 +343,32 @@ namespace Kitsune {
             pump ();
         }
 
-        private async Gdk.Texture? fetch (ImageRequest request) {
+        private async Gdk.Texture? read_cache (ImageRequest request) {
             var cancel = request.cancel;
-            var file = request.cacheable ? cache_root.get_child (disk_name (request.url)) : null;
-            if (file != null) {
-                try {
-                    var texture = yield new ImageDecode (file, null).decode (cancel);
-                    disk_hits++;
-                    return texture;
-                } catch (Error error) {
-                    if (cancel.is_cancelled ()) {
-                        return null;
-                    }
-                    if (request.cacheable && (error is IOError.INVALID_DATA || error is Gdk.PixbufError)) {
-                        try {
-                            yield file.delete_async (Priority.DEFAULT, cancel);
-                        } catch (Error remove_error) {
-                        }
+            if (!request.cacheable) {
+                return null;
+            }
+            var file = cache_root.get_child (disk_name (request.url));
+            try {
+                var texture = yield new ImageDecode (file, null).decode (cancel);
+                disk_hits++;
+                return texture;
+            } catch (Error error) {
+                if (cancel.is_cancelled ()) {
+                    return null;
+                }
+                if (request.cacheable && (error is IOError.INVALID_DATA || error is Gdk.PixbufError)) {
+                    try {
+                        yield file.delete_async (Priority.DEFAULT, cancel);
+                    } catch (Error remove_error) {
                     }
                 }
             }
+            return null;
+        }
 
+        private async Gdk.Texture? fetch (ImageRequest request) {
+            var cancel = request.cancel;
             var bytes = yield download (request);
             if (bytes == null || cancel.is_cancelled ()) {
                 return null;
@@ -350,7 +379,8 @@ namespace Kitsune {
             } catch (Error error) {
                 return null;
             }
-            if (file != null && request.cacheable) {
+            if (request.cacheable) {
+                var file = cache_root.get_child (disk_name (request.url));
                 var write = new ImageWrite (file, bytes);
                 try {
                     yield write.run (cancel);

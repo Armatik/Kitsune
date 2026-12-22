@@ -456,6 +456,24 @@ private void test_bounded_download_and_queued_cancellation () {
             Thread.usleep (1000);
         }
         assert (pending.length == 4);
+
+        // A warm poster must be usable while all four downloads are held.
+        var warm = fixture.base_url + "/warm.png";
+        disk_path (root, warm, ".png").replace_contents (png_bytes (), null, false,
+            FileCreateFlags.NONE, null);
+        var hit = new LoadOutcome ();
+        timer.start ();
+        loader.load.begin (warm, (source, result) => {
+            hit.texture = loader.load.end (result);
+            hit.completions++;
+        });
+        while (hit.completions == 0 && timer.elapsed () < 1) {
+            while (MainContext.default ().iteration (false)) {}
+            Thread.usleep (1000);
+        }
+        Test.message ("Disk hit behind stalled transfers: %.1f ms", timer.elapsed () * 1000);
+        assert (hit.completions == 1 && hit.texture != null);
+        assert (loader.disk_hits == 1 && loader.active == 4);
         cancel.cancel ();
         timer.start ();
         while (done != 10 && timer.elapsed () < 3) {
