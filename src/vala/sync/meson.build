@@ -5,6 +5,8 @@ kitsune_sync_sources = files(
   'reset-snapshot.vala',
   'membership-plan.vala',
   'collection-intent.vala',
+  'history-import.vala',
+  'release-importer.vala',
   'timecode-batch.vala',
   'timecode-plan.vala',
   'sync-drain-dispatcher.vala',

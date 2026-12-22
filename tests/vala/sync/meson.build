@@ -16,6 +16,12 @@ sync_store_test_utils_mirror = configure_file(
 
 vala_sync_engine_tests = executable('vala-sync-engine-tests',
   'test_sync_engine.vala',
+  'net-sync-cases.vala',
+  'reconciliation-edge-cases.vala',
+  'recovery-cases.vala',
+  'membership-cases.vala',
+  'history-edge-cases.vala',
+  'rating-checkpoint-cases.vala',
   sync_store_test_utils_mirror,
   vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
   c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],

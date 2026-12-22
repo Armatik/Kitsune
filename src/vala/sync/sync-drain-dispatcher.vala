@@ -3,6 +3,19 @@
 internal class Kitsune.SyncDrainDispatcher : Object {
     private const int TIMECODE_BATCH_CAP = 50;
     private unowned Kitsune.SyncEngine engine;
+    private bool persistence_failed;
+
+    private static bool outcome_unknown (GLib.Error error) {
+        return error is ApiError.TIMEOUT || error is ApiError.TRANSPORT || error is ApiError.HTTP_SERVER ||
+            error is ApiError.DECODE || error is ApiError.SIZE || error is ApiError.CANCELLED;
+    }
+
+    private void defer_unconfirmed (string[] ids, bool uncertain_write = true) {
+        engine.queue.release_in_flight (ids, uncertain_write);
+        engine.reconcile_before_drain = true;
+        persistence_failed = true;
+        engine.start_retry_timer ();
+    }
 
     internal SyncDrainDispatcher (Kitsune.SyncEngine engine) {
         this.engine = engine;
@@ -12,47 +25,114 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         if (engine.draining || !engine.can_dispatch) {
             return false;
         }
+        uint64 epoch = engine.epoch;
+        uint64 generation = engine.transport.token_generation;
+        int uid = engine.current_uid ();
+        var uncertain = new HashTable<string, bool> (str_hash, str_equal);
+        var checked_removals = new GenericSet<string> (str_hash, str_equal);
         engine.draining = true;
+        persistence_failed = false;
         engine.sync_started ();
+        // Validate the existing file before sending a mutation. Reuse its
+        // snapshot throughout the serial drain instead of parsing a whole
+        // account history for each queued operation.
+        SyncCheckpoint state;
+        try {
+            state = yield SyncCheckpoint.load_async (engine.library, uid);
+        } catch (Error error) {
+            if (!engine.late_completion (epoch, uid)) {
+                engine.reconcile_before_drain = true;
+            }
+            engine.draining = false;
+            engine.sync_complete (false);
+            return false;
+        }
         bool success = true;
         bool dispatched_any = false;
-        while (engine.can_dispatch) {
+        while (engine.can_dispatch && !engine.late_completion (epoch, uid) &&
+               generation == engine.transport.token_generation) {
             var ready = engine.queue.peek_ready (engine.clock.now ());
             Kitsune.PendingOperation? single = null;
+            Kitsune.PendingOperation[] batch = {};
             foreach (var operation in ready) {
-                if (operation.operation != "save_timecode" && operation.operation in engine.known_kinds) {
+                if (operation.user_id != uid || !(operation.operation in engine.dispatchable_kinds ())) {
+                    continue;
+                }
+                if (uncertain.size () != 0) {
+                    var key = PendingQueue.resource_key (operation);
+                    if (key != null && uncertain.contains (key)) {
+                        continue;
+                    }
+                }
+                if (operation.operation != "save_timecode") {
                     single = operation;
                     break;
                 }
+                if (batch.length < TIMECODE_BATCH_CAP) {
+                    batch += operation;
+                }
+            }
+            if (single != null && single.operation == "remove_collection" &&
+                !checked_removals.contains (single.id)) {
+                // A single GET covers all removals already ready in this
+                // drain. Edits arriving during the GET have different IDs.
+                foreach (var op in ready) {
+                    if (op.user_id == uid && op.operation == "remove_collection") {
+                        checked_removals.add (op.id);
+                    }
+                }
+                try {
+                    var current = yield engine.read_collections (engine.client, null);
+                    if (!engine.check_collection_removals (state, current, checked_removals)) {
+                        success = false;
+                        engine.start_retry_timer ();
+                        break;
+                    }
+                    dispatched_any = true;
+                } catch (ApiError error) {
+                    success = false;
+                    if (!engine.collections_paused) {
+                        engine.start_retry_timer ();
+                        break;
+                    }
+                }
+                // The merge may have retired, replaced or paused this
+                // operation. Select again from the current durable queue.
+                continue;
             }
             bool dispatched;
             if (single != null) {
                 dispatched_any = true;
-                dispatched = yield dispatch_single (single);
+                dispatched = yield dispatch_single (single, state, checked_removals);
             } else {
-                Kitsune.PendingOperation[] batch = {};
-                foreach (var operation in ready) {
-                    if (operation.operation == "save_timecode") {
-                        batch += operation;
-                        if (batch.length == TIMECODE_BATCH_CAP) {
-                            break;
-                        }
-                    }
-                }
                 if (batch.length == 0) {
                     // Nothing dispatchable left (empty or unknown-only).
                     break;
                 }
                 dispatched_any = true;
-                dispatched = yield dispatch_batch (batch);
+                dispatched = yield dispatch_batch (batch, state);
             }
             if (!dispatched) {
                 success = false;
+                // A successor can be enqueued while its predecessor is in
+                // flight. Keep draining independent resources but never send
+                // another edit for an uncertain key before reconciliation.
+                if (engine.reconcile_before_drain) {
+                    if (single != null) {
+                        var key = PendingQueue.resource_key (single);
+                        if (key != null) { uncertain[key] = true; }
+                    } else {
+                        foreach (var operation in batch) {
+                            var key = PendingQueue.resource_key (operation);
+                            if (key != null) { uncertain[key] = true; }
+                        }
+                    }
+                }
                 // token_rejected may arrive only after the error unwinds,
                 // so stop on the authorization failure itself rather than
                 // waiting for the expired flag; the session pause then
                 // prevents any automatic redispatch.
-                if (engine.auth_failed || (engine.session != null && engine.session.is_expired)) {
+                if (persistence_failed || engine.auth_failed || (engine.session != null && engine.session.is_expired)) {
                     break;
                 }
             }
@@ -101,11 +181,43 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         return object.get_boolean_member (member);
     }
 
-    private async bool dispatch_single (Kitsune.PendingOperation operation) {
+    // Queue-first means tags.json may still have the old value after a
+    // failed local save. Only repair the latest edit for this resource.
+    private bool mirror_receipt (PendingOperation op) {
+        if (!engine.queue.is_latest (op)) {
+            return true;
+        }
+        bool favorite = op.operation.has_suffix ("_favorite");
+        var target = MembershipPlan.target (op, favorite);
+        if (favorite || (target != null && target != "")) {
+            return engine.library.apply_server_membership (
+                favorite ? "favorites" : target, op.release_id, target != "");
+        }
+        if (target == null) {
+            return true;
+        }
+        var snapshot = engine.library.tags_snapshot ();
+        if (snapshot == null) {
+            return false;
+        }
+        foreach (var tag in snapshot.tags_for_release (op.release_id)) {
+            if (CollectionRegistry.find_by_tag (tag.id) != null) {
+                var changes = new Json.Object ();
+                changes.set_string_member (op.release_id.to_string (), "");
+                return engine.library.apply_server_memberships (false, changes);
+            }
+        }
+        return true;
+    }
+
+    private async bool dispatch_single (Kitsune.PendingOperation operation, SyncCheckpoint state,
+                                        GenericSet<string> checked_removals) {
+        Json.Object? collection_receipt = null;
         engine.auth_failed = false;
         engine.queue.mark_in_flight (operation.id);
         uint64 captured_epoch = engine.epoch;
         int captured_uid = operation.user_id;
+        uint64 generation = engine.transport.token_generation;
         try {
             switch (operation.operation) {
                 case "add_favorite":
@@ -115,16 +227,21 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                     yield engine.client.remove_favorites ({operation.release_id});
                     break;
                 case "add_collection":
-                    yield engine.client.add_to_collection (operation.release_id,
-                        payload_string (operation, "collection_type"));
+                    collection_receipt = yield engine.client.change_collections (
+                        {operation.release_id}, payload_string (operation, "collection_type"));
                     break;
                 case "remove_collection":
-                    yield engine.client.remove_from_collection ({operation.release_id});
+                    collection_receipt = yield engine.client.change_collections ({operation.release_id}, null);
                     break;
             }
         } catch (GLib.Error error) {
             if (engine.late_completion (captured_epoch, captured_uid)) {
                 return false;
+            }
+            bool uncertain_write = outcome_unknown (error);
+            if (uncertain_write) {
+                engine.reconcile_before_drain = true;
+                checked_removals.remove_all ();
             }
             bool permanent = error is Kitsune.ApiError.HTTP_CLIENT;
             bool authorization = error is Kitsune.ApiError.AUTHORIZATION;
@@ -133,12 +250,13 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                 if (permanent) {
                     engine.queue.quarantine (operation.id, error.message);
                 } else {
-                    engine.queue.mark_failure (operation.id, error.message);
+                    engine.queue.mark_failure (operation.id, error.message, uncertain_write);
                 }
             } catch (GLib.Error persist_error) {
-                message ("Could not persist failure: %s", persist_error.message);
+                defer_unconfirmed ({operation.id}, uncertain_write);
+                message ("Could not persist failure (%s:%d)", persist_error.domain.to_string (), persist_error.code);
             }
-            engine.queue_changed (engine.queue.size);
+            engine.queue_changed (engine.queue_size);
             engine.sync_error (operation.operation, operation.release_id, error.message);
             if (!permanent && !authorization) {
                 engine.start_retry_timer ();
@@ -149,21 +267,57 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             return true;
         }
         try {
+            state.acknowledge (operation, engine.clock.now ());
+            yield state.save_async (engine);
+            if (engine.late_completion (captured_epoch, captured_uid)) {
+                return false;
+            }
+            if (!mirror_receipt (operation)) {
+                throw new IOError.FAILED ("Could not mirror membership");
+            }
+            if (engine.late_completion (captured_epoch, captured_uid)) {
+                return false;
+            }
             engine.queue.mark_success (operation.id);
         } catch (GLib.Error error) {
-            message ("Could not persist success: %s", error.message);
+            if (engine.late_completion (captured_epoch, captured_uid)) {
+                return false;
+            }
+            defer_unconfirmed ({operation.id});
+            message ("Could not persist success (%s:%d)", error.domain.to_string (), error.code);
             return false;
         }
         engine.last_sync = engine.clock.now ();
-        engine.queue_changed (engine.queue.size);
+        engine.queue_changed (engine.queue_size);
+        checked_removals.remove (operation.id);
+        if (collection_receipt != null && checked_removals.length > 0 &&
+            generation == engine.transport.token_generation &&
+            !engine.late_completion (captured_epoch, captured_uid) &&
+            !engine.check_collection_removals (state, collection_receipt, checked_removals)) {
+            // The first write is durable. A later one still needs a fresh
+            // read, especially when persisting this newer observation failed.
+            checked_removals.remove_all ();
+            persistence_failed = true;
+            engine.start_retry_timer ();
+            return false;
+        }
         return true;
     }
 
-    private async bool dispatch_batch (Kitsune.PendingOperation[] batch) {
+    private async bool dispatch_batch (Kitsune.PendingOperation[] batch, SyncCheckpoint state) {
         engine.auth_failed = false;
         string[] ids = {};
         double[] captured_timestamps = {};
         var snapshot = engine.library.positions.snapshot ();
+        var timestamps = new HashTable<string, double?> (str_hash, str_equal);
+        if (snapshot != null) {
+            foreach (var key in snapshot.keys) {
+                var entry = snapshot.get_entry (key);
+                if (entry.episode_id != null && !timestamps.contains (entry.episode_id)) {
+                    timestamps[entry.episode_id] = entry.updated_at;
+                }
+            }
+        }
         foreach (var operation in batch) {
             engine.queue.mark_in_flight (operation.id);
             ids += operation.id;
@@ -171,17 +325,7 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             // local edit must not advance the watermark for a value that
             // was never sent.
             string episode_id = payload_string (operation, "episode_id");
-            double timestamp = 0.0;
-            if (snapshot != null) {
-                foreach (var key in snapshot.keys) {
-                    var entry = snapshot.get_entry (key);
-                    if (entry.episode_id == episode_id) {
-                        timestamp = entry.updated_at;
-                        break;
-                    }
-                }
-            }
-            captured_timestamps += timestamp;
+            captured_timestamps += timestamps[episode_id] ?? 0.0;
         }
         uint64 captured_epoch = engine.epoch;
         int captured_uid = batch[0].user_id;
@@ -202,6 +346,22 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             if (engine.late_completion (captured_epoch, captured_uid)) {
                 return false;
             }
+            if (outcome_unknown (error)) {
+                engine.reconcile_before_drain = true;
+                // A later edit can supersede this operation in the queue.
+                // Preserve the possible send time for silent-skip detection.
+                try {
+                    foreach (var operation in batch) {
+                        state.attempted (operation, engine.clock.now ());
+                    }
+                    yield state.save_async (engine);
+                } catch (GLib.Error checkpoint_error) {
+                    message ("Could not record an uncertain batch (%d)", checkpoint_error.code);
+                }
+                if (engine.late_completion (captured_epoch, captured_uid)) {
+                    return false;
+                }
+            }
             bool permanent = error is Kitsune.ApiError.HTTP_CLIENT;
             bool authorization = error is Kitsune.ApiError.AUTHORIZATION;
             engine.auth_failed = authorization;
@@ -209,9 +369,10 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                 // One shared backoff (or permanent quarantine) per response.
                 engine.queue.mark_failure_many (ids, error.message, permanent);
             } catch (GLib.Error persist_error) {
-                message ("Could not persist batch failure: %s", persist_error.message);
+                defer_unconfirmed (ids);
+                message ("Could not persist batch failure (%s:%d)", persist_error.domain.to_string (), persist_error.code);
             }
-            engine.queue_changed (engine.queue.size);
+            engine.queue_changed (engine.queue_size);
             foreach (var operation in batch) {
                 engine.sync_error (operation.operation, operation.release_id, error.message);
             }
@@ -224,14 +385,25 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             return true;
         }
         try {
+            foreach (var operation in batch) {
+                state.acknowledge (operation, engine.clock.now ());
+            }
+            yield state.save_async (engine);
+            if (engine.late_completion (captured_epoch, captured_uid)) {
+                return false;
+            }
             engine.queue.mark_success_many (ids);
         } catch (GLib.Error error) {
-            message ("Could not persist batch success: %s", error.message);
+            if (engine.late_completion (captured_epoch, captured_uid)) {
+                return false;
+            }
+            defer_unconfirmed (ids);
+            message ("Could not persist batch success (%s:%d)", error.domain.to_string (), error.code);
             return false;
         }
         advance_watermark (captured_timestamps);
         engine.last_sync = engine.clock.now ();
-        engine.queue_changed (engine.queue.size);
+        engine.queue_changed (engine.queue_size);
         return true;
     }
 
@@ -246,12 +418,12 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         try {
             engine.library.positions.advance_push_watermark (pushed);
         } catch (GLib.Error error) {
-            message ("Could not advance push watermark: %s", error.message);
+            message ("Could not advance push watermark (%s:%d)", error.domain.to_string (), error.code);
         }
     }
 
     private void stop_timer_if_idle () {
-        if (!engine.queue.has_dispatchable (engine.known_kinds)) {
+        if (!engine.has_dispatchable_work (double.MAX)) {
             engine.stop_retry_timer ();
         }
     }

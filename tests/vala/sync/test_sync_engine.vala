@@ -20,7 +20,11 @@ private async void wait_until (owned ConditionFunc condition) {
 private class SyncClock : Kitsune.PositionClock {
     public double time;
     public SyncClock (double time) { this.time = time; }
-    public override double now () { return time; }
+    public signal void observed ();
+    public override double now () {
+        observed ();
+        return time;
+    }
 }
 
 // Counts atomic snapshot saves per target basename and can inject failures
@@ -29,6 +33,7 @@ private class RecordingOps : Object, Kitsune.AtomicFileOperations {
     private Kitsune.PosixAtomicFileOperations real = new Kitsune.PosixAtomicFileOperations ();
     private GLib.HashTable<string, int> counts = new GLib.HashTable<string, int> (GLib.str_hash, GLib.str_equal);
     public bool fail_queue = false;
+    public bool fail_checkpoint = false;
     public bool fail_tags = false;
     public bool fail_positions = false;
 
@@ -37,7 +42,8 @@ private class RecordingOps : Object, Kitsune.AtomicFileOperations {
     }
 
     public int create_temp (string directory, string basename, out string temp_path) throws GLib.Error {
-        if ((fail_queue && basename == "pending_ops.json") ||
+        if ((fail_checkpoint && basename == "sync_snapshot.json") ||
+            (fail_queue && basename == "pending_ops.json") ||
             (fail_tags && basename == "tags.json") ||
             (fail_positions && basename == "watch_positions.json")) {
             temp_path = "";
@@ -72,11 +78,21 @@ private class SyncTestServer : Object {
     public string base_url;
     public WireRequest[] requests = {};
     public uint mutation_status = 204;
+    public string? membership_receipt;
     public uint[] timecode_statuses = {};
     public bool hold_timecodes = false;
+    public bool stateful_favorites;
+    public bool hold_favorite_receipt;
+    public bool drop_favorite_response;
     public string favorites_json = "[]";
+    public uint favorite_status = 200;
+    public uint delayed_status = 204;
     public string collections_json = "[]";
     public string timecodes_json = "[]";
+    public int rating_score = 6;
+    public string[] history_pages = {"""{"data":[],"meta":{"pagination":{"current_page":1,"total_pages":1,"total":0}}}"""};
+    public int[] history_requests = {};
+    public int fail_history_page;
     public string profile_json = "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}";
     public GLib.HashTable<string, string> releases =
         new GLib.HashTable<string, string> (GLib.str_hash, GLib.str_equal);
@@ -114,7 +130,7 @@ private class SyncTestServer : Object {
             if (message.get_method () == "GET") {
                 respond_get (message, message.get_uri ().get_path ());
             } else {
-                message.set_status (204, null);
+                message.set_status (delayed_status, null);
                 message.set_response (null, Soup.MemoryUse.COPY, null);
             }
             message.unpause ();
@@ -132,6 +148,9 @@ private class SyncTestServer : Object {
     }
 
     private static void respond (Soup.ServerMessage message, uint status, string? json) {
+        if (status == 429) {
+            message.get_response_headers ().append ("Retry-After", "1");
+        }
         message.set_status (status, null);
         if (json != null) {
             message.set_response ("application/json", Soup.MemoryUse.COPY, json.data);
@@ -182,9 +201,29 @@ private class SyncTestServer : Object {
             respond (message, status, null);
             return;
         }
+        if (stateful_favorites && path == "/accounts/users/me/favorites") {
+            try {
+                var root = Json.from_string (body);
+                int64 id = root.get_array ().get_object_element (0).get_int_member ("release_id");
+                favorites_json = method == "POST" ? "[" + id.to_string () + "]" : "[]";
+                if (hold_favorite_receipt) {
+                    hold_favorite_receipt = false;
+                    delayed_message = message;
+                    message.pause ();
+                    return;
+                }
+                if (drop_favorite_response) {
+                    drop_favorite_response = false;
+                    message.get_socket ().close ();
+                    return;
+                }
+            } catch (Error error) {
+                Test.fail_printf ("Favorite fixture: %s", error.message);
+            }
+        }
         if (path == "/accounts/users/me/favorites" ||
             path == "/accounts/users/me/collections") {
-            respond (message, mutation_status, null);
+            respond (message, mutation_status, membership_receipt);
             return;
         }
         respond (message, 200, "{\"ok\":true}");
@@ -200,11 +239,22 @@ private class SyncTestServer : Object {
             return;
         }
         if (path == "/accounts/users/me/favorites/ids") {
-            respond (message, 200, favorites_json);
+            respond (message, favorite_status, favorites_json);
             return;
         }
         if (path == "/accounts/users/me/collections/ids") {
             respond (message, 200, collections_json);
+            return;
+        }
+        if (path == "/accounts/users/me/views/history") {
+            string query = message.get_uri ().get_query () ?? "";
+            int page = query.has_prefix ("page=") ? int.parse (query.substring (5)) : 0;
+            history_requests += page;
+            if (page == fail_history_page || page < 1 || page > history_pages.length) {
+                respond (message, 503, null);
+            } else {
+                respond (message, 200, history_pages[page - 1]);
+            }
             return;
         }
         if (path == "/accounts/users/me/views/timecodes") {
@@ -213,6 +263,10 @@ private class SyncTestServer : Object {
         }
         if (path.has_prefix ("/anime/releases/")) {
             var id = path.substring ("/anime/releases/".length);
+            if (path.has_suffix ("/rating")) {
+                respond (message, 200, """{"release_id":%d,"score":%d}""".printf (int.parse (id), rating_score));
+                return;
+            }
             if (releases.contains (id)) {
                 respond (message, 200, releases[id]);
             } else {
@@ -250,15 +304,16 @@ private class SyncFixture : Object {
     public int error_count = 0;
     public int queue_changed_count = 0;
 
-    public SyncFixture (bool watch_events = true) throws GLib.Error {
+    public SyncFixture (bool watch_events = true, uint request_timeout_ms = 10000,
+                        uint offline_timeout_ms = 2000, SyncTestServer? shared = null) throws GLib.Error {
         directory = GLib.DirUtils.make_tmp ("kitsune-sync-XXXXXX");
         paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-test");
         paths.data_dir.make_directory_with_parents ();
         ops = new RecordingOps ();
         var writer = new Kitsune.AtomicFileWriter (ops);
         clock = new SyncClock (1000.0);
-        server = new SyncTestServer ();
-        transport = new Kitsune.ApiTransport (server.base_url, "test");
+        server = shared ?? new SyncTestServer ();
+        transport = new Kitsune.ApiTransport (server.base_url, "test", request_timeout_ms, offline_timeout_ms);
         client = new Kitsune.ApiClient (transport);
         settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
         settings.set_boolean ("auto-collections-watch-events", watch_events);
@@ -1080,25 +1135,27 @@ private class PreferLocalCase : EngineCase {
 
         f.recreate_engine ();
         assert (yield f.engine.drain_ready ());
-        // login + profile + three pull GETs precede the five replayed
-        // mutations, in queue order.
-        assert (f.server.requests.length == 10);
-        assert (f.server.requests[5].method == "POST" &&
-            f.server.requests[5].path == "/accounts/users/me/favorites" &&
-            f.server.requests[5].body.contains ("\"release_id\":12"));
-        assert (f.server.requests[6].method == "DELETE" &&
+        // login + profile + four pull GETs precede the five replayed
+        // mutations. Recheck the collection immediately before DELETE.
+        assert (f.server.requests.length == 12);
+        assert (f.server.requests[6].method == "POST" &&
             f.server.requests[6].path == "/accounts/users/me/favorites" &&
-            f.server.requests[6].body.contains ("\"release_id\":10"));
+            f.server.requests[6].body.contains ("\"release_id\":12"));
         assert (f.server.requests[7].method == "DELETE" &&
             f.server.requests[7].path == "/accounts/users/me/favorites" &&
-            f.server.requests[7].body.contains ("\"release_id\":20"));
-        assert (f.server.requests[8].method == "POST" &&
-            f.server.requests[8].path == "/accounts/users/me/collections" &&
-            f.server.requests[8].body.contains ("\"release_id\":13") &&
-            f.server.requests[8].body.contains ("\"type_of_collection\":\"WATCHING\""));
-        assert (f.server.requests[9].method == "DELETE" &&
+            f.server.requests[7].body.contains ("\"release_id\":10"));
+        assert (f.server.requests[8].method == "DELETE" &&
+            f.server.requests[8].path == "/accounts/users/me/favorites" &&
+            f.server.requests[8].body.contains ("\"release_id\":20"));
+        assert (f.server.requests[9].method == "POST" &&
             f.server.requests[9].path == "/accounts/users/me/collections" &&
-            f.server.requests[9].body.contains ("\"release_id\":21"));
+            f.server.requests[9].body.contains ("\"release_id\":13") &&
+            f.server.requests[9].body.contains ("\"type_of_collection\":\"WATCHING\""));
+        assert (f.server.requests[10].method == "GET" &&
+            f.server.requests[10].path == "/accounts/users/me/collections/ids");
+        assert (f.server.requests[11].method == "DELETE" &&
+            f.server.requests[11].path == "/accounts/users/me/collections" &&
+            f.server.requests[11].body.contains ("\"release_id\":21"));
         assert (f.queue.size == 0);
         f.cleanup ();
     }
@@ -1113,6 +1170,8 @@ private class PreferServerCase : EngineCase {
         assert (f.library.toggle_favorite (12));
         assert (f.library.set_membership ("watching", 13, true));
         assert (f.library.save_position (12, 1.0, 100.0, "e12"));
+        // Seeded state already belongs to this user. No guest import.
+        f.settings.set_int ("last-user-id", 7);
         yield f.login ();
         f.mark_reindexed ();
         f.queue.enqueue ("add_favorite", 12, 7, empty_node ());
@@ -1208,6 +1267,8 @@ private class TimecodePullCase : EngineCase {
             .with_entry ("e4", new Kitsune.EpisodeIndexEntry (7, 1.0));
         f.library.episode_index.save (index);
         assert (f.library.save_position (42, 1.0, 50.0, "e1"));
+        // Seeded state already belongs to this user. No guest import.
+        f.settings.set_int ("last-user-id", 7);
         yield f.login ();
         f.mark_reindexed ();
         f.server.timecodes_json = "[" +
@@ -1344,7 +1405,7 @@ private class Reindex404Case : EngineCase {
 }
 
 // RESET_TO_SERVER wipes the queue and synced builtins but preserves custom
-// tags and caches; a blocked wipe stops before any pull and reports failure.
+// tags and caches. A failed preflight must not discard unsent user data.
 private class ResetToServerCase : EngineCase {
     public override async void run () throws GLib.Error {
         var f = new SyncFixture (false);
@@ -1376,19 +1437,23 @@ private class ResetToServerCase : EngineCase {
         assert (f.library.episode_index.snapshot_size () == 0);
         // Release cache survives the wipe.
         assert (f.library.release_cache.get (77) != null);
-        // One favorites pull leg + one reindex list fetch.
-        assert (f.server.count_path ("GET", "/accounts/users/me/favorites/ids") == 2);
+        // Reindex must use the exact validated reset snapshot.
+        assert (f.server.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
         assert (f.last_complete_success);
 
-        // Blocked tags store: wipe fails, no pull happens, result is false.
+        // Validation precedes destructive writes. A local write failure must
+        // not discard a previously durable queue.
         var g = new SyncFixture (false);
         yield g.login ();
+        g.engine.pause ();
+        g.queue.enqueue ("add_favorite", 11, 7, empty_node ());
         g.ops.fail_tags = true;
         int requests_before = g.server.requests.length;
         assert (!yield g.engine.reset_local_data ());
         assert (!g.last_complete_success);
         assert (g.engine.last_sync == 0.0);
-        assert (g.server.requests.length == requests_before);
+        assert (g.server.requests.length == requests_before + 4);
+        assert (g.queue.size == 1);
         g.ops.fail_tags = false;
         g.cleanup ();
         f.cleanup ();
@@ -1571,11 +1636,18 @@ private class SwitchMidPullCase : EngineCase {
             done = true;
         });
         yield wait_until (() => f.server.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
-        // Expire the session through a rejected mutation, then re-login as
-        // user 8: SessionManager runs clear_account(7) + set_user_id(8).
+        // A drain must not race the pull. An independent API call can still
+        // expire the session, followed by a switch to another account.
         f.server.mutation_status = 401;
         f.queue.enqueue ("add_favorite", 9, 7, empty_node ());
         assert (!yield f.engine.drain_ready ());
+        assert (!yield f.engine.sync_now ());
+        assert (f.server.count_path ("POST", "/accounts/users/me/favorites") == 0);
+        try {
+            yield f.client.add_favorites ({9});
+            assert_not_reached ();
+        } catch (Kitsune.ApiError.AUTHORIZATION error) {
+        }
         yield wait_until (() => f.session.is_expired);
         f.server.mutation_status = 204;
         f.server.profile_json = "{\"id\":8,\"login\":\"u8\",\"nickname\":\"Eight\"}";
@@ -1728,8 +1800,92 @@ private class DrainQuiescentBackoffCase : EngineCase {
     }
 }
 
+private class OfflineMutationCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false, 40, 20);
+        assert (f.library.toggle_favorite (12));
+        assert (f.library.save_position (12, 1.0, 100.0, "e12"));
+        var existing_custom = f.library.create_tag ("Existing", "emoji", "x");
+        assert (existing_custom != null);
+        assert (f.library.set_membership (existing_custom.id, 12, true));
+        // Seeded state already belongs to this user. No guest import.
+        f.settings.set_int ("last-user-id", 7);
+        yield f.login ();
+        f.queue.enqueue_many ({
+            membership_input ("add_favorite", 12),
+            tc_input ("e12", 100.0, false)
+        }, 7);
+
+        f.server.hold_get_path = "/accounts/users/me/profile";
+        bool timed_out = false;
+        try {
+            yield f.client.get_profile ();
+        } catch (Kitsune.ApiError error) {
+            timed_out = error.code == Kitsune.ApiError.TIMEOUT;
+        }
+        assert (timed_out && f.transport.offline);
+        int requests_before = f.server.requests.length;
+        int queue_writes_before = f.ops.writes_for ("pending_ops.json");
+
+        assert (!f.engine.favorite_added (42));
+        assert (!f.engine.collection_added (42, "WATCHING"));
+        assert (!f.engine.timecode_saved (42, "e42", 20.0, false));
+        assert (!f.library.toggle_favorite (42));
+        assert (!f.library.is_favorited (42));
+        assert (!f.library.save_position (42, 1.0, 20.0, "e42"));
+        // Unmapped episodes, EOS and a delayed idle scan must pass the same
+        // preflight even when there would be no network operation to enqueue.
+        assert (!f.library.save_position (42, 1.0, 20.0));
+        assert (!f.library.mark_completed (42, 1.0));
+        assert (!f.library.mark_completed (42, 1.0, "e42"));
+        var release = new Kitsune.Release () { id = 42 };
+        release.episodes = { new Kitsune.Episode () { id = "e42", ordinal = 1.0 } };
+        assert (!f.library.mark_all_watched (release));
+        assert (!f.library.unmark_all (release));
+        assert (!f.library.clear_all_positions ());
+        f.settings.set_boolean ("auto-collections-idle-scan", true);
+        assert (f.library.run_idle_scan (86400.0 * 200).length == 0);
+        assert (f.library.scan_store.get_last_scan_time () == 0.0);
+        f.engine.force_drain ();
+        f.engine.flush_timecodes ();
+        assert (f.library.positions.get_position (42, 1.0) == 0.0);
+        assert (f.queue.size == 2);
+        assert (!yield f.engine.drain_ready ());
+        assert (f.queue.size == 2);
+        assert (f.server.requests.length == requests_before);
+        assert (f.ops.writes_for ("pending_ops.json") == queue_writes_before);
+
+        assert (!yield f.engine.reset_local_data ());
+        assert (f.queue.size == 2);
+        assert (f.library.is_favorited (12));
+        assert (f.library.positions.get_position (12, 1.0) == 100.0);
+        assert (f.library.tags_snapshot ().release_ids_for_tag (existing_custom.id).length == 1);
+        assert (f.server.requests.length == requests_before);
+
+        var local_custom = f.library.create_tag ("Offline", "emoji", "o");
+        assert (local_custom != null);
+        assert (f.library.set_membership (local_custom.id, 42, true));
+        assert (f.library.tags_snapshot ().release_ids_for_tag (local_custom.id).length == 1);
+        assert (f.queue.size == 2);
+
+        var profile = yield f.client.get_profile ();
+        yield wait_until (() => !f.transport.offline);
+        assert (profile.id == 7);
+        assert (yield f.engine.drain_ready ());
+        assert (f.queue.size == 0);
+        assert (f.library.tags_snapshot ().release_ids_for_tag (local_custom.id).length == 1);
+        f.cleanup ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
+    register_net_sync_cases ();
+    register_reconciliation_cases ();
+    register_recovery_cases ();
+    register_membership_cases ();
+    register_history_cases ();
+    register_rating_checkpoint_cases ();
     Test.add_func ("/sync-engine/drain-batches", () => { new DrainBatchesCase ().execute (); });
     Test.add_func ("/sync-engine/wire-mapping", () => { new WireMappingCase ().execute (); });
     Test.add_func ("/sync-engine/failure-backoff", () => { new FailureBackoffCase ().execute (); });
@@ -1768,5 +1924,6 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/drain-quiescent-active", () => { new DrainQuiescentActiveCase ().execute (); });
     Test.add_func ("/sync-engine/drain-quiescent-scheduled", () => { new DrainQuiescentScheduledCase ().execute (); });
     Test.add_func ("/sync-engine/drain-quiescent-backoff", () => { new DrainQuiescentBackoffCase ().execute (); });
+    Test.add_func ("/sync-engine/offline-mutations", () => { new OfflineMutationCase ().execute (); });
     return Test.run ();
 }
