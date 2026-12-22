@@ -287,6 +287,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         close_handler = close_request.connect (() => {
 #if ANDROID
             // GDK maps Android Back to a window close request.
+            var focus = ((Gtk.Root) this).get_focus ();
+            var popup = focus?.get_ancestor (typeof (Gtk.Popover)) as Gtk.Popover;
+            if (popup != null && popup.get_mapped ()) {
+                popup.popdown ();
+                return true;
+            }
             var dialog = get_visible_dialog ();
             if (dialog != null) {
                 dialog.close ();

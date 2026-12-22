@@ -62,7 +62,7 @@ ln -sfn ../openssl openssl
 pw=/work/pixiewood/pixiewood
 "$pw" prepare --release --sdk="$ANDROID_HOME" --toolchain="$ANDROID_NDK_ROOT" \
     --android-studio=/work/mini-studio build-aux/android/kitsune.xml
-for patch in "$aux"/patches/gtk-android-{choreographer,system-keys}.patch; do
+for patch in "$aux"/patches/gtk-android-{choreographer,system-keys}.patch "$PWD/build-aux/android/gtk-surface-lifetime.patch"; do
     git -C subprojects/gtk apply --reverse --check "$patch" 2>/dev/null || git -C subprojects/gtk apply "$patch"
 done
 cp "$aux/libintl/libintl.c" subprojects/proxy-libintl-0.5/

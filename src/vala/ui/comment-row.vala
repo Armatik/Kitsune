@@ -164,12 +164,38 @@ public class Kitsune.CommentRow : Gtk.Box {
             css_classes = { "flat" }
         };
         copy.clicked.connect (copy_message);
-        var menu = new Gtk.Popover () { child = copy, has_arrow = false };
+        // Autohide dismisses on touch-down, before Android decides whether
+        // this is a Back swipe. Wait for a completed outside tap instead.
+        var menu = new Gtk.Popover () { child = copy, has_arrow = false, autohide = false };
         menu.set_pointing_to (Gdk.Rectangle () { x = (int) x, y = (int) y, width = 1, height = 1 });
         menu.set_parent (label);
         label.unmap.connect (menu.popdown);
+        var outside = new Gtk.GestureClick () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
+        watch_outside_taps (outside, menu);
+        ((Gtk.Widget) label.get_root ()).add_controller (outside);
+        menu.closed.connect (() => {
+            var root = outside.get_widget ();
+            if (root != null) { root.remove_controller (outside); }
+        });
         menu.closed.connect (on_copy_menu_closed);
         menu.popup ();
+        copy.grab_focus ();
+    }
+
+    private static void watch_outside_taps (Gtk.GestureClick outside, Gtk.Popover menu) {
+        var reference = GLib.WeakRef (menu);
+        outside.pressed.connect ((gesture, n, px, py) => {
+            var popup = reference.get () as Gtk.Popover;
+            if (popup != null && gesture.get_current_event ().get_surface () != popup.get_surface ()) {
+                gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+            }
+        });
+        outside.released.connect ((gesture, n, px, py) => {
+            var popup = reference.get () as Gtk.Popover;
+            if (popup != null && gesture.get_current_event ().get_surface () != popup.get_surface ()) {
+                popup.popdown ();
+            }
+        });
     }
 
     private static void copy_message (Gtk.Button button) {

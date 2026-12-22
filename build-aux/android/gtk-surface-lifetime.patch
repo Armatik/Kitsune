@@ -1,0 +1,67 @@
+diff --git a/gdk/android/gdkandroidsurface.c b/gdk/android/gdkandroidsurface.c
+index b0ee4bb..694cc6c 100644
+--- a/gdk/android/gdkandroidsurface.c
++++ b/gdk/android/gdkandroidsurface.c
+@@ -294,4 +294,18 @@ gdk_android_surface_handle_map (GdkAndroidSurface *self)
+ }
+
++static void
++gdk_android_surface_untrack_frame_clock (GdkAndroidSurface *self)
++{
++  if (!self->visible_node)
++    return;
++
++  GdkAndroidDisplay *display = GDK_ANDROID_DISPLAY (gdk_surface_get_display (GDK_SURFACE (self)));
++  display->visible_surfaces = g_list_delete_link (display->visible_surfaces, self->visible_node);
++  self->visible_node = NULL;
++  if (!display->visible_surfaces && display->choreographer_source)
++    gdk_android_choreographer_source_pause (
++        (GdkAndroidChoreographerSource *) display->choreographer_source);
++}
++
+ static gboolean
+ gdk_android_surface_eventloop_idle (GdkAndroidSurfaceOnVisibilityData *data)
+@@ -336,10 +350,13 @@ gdk_android_surface_eventloop_idle (GdkAndroidSurfaceOnVisibilityData *data)
+         }
+
+-      GdkAndroidDisplay *display = GDK_ANDROID_DISPLAY (gdk_surface_get_display (surface));
+-      display->visible_surfaces = g_list_prepend (display->visible_surfaces, self);
+-      self->visible_node = display->visible_surfaces;
+-      if (display->visible_surfaces->next == NULL && display->choreographer_source)
+-        gdk_android_choreographer_source_unpause (
+-            (GdkAndroidChoreographerSource *) display->choreographer_source);
++      if (!self->visible_node && !gdk_surface_is_destroyed (surface))
++        {
++          GdkAndroidDisplay *display = GDK_ANDROID_DISPLAY (gdk_surface_get_display (surface));
++          display->visible_surfaces = g_list_prepend (display->visible_surfaces, self);
++          self->visible_node = display->visible_surfaces;
++          if (display->visible_surfaces->next == NULL && display->choreographer_source)
++            gdk_android_choreographer_source_unpause (
++                (GdkAndroidChoreographerSource *) display->choreographer_source);
++        }
+     }
+   else
+@@ -367,14 +384,5 @@ gdk_android_surface_eventloop_idle (GdkAndroidSurfaceOnVisibilityData *data)
+       self->visible = old_visibility;
+
+-      GdkAndroidDisplay *display = GDK_ANDROID_DISPLAY (gdk_surface_get_display (surface));
+-      if (self->visible_node)
+-        {
+-          display->visible_surfaces = g_list_delete_link (display->visible_surfaces,
+-                                                          self->visible_node);
+-          self->visible_node = NULL;
+-          if (display->visible_surfaces == NULL && display->choreographer_source)
+-            gdk_android_choreographer_source_pause (
+-                (GdkAndroidChoreographerSource *) display->choreographer_source);
+-        }
++      gdk_android_surface_untrack_frame_clock (self);
+     }
+
+@@ -641,4 +649,7 @@ gdk_android_surface_destroy (GdkSurface *surface, gboolean foreign_destroy)
+       (*env)->CallVoidMethod (env, self->surface, gdk_android_get_java_cache ()->surface.drop);
+     }
++  /* A popup can be destroyed before its Java visibility notification.
++   * The display's frame list borrows the registry's reference. */
++  gdk_android_surface_untrack_frame_clock (self);
+   g_hash_table_remove (display->surfaces, self);
+ }
