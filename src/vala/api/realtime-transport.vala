@@ -7,6 +7,7 @@ namespace Kitsune {
 
         public abstract async void subscribe_release (int release_id,
             GLib.Object? cancellable = null) throws GLib.Error;
+        public virtual uint retry_after_seconds () { return 0; }
         public abstract void close ();
     }
 }

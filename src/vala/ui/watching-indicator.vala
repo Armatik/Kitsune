@@ -1,181 +1,78 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 namespace Kitsune {
+    // A view of one episode in a shared release snapshot. Never start a
+    // request from a card or substitute the release total for an episode.
     public class WatchingIndicator : Gtk.Box {
-        private const uint[] RECONNECT_DELAYS = {1, 2, 4, 8, 16, 30};
-
-        public RealtimeTransport transport { get; construct; }
-        public WatchingCounts? counts { get; private set; }
-        protected uint generation = 0;
-
-        private int release_id = -1;
-        private uint reconnect_attempt = 0;
-        private bool subscribed = false;
-        private bool subscribing = false;
-        private bool has_subscription = false;
-        private bool closed = false;
-        private GLib.Cancellable? subscribe_cancellable = null;
-        private GLib.Cancellable? reconnect_cancellable = null;
-        private ulong counts_handler = 0;
-        private ulong disconnected_handler = 0;
-
-        public WatchingIndicator (RealtimeTransport transport) {
-            Object (transport: transport, visible: false);
-        }
-
-        public async void watch_release (int new_release_id,
-            GLib.Object? cancellable = null) throws GLib.Error {
-            if (closed || (release_id == new_release_id && (subscribed || subscribing))) {
-                return;
+        private const string CSS = """
+            .episode-viewers {
+                min-height: 26px;
+                padding: 0 9px;
+                border-radius: 999px;
+                background-color: alpha(currentColor, 0.075);
             }
-            stop_subscription ();
-            release_id = new_release_id;
-            counts = null;
-            reconnect_attempt = 0;
-            uint current_generation = generation;
-            yield subscribe (current_generation);
-        }
-
-        public void close () {
-            if (closed) {
-                return;
+            .episode-viewers .viewers-dot {
+                min-width: 7px;
+                min-height: 7px;
+                border-radius: 50%;
+                background-color: @error_color;
             }
-            closed = true;
-            stop_subscription ();
-        }
-
-        public override void dispose () {
-            close ();
-            base.dispose ();
-        }
-
-        protected void accept_counts (uint source_generation, WatchingCounts new_counts) {
-            if (closed || source_generation != generation || !(subscribing || subscribed)) {
-                return;
+            .episode-card .episode-viewers, .player-shade .episode-viewers {
+                min-height: 28px;
+                background-color: alpha(black, 0.65);
+                color: white;
             }
-            counts = new_counts;
-            reconnect_attempt = 0;
-        }
+            .episode-card .viewers-dot, .player-shade .viewers-dot {
+                background-color: #ff6268;
+            }
+        """;
+        private static bool css_registered;
+        private Gtk.Label number;
+        public string episode_id { get; private set; }
+        public int viewer_count { get; private set; }
 
-        protected virtual async void wait_for_reconnect (uint seconds,
-            GLib.Cancellable cancellable) {
-            bool finished = false;
-            uint timeout_id = GLib.Timeout.add_seconds (seconds, () => {
-                if (!finished) {
-                    finished = true;
-                    wait_for_reconnect.callback ();
-                }
-                return GLib.Source.REMOVE;
+        public WatchingIndicator (string episode_id) {
+            Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 6, valign: Gtk.Align.CENTER,
+                accessible_role: Gtk.AccessibleRole.LABEL, visible: false);
+            if (!css_registered) {
+                var provider = new Gtk.CssProvider ();
+                provider.load_from_string (CSS);
+                Gtk.StyleContext.add_provider_for_display (
+                    Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+                css_registered = true;
+            }
+            this.episode_id = episode_id.ascii_down ();
+            add_css_class ("episode-viewers");
+            append (new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+                valign = Gtk.Align.CENTER, css_classes = { "viewers-dot" },
+                accessible_role = Gtk.AccessibleRole.PRESENTATION
             });
-            ulong cancel_handler = cancellable.cancelled.connect (() => {
-                if (!finished) {
-                    finished = true;
-                    GLib.Source.remove (timeout_id);
-                    wait_for_reconnect.callback ();
-                }
-            });
-            yield;
-            GLib.SignalHandler.disconnect (cancellable, cancel_handler);
+            number = new Gtk.Label (null) { css_classes = { "numeric", "caption-heading" } };
+            append (number);
         }
 
-        private async void subscribe (uint source_generation) {
-            if (closed || source_generation != generation || release_id < 0) {
+        public void set_episode (string id, WatchingCounts? counts) {
+            episode_id = id.ascii_down ();
+            update (counts);
+        }
+
+        public void update (WatchingCounts? counts) {
+            int value = counts != null ? counts.episodes.lookup (episode_id) : 0;
+            if (value == viewer_count) {
                 return;
             }
-            subscribing = true;
-            has_subscription = true;
-            attach_handlers (source_generation);
-            subscribe_cancellable = new GLib.Cancellable ();
-            try {
-                yield transport.subscribe_release (release_id, subscribe_cancellable);
-                if (closed || source_generation != generation) {
-                    return;
-                }
-                subscribed = true;
-                subscribing = false;
-            } catch (GLib.Error error) {
-                if (source_generation == generation) {
-                    detach_handlers ();
-                    subscribed = false;
-                    subscribing = false;
-                    counts = null;
-                }
-            }
-        }
-
-        private async void reconnect (uint source_generation, uint delay) {
-            reconnect_cancellable = new GLib.Cancellable ();
-            yield wait_for_reconnect (delay, reconnect_cancellable);
-            if (closed || source_generation != generation) {
+            viewer_count = value;
+            visible = value > 0;
+            if (!visible) {
+                number.label = "";
+                tooltip_text = null;
+                reset_property (Gtk.AccessibleProperty.LABEL);
                 return;
             }
-            yield subscribe (source_generation);
-        }
-
-        private void on_disconnected (uint source_generation) {
-            if (closed || source_generation != generation || !(subscribing || subscribed)) {
-                return;
-            }
-            if (subscribe_cancellable != null) {
-                subscribe_cancellable.cancel ();
-                subscribe_cancellable = null;
-            }
-            detach_handlers ();
-            subscribed = false;
-            subscribing = false;
-            generation++;
-            uint current_generation = generation;
-            uint delay_index = uint.min (reconnect_attempt, RECONNECT_DELAYS.length - 1);
-            reconnect_attempt++;
-            reconnect.begin (current_generation, RECONNECT_DELAYS[delay_index]);
-        }
-
-        private void attach_handlers (uint source_generation) {
-            detach_handlers ();
-            var self_reference = GLib.WeakRef (this);
-            counts_handler = transport.counts_received.connect ((new_counts) => {
-                var self = self_reference.get () as WatchingIndicator;
-                if (self != null) {
-                    self.accept_counts (source_generation, new_counts);
-                }
-            });
-            disconnected_handler = transport.disconnected.connect (() => {
-                var self = self_reference.get () as WatchingIndicator;
-                if (self != null) {
-                    self.on_disconnected (source_generation);
-                }
-            });
-        }
-
-        private void detach_handlers () {
-            if (counts_handler != 0) {
-                GLib.SignalHandler.disconnect (transport, counts_handler);
-                counts_handler = 0;
-            }
-            if (disconnected_handler != 0) {
-                GLib.SignalHandler.disconnect (transport, disconnected_handler);
-                disconnected_handler = 0;
-            }
-        }
-
-        private void stop_subscription () {
-            generation++;
-            if (subscribe_cancellable != null) {
-                subscribe_cancellable.cancel ();
-                subscribe_cancellable = null;
-            }
-            if (reconnect_cancellable != null) {
-                reconnect_cancellable.cancel ();
-                reconnect_cancellable = null;
-            }
-            detach_handlers ();
-            subscribed = false;
-            subscribing = false;
-            counts = null;
-            if (has_subscription) {
-                has_subscription = false;
-                transport.close ();
-            }
+            number.label = value.to_string ();
+            tooltip_text = GLib.ngettext ("%d person is watching this episode",
+                "%d people are watching this episode", value).printf (value);
+            update_property (Gtk.AccessibleProperty.LABEL, tooltip_text);
         }
     }
 }

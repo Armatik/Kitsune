@@ -42,7 +42,7 @@ namespace Kitsune {
                     throw new CoreError.DECODE ("Invalid episode watching count");
                 }
                 if (count > 0) {
-                    episodes[key] = (int) count;
+                    episodes[key.ascii_down ()] = (int) count;
                 }
             }
         }
