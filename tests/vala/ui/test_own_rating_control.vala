@@ -337,7 +337,7 @@ private void test_desktop_delete_requires_explicit_action () {
     own_spin_for (50);
     assert (endpoints.delete_requests == 0);
     assert (endpoints.post_requests == 0);
-    var remove = own_labeled_button (dialog, "Remove rating");
+    var remove = own_labeled_button (dialog, "Do not rate");
     assert (remove != null && remove.visible);
     assert (!remove.has_css_class ("pill"));
     assert (remove.has_css_class ("desktop-rating-remove"));
@@ -406,7 +406,7 @@ private void test_changed_history_aborts_untracked_write () {
             release.name.main = "Another title";
             other.record (release, 6);
             var snapshot = file.load_bytes (null, null);
-            own_labeled_button (dialog, remove ? "Remove rating" : "Set rating").clicked ();
+            own_labeled_button (dialog, remove ? "Do not rate" : "Set rating").clicked ();
             assert (own_spin_until (() => !dialog.get_mapped ()));
             own_spin_for (50);
             assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
@@ -527,6 +527,18 @@ private void test_desktop_grid_late_read () {
     }
 }
 
+private void own_collect_visible_buttons (Gtk.Widget widget, GenericArray<Gtk.Button> buttons) {
+    if (!widget.get_mapped ()) {
+        return;
+    }
+    if (widget is Gtk.Button) {
+        buttons.add ((Gtk.Button) widget);
+    }
+    for (var child = widget.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        own_collect_visible_buttons (child, buttons);
+    }
+}
+
 private void test_desktop_dialog_actions_and_cancel () {
     try {
         var endpoints = new OwnRatingControlEndpoints ();
@@ -535,11 +547,34 @@ private void test_desktop_dialog_actions_and_cancel () {
         assert (own_spin_until (() => own_has_label (control, "7")));
         own_open_editor (control);
         var dialog = own_editor_dialog ();
-        var header = own_find_descendant (dialog, typeof (Adw.HeaderBar));
-        assert (header != null && dialog.title == "Rate title");
-        var confirm = own_labeled_button (header, "Set rating");
-        var cancel = own_labeled_button (header, "Cancel");
-        assert (confirm != null && cancel != null && confirm.has_css_class ("suggested-action"));
+        var editor = dialog.child;
+        var header = own_find_descendant (editor, typeof (Adw.HeaderBar)) as Adw.HeaderBar;
+        var split = own_find_descendant (editor, typeof (Adw.NavigationSplitView)) as Adw.NavigationSplitView;
+        assert (header != null && !header.show_title && split != null);
+        assert (dialog.title == null || dialog.title == "");
+        assert (own_spin_until (() => header.get_mapped () && split.sidebar.get_width () > 0));
+        var buttons = new GenericArray<Gtk.Button> ();
+        own_collect_visible_buttons (header, buttons);
+        assert (buttons.length == 1 && own_labeled_button (header, "Cancel") == null);
+        var close = buttons.get (0);
+        var confirm = own_labeled_button (editor, "Set rating");
+        var remove = own_labeled_button (editor, "Do not rate");
+        assert (confirm != null && confirm.has_css_class ("suggested-action") && confirm.has_css_class ("pill"));
+        assert (remove != null && !remove.has_css_class ("pill") && !remove.has_css_class ("flat"));
+        assert (confirm.is_ancestor (split.sidebar) && remove.is_ancestor (split.sidebar));
+        Graphene.Rect pane, grid, secondary, primary, cross;
+        assert (split.sidebar.compute_bounds (editor, out pane));
+        assert (pane.origin.y == 0 && pane.size.height == editor.get_height ());
+        assert (close.compute_bounds (editor, out cross));
+        assert (cross.origin.x > editor.get_width () - 60 && cross.origin.y < 24);
+        assert (own_score_button (dialog, 1).get_parent ().compute_bounds (editor, out grid));
+        assert (remove.compute_bounds (editor, out secondary));
+        assert (confirm.compute_bounds (editor, out primary));
+        assert (grid.origin.y + grid.size.height < secondary.origin.y);
+        assert (secondary.origin.x == grid.origin.x && secondary.size.width == grid.size.width);
+        assert (secondary.origin.y + secondary.size.height < primary.origin.y);
+        assert (primary.size.width >= secondary.size.width && primary.origin.y + primary.size.height <= pane.size.height);
+        assert (primary.origin.y + primary.size.height >= pane.size.height - 24);
         assert (dialog.get_default_widget () == confirm);
         assert (own_spin_until (() => dialog.get_focus () == own_score_button (dialog, 7)));
         var placeholder = own_find_named (dialog, "desktop-poster-placeholder");
@@ -547,7 +582,7 @@ private void test_desktop_dialog_actions_and_cancel () {
         own_score_button (dialog, 10).clicked ();
         assert (own_find_named (dialog, "desktop-rating-current").has_css_class ("own-rating-perfect"));
         assert (own_has_label (control, "7"));
-        cancel.clicked ();
+        close.clicked ();
         assert (own_spin_until (() => !dialog.get_mapped ()));
         assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
         own_open_editor (control);
@@ -585,11 +620,15 @@ private void test_desktop_short_window_keeps_actions_in_view () {
         assert (!(dialog.child is Gtk.ScrolledWindow));
         var current = own_find_named (dialog, "desktop-rating-current") as Gtk.Label;
         assert (current != null && current.label == "5");
-        assert (!own_labeled_button (dialog, "Remove rating").visible);
+        var skip = own_labeled_button (dialog, "Do not rate");
+        assert (skip != null && skip.visible && skip.sensitive);
         own_score_button (dialog, 9).clicked ();
         var confirm = own_labeled_button (dialog, "Set rating");
         assert (own_spin_until (() => own_inside (confirm, editor) &&
-            own_inside (own_score_button (dialog, 10), editor)));
+            own_inside (skip, editor) && own_inside (own_score_button (dialog, 10), editor)));
+        skip.clicked ();
+        assert (own_spin_until (() => !dialog.get_mapped ()));
+        assert (own_has_label (control, "—"));
         assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
         window.destroy ();
     } catch (Error error) {
@@ -1116,7 +1155,7 @@ private void test_write_cannot_repopulate_cleared_history () {
         var window = own_show (control, 1000);
         assert (own_spin_until (() => own_has_label (control, "7")));
         own_open_editor (control);
-        own_labeled_button (own_editor_dialog (), "Remove rating").clicked ();
+        own_labeled_button (own_editor_dialog (), "Do not rate").clicked ();
         assert (own_spin_until (() => endpoints.delete_requests == 1));
         assert (history.state_for (42) == Kitsune.RatingState.PENDING);
         history.clear_all ();
@@ -1287,7 +1326,7 @@ private void test_open_desktop_editor_follows_offline_state () {
     own_open_editor (control);
     var dialog = own_editor_dialog ();
     var confirm = own_labeled_button (dialog, "Set rating");
-    var remove = own_labeled_button (dialog, "Remove rating");
+    var remove = own_labeled_button (dialog, "Do not rate");
     assert (own_summary_button (control).sensitive);
     assert (confirm.sensitive && remove.sensitive);
 
