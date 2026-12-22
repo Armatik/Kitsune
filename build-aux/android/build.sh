@@ -62,6 +62,8 @@ cp -ru /source/build-aux/android project/build-aux/
 cd project
 aux=/work/cassette/build-aux/android
 cp "$aux"/subprojects/{glib-networking,json-glib,libpsl,libsoup,nghttp2,sqlite3}.wrap subprojects/
+# Avoid Pango’s full checkout of the FreeType Git history.
+cp build-aux/android/freetype2.wrap subprojects/
 cp "$aux"/vapi/* vapi/
 ln -sfn ../openssl openssl
 pw=/work/pixiewood/pixiewood
