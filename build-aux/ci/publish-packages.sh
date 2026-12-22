@@ -1,12 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
-: "${ALT_PACKAGE_TOKEN:?Set a Forgejo token with write:package}"
+: "${REGISTRY_TOKEN:?Set a Forgejo token with write:package}"
 owner=$GITHUB_REPOSITORY_OWNER
 repo=${GITHUB_REPOSITORY#*/}
 server=$GITHUB_SERVER_URL
 registry="$server/api/packages/$owner"
-auth=(--silent --show-error --user "$owner:$ALT_PACKAGE_TOKEN")
+auth=(--silent --show-error --user "$owner:$REGISTRY_TOKEN")
 
 # Forgejo links all versions of a package to the same repository.
 link_package() {
@@ -75,7 +75,7 @@ host=${server#https://}
 image=${app,,}-x86_64-$CHANNEL
 credentials=$(mktemp -d)
 trap 'rm -rf "$credentials"' EXIT
-printf '%s' "$ALT_PACKAGE_TOKEN" | skopeo login --authfile "$credentials/auth.json" \
+printf '%s' "$REGISTRY_TOKEN" | skopeo login --authfile "$credentials/auth.json" \
     --username "$owner" --password-stdin "$host"
 skopeo copy --preserve-digests --dest-authfile "$credentials/auth.json" \
     "$archive" "docker://$host/${owner,,}/$image:$CHANNEL"

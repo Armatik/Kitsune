@@ -28,7 +28,7 @@ future updates. Encode each store as single-line Base64 in its secret.
 | ANDROID_DEVEL_KEYSTORE_PASSWORD | Devel store password |
 | ANDROID_RELEASE_KEYSTORE_BASE64 | Stable signing store |
 | ANDROID_RELEASE_KEYSTORE_PASSWORD | Stable store password |
-| ALT_PACKAGE_TOKEN | Token of the package owner with `write:package` |
+| REGISTRY_TOKEN | Existing [profile secret](https://altlinux.space/user/settings/actions/secrets) with `write:package` |
 
 Only the signing step for the selected channel receives its key. A missing
 key stops publication of the pair. Release creation uses the
