@@ -126,7 +126,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             composer.comment_created.connect (on_comment_created);
             content.prepend (composer);
         }
-        refresh ();
+        reset_page ();
         update_offline_state ();
     }
 
@@ -162,6 +162,17 @@ public class Kitsune.CommentsSection : Gtk.Box {
         if (disposed) {
             return;
         }
+        // Keep the focused editor and its input context rooted while
+        // refreshing this session. Only an account change resets all rows.
+        if (roots.length > 0) {
+            initial_load_pending = true;
+            reconcile_first_page ();
+        } else {
+            reset_page ();
+        }
+    }
+
+    private void reset_page () {
         cancel_request ();
         roots.remove_range (0, roots.length);
         consumed_cursors.remove_all ();

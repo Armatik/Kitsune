@@ -1338,6 +1338,39 @@ private bool editor_key (Gtk.Widget widget, uint key, Gdk.ModifierType state = 0
     assert_not_reached ();
 }
 
+private void test_first_reply_immediate_dismissal () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "First");
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        var page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        var tab = new Gtk.Button.with_label ("Comments");
+        page.append (tab);
+        page.append (section);
+        var window = new Gtk.Window () { default_width = 390, default_height = 660, child = page };
+        // The first input method on a release belongs to the reply, not
+        // necessarily the permanent comment field above the list.
+        window.set_focus (tab);
+        window.present ();
+        assert (spin_until (() => find_button_widget (section, "Reply") != null && page.get_mapped ()));
+        var button = find_button_widget (section, "Reply");
+        assert (spin_until (() => button.get_height () > 0 && window.get_focus () == tab));
+        button.clicked ();
+        var reply = comment_input (section, true);
+        assert (reply != null && reply.get_mapped () && window.get_focus () == reply);
+        reply.buffer.text = "Draft";
+        assert (editor_key (reply, Gdk.Key.Escape));
+        // Process any pending input-method events after removal.
+        spin_for (120);
+        assert (comment_input (section, true) == null && window.get_focus () == button);
+        assert (endpoints.create_requests == 0);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 private void test_multiline_draft_and_reply_dismissal () {
     try {
         var endpoints = new CommentsEndpoints ();
@@ -1366,10 +1399,14 @@ private void test_multiline_draft_and_reply_dismissal () {
         var reply_box = reply.get_ancestor (typeof (Kitsune.CommentComposer));
         var spoiler = find_check_button (reply_box, "Spoiler");
         spoiler.active = true;
+        int unmaps = 0;
+        reply.unmap.connect (() => { unmaps++; });
         endpoints.first_page = one_page ("root-uuid", "fresh text");
         section.refresh ();
+        assert (window.get_focus () == reply && reply.get_mapped ());
         assert (spin_until (() => has_text (section, "fresh text")));
         assert (main.buffer.text == text && comment_input (section, true) == reply);
+        assert (window.get_focus () == reply && unmaps == 0);
         assert (reply.buffer.text == "private\nreply" && spoiler.active);
         var cancel = find_type (reply_box, typeof (Gtk.Button)) as Gtk.Button;
         assert (cancel != null && cancel.tooltip_text == "Cancel reply");
@@ -1577,6 +1614,7 @@ public int main (string[] args) {
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
+    Test.add_func ("/comments/first-reply-immediate-dismissal", test_first_reply_immediate_dismissal);
     Test.add_func ("/comments/loading-empty-composer", test_loading_empty_and_composer);
     Test.add_func ("/comments/roots-replies-order-markup", test_roots_replies_order_and_markup);
     Test.add_func ("/comments/cursor-and-replies", test_cursor_in_flight_guard_and_reply_loading);

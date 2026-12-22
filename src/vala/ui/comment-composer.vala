@@ -71,7 +71,6 @@ public class Kitsune.CommentComposer : Gtk.Box {
         editor = new Gtk.TextView () {
             wrap_mode = Gtk.WrapMode.WORD_CHAR,
             accepts_tab = false,
-            input_hints = Gtk.InputHints.SPELLCHECK | Gtk.InputHints.WORD_COMPLETION,
             top_margin = 4, bottom_margin = 4, left_margin = 2, right_margin = 2
         };
         editor.update_property (Gtk.AccessibleProperty.LABEL, title);
@@ -117,9 +116,16 @@ public class Kitsune.CommentComposer : Gtk.Box {
         add_controller (focus);
         editor.buffer.changed.connect (on_changed);
         scroll.vadjustment.changed.connect (queue_text_resize);
-        editor.map.connect (queue_text_resize);
+        editor.map.connect (on_editor_mapped);
         offline_handler = client.transport.notify["offline"].connect (update_sensitivity);
         on_changed ();
+    }
+
+    private void on_editor_mapped () {
+        // Set hints once the text view has an input client. On Wayland this
+        // lets GTK initialize text input before the first short-lived reply.
+        editor.input_hints = Gtk.InputHints.SPELLCHECK | Gtk.InputHints.WORD_COMPLETION;
+        queue_text_resize ();
     }
 
     private bool current_session () {
