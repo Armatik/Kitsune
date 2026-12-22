@@ -66,6 +66,21 @@ private Gtk.Widget? actions_link (Adw.AboutDialog dialog, string label, string u
     return actions_link_in (dialog, label, uri);
 }
 
+private string actions_roster (Gtk.Widget widget) {
+    string result = "";
+    var group = widget as Adw.PreferencesGroup;
+    var row = widget as Adw.ActionRow;
+    if (group != null && (group.title == "I League" || group.title == "Academy")) {
+        result = "/" + group.title;
+    } else if (row != null && (row.title == "First" || row.title == "Second" || row.title == "Third")) {
+        result = "/" + row.title;
+    }
+    for (var child = widget.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        result += actions_roster (child);
+    }
+    return result;
+}
+
 private bool actions_open_about_page_in (Gtk.Widget root, string page) {
     var actionable = root as Gtk.Actionable;
     if (actionable != null && actionable.action_name == "navigation.push" &&
@@ -203,28 +218,35 @@ private void exercise_application (Kitsune.ValaApplication app) {
     assert (about.version == "2.0.0");
     assert (about.developer_name == "Armatik");
     assert (about.license_type == Gtk.License.GPL_3_0);
-    assert (about.website == "https://altlinux.space/alt-gnome/Kitsune");
-    assert (about.issue_url == "https://altlinux.space/alt-gnome/Kitsune/issues");
+    assert (about.website == "https://altlinux.space/armatik/Kitsune");
+    assert (about.issue_url == "https://altlinux.space/armatik/Kitsune/issues");
     assert (about.comments == "Libadwaita client for watching anime from AniLiberty");
     assert (actions_open_about_page_in (about, "details"));
     assert (actions_spin_until (() =>
         actions_link (about, "Telegram Channel", "https://t.me/kitsune_linux") != null));
     assert (actions_link (about, "Telegram Channel", "https://t.me/kitsune_linux") != null);
-    assert (actions_link (about, "Telegram Chat", "https://t.me/kitsune_linux_chat") != null);
-    assert (actions_link (about, "AniLiberty Website", "https://anilibria.top") != null);
-    assert (actions_link (about, "AniLiberty Telegram", "https://t.me/anilibria") != null);
-    assert (actions_link (about, "AniLiberty VK", "https://vk.com/anilibria") != null);
+    assert (about.support_url == "https://t.me/kitsune_linux_chat");
     var about_navigation = actions_find_in (about, typeof (Adw.NavigationView)) as Adw.NavigationView;
     assert (about_navigation != null);
     about_navigation.pop ();
     assert (actions_open_about_page_in (about, "acknowledgements"));
     assert (actions_spin_until (() =>
-        actions_link (about, "AniLiberty API", "https://anilibria.top/api/docs/v1") != null));
+        actions_link (about, "AniLiberty API", "https://aniliberty.top/api/docs/v1") != null));
+    assert (actions_link (about, "AniLiberty Website", "https://aniliberty.top") != null);
+    assert (actions_link (about, "Telegram", "https://t.me/aniliberty_tv") != null);
+    assert (actions_link (about, "VK", "https://vk.com/aniliberty") != null);
+    assert (actions_link (about, "Technical support", "https://t.me/Libria911Bot") != null);
+    assert (actions_link (about, "Support AniLiberty", "https://aniliberty.top/support") != null);
+    assert (actions_spin_until (() => actions_roster (about) == "/I League/First/Second/Academy/Third"));
+    assert (actions_link (about, "Fake", "https://example.invalid") == null);
+    about_navigation.pop ();
+    assert (actions_open_about_page_in (about, "legal"));
     about.close ();
     assert (actions_spin_until (() => actions_find (window, typeof (Adw.AboutDialog)) == null));
     app.activate_action ("about", null);
     var reopened = actions_find (window, typeof (Adw.AboutDialog)) as Adw.AboutDialog;
     assert (reopened != null && reopened != about);
+    assert (actions_roster (reopened) == "/I League/First/Second/Academy/Third");
     reopened.close ();
     assert (actions_spin_until (() => actions_find (window, typeof (Adw.AboutDialog)) == null));
 
@@ -267,6 +289,7 @@ private void test_application_preferences_about_and_cache_scopes () {
     });
     assert (app.run ({}) == 0);
     app.disconnect (startup);
+    assert (actions_count_path (server, "GET", "/teams/users") == 1);
     assert (actions_spin_until (() => window.get () == null));
     server.server.remove_handler (null);
 }

@@ -96,6 +96,16 @@ namespace Kitsune {
             return releases;
         }
 
+        public async GLib.List<ProjectMember> get_project_members (GLib.Object? cancellable = null) throws ApiError {
+            var response = yield read_json ("/teams/users?include=nickname,sort_order,team",
+                cancellable, RequestIdentity.ANONYMOUS);
+            try {
+                return ProjectMember.from_json (require_body (response.body));
+            } catch (CoreError error) {
+                throw new ApiError.DECODE (error.message);
+            }
+        }
+
         public async Genre[] get_genres (GLib.Object? cancellable = null) throws ApiError {
             var response = yield read_json ("/anime/genres", cancellable, RequestIdentity.ANONYMOUS);
             var body = require_body (response.body);

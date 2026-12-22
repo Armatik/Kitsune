@@ -135,6 +135,16 @@ internal class ApiTestServer : Object {
             }
             return;
         }
+        if (path == "/teams/users") {
+            respond (message, 200, "application/json", """[
+                {"nickname":"Third","team":{"title":"Academy","sort_order":6}},
+                {"nickname":"Second","sort_order":2,"team":{"title":"I League","sort_order":1}},
+                {"nickname":"First","sort_order":1,"team":{"title":"I League","sort_order":1}},
+                {"nickname":"Fake https://example.invalid","team":{"title":"Academy","sort_order":6}},
+                {"team":null}
+            ]""".data);
+            return;
+        }
         if (path == "/anime/genres") {
             respond (message, 200, "application/json", genres_response.data);
             return;

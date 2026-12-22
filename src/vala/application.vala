@@ -53,6 +53,9 @@ public class Kitsune.ValaApplication : Adw.Application {
     private Kitsune.Window? main_window = null;
     private Adw.AboutDialog? active_about_dialog = null;
 
+    private GLib.List<ProjectMember> project_members;
+    private bool loading_members;
+
     public ValaApplication () {
         Object (application_id: Kitsune.ApplicationProfile.ID);
     }
@@ -115,19 +118,66 @@ public class Kitsune.ValaApplication : Adw.Application {
             version = "2.0.0",
             developer_name = "Armatik",
             license_type = Gtk.License.GPL_3_0,
-            website = "https://altlinux.space/alt-gnome/Kitsune",
-            issue_url = "https://altlinux.space/alt-gnome/Kitsune/issues",
+            website = "https://altlinux.space/armatik/Kitsune",
+            support_url = "https://t.me/kitsune_linux_chat",
+            issue_url = "https://altlinux.space/armatik/Kitsune/issues",
             comments = _("Libadwaita client for watching anime from AniLiberty")
         };
         dialog.add_link (_("Telegram Channel"), "https://t.me/kitsune_linux");
-        dialog.add_link (_("Telegram Chat"), "https://t.me/kitsune_linux_chat");
-        dialog.add_link (_("AniLiberty Website"), "https://anilibria.top");
-        dialog.add_link (_("AniLiberty Telegram"), "https://t.me/anilibria");
-        dialog.add_link (_("AniLiberty VK"), "https://vk.com/anilibria");
-        dialog.add_acknowledgement_section (_("Uses"), { "AniLiberty API https://anilibria.top/api/docs/v1" });
+        dialog.add_acknowledgement_section ("AniLiberty", {
+            _("AniLiberty Website") + " https://aniliberty.top",
+            "Telegram https://t.me/aniliberty_tv",
+            "VK https://vk.com/aniliberty",
+            _("Support AniLiberty") + " https://aniliberty.top/support",
+            _("Technical support") + " https://t.me/Libria911Bot",
+            "AniLiberty API https://aniliberty.top/api/docs/v1"
+        });
+        dialog.add_legal_section (_("AniLiberty content"), null, Gtk.License.CUSTOM,
+            _("Kitsune is an unofficial client. Its software license does not cover the videos, artwork or descriptions provided through AniLiberty. AniLiberty makes these materials available for private viewing at home only."));
         active_about_dialog = dialog;
+        if (project_members != null) {
+            add_project_members (dialog);
+        } else if (!loading_members && api_transport != null && !api_transport.offline) {
+            load_project_members.begin ();
+        }
         dialog.closed.connect (on_about_closed);
         dialog.present (active_window ?? main_window);
+    }
+
+    private async void load_project_members () {
+        loading_members = true;
+        try {
+            var client = new ApiClient.background (api_transport);
+            project_members = yield client.get_project_members ();
+            if (active_about_dialog != null) {
+                add_project_members (active_about_dialog);
+            }
+        } catch (ApiError error) {
+            debug ("Unable to load AniLiberty acknowledgements: %s", error.message);
+        } finally {
+            loading_members = false;
+        }
+    }
+
+    private void add_project_members (Adw.AboutDialog dialog) {
+        string? league = null;
+        string[] names = {};
+        foreach (var member in project_members) {
+            // AdwAboutDialog interprets URLs and angle brackets as contact links.
+            string name = member.nickname;
+            if (name.contains ("http://") || name.contains ("https://") || name.contains ("<")) {
+                continue;
+            }
+            if (league != null && league != member.league) {
+                dialog.add_acknowledgement_section (league, names);
+                names = {};
+            }
+            league = member.league;
+            names += name;
+        }
+        if (league != null) {
+            dialog.add_acknowledgement_section (league, names);
+        }
     }
 
     private void on_about_closed (Adw.Dialog dialog) {

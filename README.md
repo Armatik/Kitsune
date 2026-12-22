@@ -4,13 +4,13 @@
 
 <h1 align="center">Kitsune</h1>
 
-<p align="center">Libadwaita client for watching anime from <a href="https://anilibria.top">AniLiberty</a></p>
+<p align="center">Libadwaita client for watching anime from <a href="https://aniliberty.top">AniLiberty</a></p>
 
 <p align="center">
   <a href="https://altlinux.space/alt-gnome/Kitsune/src/branch/main/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="License"></a>
 </p>
 
-> Kitsune is an unofficial client. All content (catalog, descriptions, and subtitles) is provided in Russian by the [AniLiberty](https://anilibria.top) team through their public API.
+> Kitsune is an unofficial client. All content (catalog, descriptions, and subtitles) is provided in Russian by the [AniLiberty](https://aniliberty.top) team through their public API.
 
 ## Features
 
@@ -155,12 +155,13 @@ meson compile -C _build kitsune-update-po    # Update translation files
 
 ## AniLiberty
 
-Kitsune is powered by content from the [AniLiberty](https://anilibria.top) team — a non-commercial project dedicated to translating and dubbing anime.
+Kitsune is powered by content from the [AniLiberty](https://aniliberty.top) team — a non-commercial project dedicated to translating and dubbing anime.
 
-- [Website](https://anilibria.top)
-- [Telegram](https://t.me/anilibria)
-- [VK](https://vk.com/anilibria)
-- [API documentation](https://anilibria.top/api/docs/v1)
+- [Website](https://aniliberty.top)
+- [Telegram](https://t.me/aniliberty_tv)
+- [VK](https://vk.com/aniliberty)
+- [Support AniLiberty](https://aniliberty.top/support)
+- [API documentation](https://aniliberty.top/api/docs/v1)
 
 ## License
 

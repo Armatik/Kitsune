@@ -1,5 +1,9 @@
 # TODO
 
+## Kitsune website
+
+- [ ] Once the Kitsune site is live, set the About dialog website and support URL to its homepage and support page. Keep the community chat available in Details.
+
 ## Android phone
 
 - [ ] Review the [phone test results and proposals](build-aux/android/phone-review.md) before changing shared styles or player controls.
