@@ -42,19 +42,13 @@ namespace Kitsune {
         }
 
         public override void refresh () {
-            cancel_fetch ();
             page = 0;
             last_page = 1;
-            loading = false;
-            reached_end = false;
-            grid.clear ();
-            load_next_page ();
+            retry ();
         }
 
         public override void retry () {
             grid.clear_error ();
-            loading = false;
-            reached_end = false;
             load_next_page ();
         }
 
@@ -73,16 +67,16 @@ namespace Kitsune {
                 show_end ();
                 return;
             }
-            loading = true;
-            page++;
-            grid.set_spinner_visible (true);
             cancel_fetch ();
+            loading = true;
+            reached_end = false;
+            grid.set_spinner_visible (true);
             uint generation = fetch_generation;
             var cancellable = new GLib.Cancellable ();
             fetch_cancellable = cancellable;
             var filters = new CatalogFilters ();
             filters.genre_ids = { genre.id };
-            client.get_catalog_filtered.begin (page, PAGE_SIZE, filters, cancellable,
+            client.get_catalog_filtered.begin (page + 1, PAGE_SIZE, filters, cancellable,
                 make_catalog_callback (this, generation));
         }
 
@@ -95,19 +89,30 @@ namespace Kitsune {
                     return;
                 }
                 view.fetch_cancellable = null;
-                view.loading = false;
                 try {
                     var response = view.client.get_catalog_filtered.end (result);
+                    if (response.meta.current_page != view.page + 1) {
+                        throw new ApiError.DECODE ("Unexpected genre page");
+                    }
+                    // Commit pagination and replace the old first page only
+                    // after the response has passed decoding and validation.
+                    if (view.page == 0) {
+                        view.grid.clear ();
+                    }
+                    view.page++;
                     view.last_page = response.meta.last_page;
                     foreach (var release in response.releases) {
                         view.grid.append_child (new ReleaseCard (release, view.image_loader, null, view.library));
                     }
+                    view.grid.set_spinner_visible (false);
                     if (view.page >= view.last_page) {
                         view.show_end ();
                     }
                 } catch (GLib.Error error) {
-                    view.page = int.max (0, view.page - 1);
+                    view.reached_end = true;
                     view.grid.show_error ();
+                } finally {
+                    view.loading = false;
                 }
             };
         }
@@ -125,6 +130,8 @@ namespace Kitsune {
         }
 
         public override void cancel_fetch () {
+            loading = false;
+            reached_end = true;
             fetch_generation++;
             if (fetch_cancellable != null) {
                 fetch_cancellable.cancel ();

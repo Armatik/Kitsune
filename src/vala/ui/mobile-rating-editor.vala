@@ -49,23 +49,24 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     public signal void dismiss_requested ();
 
     private Release release;
-    private ImageLoader image_loader;
     private int? selected_score;
     private int programmatic_target = -1;
     private int? initial_score;
+    private bool previewing;
+    private bool initial_scroll_pending = true;
     private Adw.Carousel carousel;
     private Gtk.Picture poster;
     private CardAmbilight ambilight;
     private GLib.GenericArray<Gtk.Button> score_buttons = new GLib.GenericArray<Gtk.Button> ();
     private Gtk.Button confirm;
     private GLib.Cancellable poster_cancellable = new GLib.Cancellable ();
+    private bool server_actions_available = true;
     private bool disposed = false;
 
     public MobileRatingEditor (Release release, ImageLoader image_loader, int? own_score) {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8,
             margin_top: 0, margin_bottom: 16, vexpand: true, focusable: true);
         this.release = release;
-        this.image_loader = image_loader;
         initial_score = own_score;
         selected_score = own_score;
         if (!css_registered) {
@@ -139,7 +140,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         render_selection ();
         carousel.scroll_to (score_buttons.get (selected_score ?? 0).get_parent (), false);
         install_input ();
-        load_poster.begin ();
+        load_poster (image_loader, release, ambilight, poster_cancellable);
     }
 
     private Gtk.Widget release_summary () {
@@ -189,22 +190,48 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         return column;
     }
 
-    private async void load_poster () {
+    private static void load_poster (ImageLoader loader, Release release, CardAmbilight lights, Cancellable cancel) {
         string? url = release.poster != null && release.poster.length > 0
             ? release.poster
             : release.poster_preview;
         if (url == null || url.length == 0) {
             return;
         }
-        var weak_editor = GLib.WeakRef (this);
-        var texture = yield image_loader.load_with (url, poster_cancellable);
-        var target = weak_editor.get () as MobileRatingEditor;
-        if (target == null || target.disposed || poster_cancellable.is_cancelled ()) {
-            return;
+        var reference = WeakRef (lights);
+        loader.load_with.begin (url, cancel, (source, result) => {
+            var texture = loader.load_with.end (result);
+            var target = reference.get () as CardAmbilight;
+            if (target != null && texture != null && !cancel.is_cancelled ()) {
+                target.set_paintable (texture);
+            }
+        });
+    }
+
+    internal void set_confirmed_score (int? score) {
+        initial_score = score;
+        if (!previewing && selected_score != score) {
+            selected_score = score;
+            render_selection ();
+            if (!initial_scroll_pending) {
+                carousel.scroll_to (initial_focus ().get_parent (), false);
+            }
+        } else {
+            update_confirm_sensitivity ();
         }
-        if (texture != null) {
-            target.ambilight.set_paintable (texture);
-        }
+    }
+
+    public void set_server_actions_available (bool available) {
+        server_actions_available = available;
+        update_confirm_sensitivity ();
+    }
+
+    internal Gtk.Widget initial_focus () {
+        return score_buttons.get (selected_score ?? 0);
+    }
+
+    private void update_confirm_sensitivity () {
+        bool local_dismiss = selected_score == null && initial_score == null;
+        confirm.sensitive = server_actions_available || local_dismiss;
     }
 
     private void render_selection () {
@@ -236,6 +263,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             confirm.add_css_class ("suggested-action");
         }
         render_scale ();
+        update_confirm_sensitivity ();
     }
 
     private void render_scale () {
@@ -266,6 +294,8 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     }
 
     private void select_preview (int score) {
+        previewing = true;
+        initial_scroll_pending = false;
         int target = score.clamp (0, 10);
         programmatic_target = target;
         selected_score = target == 0 ? null : (int?) target;
@@ -274,11 +304,16 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     }
 
     private void on_page_changed (uint index) {
+        if (initial_scroll_pending) {
+            return;
+        }
         if (programmatic_target >= 0) {
             if ((int) index != programmatic_target) {
                 return;
             }
             programmatic_target = -1;
+        } else if ((int) index != (selected_score ?? 0)) {
+            previewing = true;
         }
         if (index == 0) {
             selected_score = null;
@@ -290,6 +325,21 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
 
     private static void connect_carousel (MobileRatingEditor editor, Adw.Carousel carousel) {
         var weak_editor = GLib.WeakRef (editor);
+        // Opening a bottom sheet may reset the page during its first
+        // allocation. Restore it once the carousel has a size, unless the
+        // user has already chosen a different preview.
+        carousel.add_tick_callback ((widget, clock) => {
+            var target = weak_editor.get () as MobileRatingEditor;
+            if (target == null || target.disposed || !target.initial_scroll_pending) {
+                return Source.REMOVE;
+            }
+            if (widget.get_allocated_width () == 0) {
+                return Source.CONTINUE;
+            }
+            target.initial_scroll_pending = false;
+            target.carousel.scroll_to (target.initial_focus ().get_parent (), false);
+            return Source.REMOVE;
+        });
         carousel.page_changed.connect ((index) => {
             var target = weak_editor.get () as MobileRatingEditor;
             if (target != null && !target.disposed) {
@@ -321,11 +371,13 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             if (target != null && !target.disposed) {
                 if (target.selected_score == null) {
                     if (target.initial_score != null) {
-                        target.remove_requested ();
+                        if (target.server_actions_available) {
+                            target.remove_requested ();
+                        }
                     } else {
                         target.dismiss_requested ();
                     }
-                } else {
+                } else if (target.server_actions_available) {
                     target.score_confirmed (target.selected_score);
                 }
             }

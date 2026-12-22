@@ -167,6 +167,36 @@ private void test_idle_and_scan_all () {
     assert (Kitsune.AutoCollections.last_activity (999, positions) == null);
 }
 
+private void test_large_idle_scan () {
+    int count = 10000;
+    int[] ids = new int[count];
+    string[] keys = new string[count + 1];
+    var entries = new Kitsune.WatchPositionEntry[count + 1];
+    double now = 1700000000;
+    for (int i = 0; i < count; i++) {
+        ids[i] = i + 1;
+        keys[i] = "%d_1.0".printf (ids[i]);
+        entries[i] = new Kitsune.WatchPositionEntry (42, null, now - 190 * 86400);
+    }
+    // A newer episode takes precedence over all old episodes of its release.
+    keys[count] = "1_2.0";
+    entries[count] = new Kitsune.WatchPositionEntry (65, null, now - 1);
+    var tags = Kitsune.TagsStore.builtin_defaults_snapshot ();
+    tags = tags.with_tag (tags.find ("watching").with_releases (ids));
+    var positions = new Kitsune.WatchPositionsSnapshot (keys, entries);
+    int reads = 0;
+    int64 start = get_monotonic_time ();
+    var actions = Kitsune.AutoCollections.scan_all (tags, positions, now, (id) => {
+        reads++;
+        return id % 2 == 0 ? now : 0;
+    });
+    Test.message ("%d releases scanned in %.1f ms", count, (get_monotonic_time () - start) / 1000.0);
+    assert (reads == count && actions.length == count / 2 - 1);
+    foreach (var action in actions) {
+        assert (action.release_id % 2 == 1 && action.release_id != 1 && action.to_tag == "abandoned");
+    }
+}
+
 private void test_scan_store () {
     var directory = StoreTest.make_directory ();
     var target = StoreTest.data_file (directory, "auto_collections.json");
@@ -198,6 +228,7 @@ public int main (string[] args) {
     Test.add_func ("/auto-collections/first-watch", test_first_watch_triggers);
     Test.add_func ("/auto-collections/completion", test_completion_triggers);
     Test.add_func ("/auto-collections/idle-scan", test_idle_and_scan_all);
+    Test.add_func ("/auto-collections/large-idle", test_large_idle_scan);
     Test.add_func ("/auto-collections/scan-store", test_scan_store);
     return Test.run ();
 }

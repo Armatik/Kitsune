@@ -127,6 +127,16 @@
       <summary>Disable 18+ content warning</summary>
       <description>When true, posters for 18+ titles are shown without blur and the confirmation dialog is skipped when opening 18+ title pages</description>
     </key>
+    <key name="cleanup-user-id" type="i">
+      <default>0</default>
+      <summary>Account awaiting local cleanup</summary>
+      <description>The previous owner of synced data that could not be removed at sign-out. Clear this data before accepting a new session.</description>
+    </key>
+    <key name="session-logged-out" type="b">
+      <default>false</default>
+      <summary>Local sign-out was requested</summary>
+      <description>Ignore a leftover credential until an explicit sign-in succeeds, even if the secret service could not remove it.</description>
+    </key>
     <key name="last-user-id" type="i">
       <default>0</default>
       <summary>Last authenticated user id</summary>

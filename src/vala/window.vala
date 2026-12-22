@@ -86,13 +86,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private AuthDialog? active_auth_dialog = null;
     private Adw.AlertDialog? active_merge_dialog = null;
     private bool merge_counts_pending = false;
+    private bool session_pull_pending;
     private uint merge_generation = 0;
-    private bool restored_started = false;
-    private bool restored_retry_pending = false;
-    private uint64 restored_token_generation = 0;
-    private uint restored_session_generation = 0;
-    // One-shot guard for the post-initial-sync drain kick.
-    private bool merge_drain_pending = false;
+    private SessionRestorer? restorer;
     private bool periodic_sync_active = false;
     private uint periodic_sync_generation = 0;
     private bool periodic_sync_disposed = false;
@@ -172,12 +168,14 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             default_height = settings.get_int ("window-height");
         }
 
-        var provider = new Gtk.CssProvider ();
-        provider.load_from_string (NAV_CSS);
-        Gtk.StyleContext.add_provider_for_display (
-            Gdk.Display.get_default (), provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        );
+        var display = get_display ();
+        if (display.get_data<Gtk.CssProvider> ("kitsune-navigation-css") == null) {
+            var provider = new Gtk.CssProvider ();
+            provider.load_from_string (NAV_CSS);
+            Gtk.StyleContext.add_provider_for_display (display, provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+            display.set_data ("kitsune-navigation-css", provider);
+        }
 
         var search = new GLib.SimpleAction ("search", null);
         search.activate.connect (() => { on_search_clicked (); });
@@ -189,10 +187,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         shortcut_controller.scope = Gtk.ShortcutScope.MANAGED;
         shortcut_controller.add_shortcut (new Gtk.Shortcut (
             Gtk.ShortcutTrigger.parse_string ("<Control>f"),
-            new Gtk.CallbackAction (() => {
-                on_search_clicked ();
-                return true;
-            })
+            new Gtk.NamedAction ("win.search")
         ));
         add_controller (shortcut_controller);
 
@@ -222,15 +217,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         delete_tag_btn.visible = false;
 
         client.transport.network_error.connect (() => { offline_banner.revealed = true; });
-        client.transport.network_ok.connect (() => {
-            offline_banner.revealed = false;
-            if (restored_retry_pending && session != null && session.is_logged_in &&
-                !session.is_expired && session.user == null &&
-                client.transport.token_generation == restored_token_generation) {
-                restored_retry_pending = false;
-                restore_session ();
-            }
-        });
+        client.transport.network_ok.connect (() => { offline_banner.revealed = false; });
         offline_banner.revealed = client.transport.offline;
         if (settings != null) {
             string[] navbar_keys = {
@@ -263,23 +250,29 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (library != null) {
             setup_storage_banner ();
             idle_scan_active = true;
-            idle_scan_scheduler.start (30, 3600, auto_collections_tick);
+            idle_scan_scheduler.start (30, 3600, idle_scan_callback (this));
         }
         if (session != null && sync != null) {
             setup_auth_sidebar ();
+            client.transport.notify["token-generation"].connect (invalidate_merge_choice);
+            client.transport.network_ok.connect (resume_session_pull);
+            client.transport.rate_limit_ended.connect (resume_session_pull);
             session_handlers += session.logged_in.connect (on_logged_in);
             session_handlers += session.logged_out.connect (on_logged_out);
             session_handlers += session.session_expired.connect (() => {
+                invalidate_merge_choice ();
                 session_expired_banner.revealed = true;
             });
             session_handlers += session.session_restored.connect (on_session_restored);
             sync_handlers += sync.sync_complete.connect (on_sync_complete);
             sync_handlers += sync.sync_error.connect (on_sync_error);
+            restorer = new SessionRestorer (session, client.transport);
+            restorer.restored.connect (on_session_restored);
             restore_session ();
         }
         close_handler = close_request.connect (() => {
             stop_periodic_sync ();
-            invalidate_restored_session ();
+            restorer?.close ();
             invalidate_merge_choice ();
             if (close_flush_running) {
                 return true;
@@ -295,6 +288,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 destroy ();
                 return true;
             }
+            sync.cancel_background ();
             sync.flush_timecodes ();
             sync.drain_quiescent.begin ((obj, res) => {
                 bool flushed = sync.drain_quiescent.end (res);
@@ -310,56 +304,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         });
     }
 
-    // Validates a restored token (quiet PREFER_SERVER pull on success). The
-    // application starts session.initialize before constructing the window;
-    // when the token load finishes later it calls this again. A transport
-    // failure can be retried by network_ok after the in-flight attempt ends.
+    // Token loading may finish before or after the window is constructed.
     public void restore_session () {
-        if (session == null || sync == null || restored_started || !session.is_logged_in ||
-            close_flush_running || periodic_sync_disposed) {
-            return;
-        }
-        restored_started = true;
-        restored_token_generation = client.transport.token_generation;
-        uint generation = restored_session_generation;
-        var manager = session;
-        var engine = sync;
-        var window_reference = GLib.WeakRef (this);
-        manager.validate_session.begin (null, (obj, res) => {
-            User? user = null;
-            try {
-                user = manager.validate_session.end (res);
-            } catch (GLib.Error error) {
-                var window = (Window?) window_reference.get ();
-                if (window != null && generation == window.restored_session_generation &&
-                    !window.close_flush_running && !window.periodic_sync_disposed &&
-                    manager.is_logged_in && !manager.is_expired && error is ApiError &&
-                    (error.code == ApiError.TRANSPORT || error.code == ApiError.TIMEOUT)) {
-                    window.restored_started = false;
-                    window.restored_retry_pending = true;
-                }
-                return;
-            }
-            var window = (Window?) window_reference.get ();
-            if (window == null || user == null || generation != window.restored_session_generation ||
-                window.close_flush_running || window.periodic_sync_disposed || !manager.is_logged_in) {
-                return;
-            }
-            window.update_auth_sidebar ();
-            if (window.profile_view != null) {
-                window.profile_view.update_profile (user);
-            }
-            engine.pull_from_server.begin ((pull_obj, pull_res) => {
-                engine.pull_from_server.end (pull_res);
-            });
-        });
-    }
-
-    private void invalidate_restored_session () {
-        restored_session_generation++;
-        restored_started = false;
-        restored_retry_pending = false;
-        restored_token_generation = 0;
+        restorer?.start ();
     }
 
     private void setup_auth_sidebar () {
@@ -437,12 +384,14 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         // stays cancelled after close.
         var dialog = new AuthDialog (session, image_loader);
         active_auth_dialog = dialog;
-        dialog.closed.connect (() => {
-            if (active_auth_dialog == dialog) {
-                active_auth_dialog = null;
-            }
-        });
+        dialog.closed.connect (on_auth_dialog_closed);
         dialog.present (this);
+    }
+
+    private void on_auth_dialog_closed (Adw.Dialog dialog) {
+        if (active_auth_dialog == dialog) {
+            active_auth_dialog = null;
+        }
     }
 
     private void on_logged_in (User user) {
@@ -455,6 +404,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             tags_view.refresh ();
         }
         switch_tab ("profile");
+        if (sync.last_full > 0 && !sync.awaiting_import) {
+            request_session_pull ();
+            return;
+        }
+        sync.prepare_initial_import ();
         show_merge_dialog ();
     }
 
@@ -464,43 +418,52 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             return;
         }
         merge_counts_pending = true;
-        uint generation = ++merge_generation;
-        var window_reference = GLib.WeakRef (this);
-        var engine = sync;
+        request_merge_counts (this, ++merge_generation);
+    }
+
+    private static void request_merge_counts (Window owner, uint generation) {
+        var window_reference = GLib.WeakRef (owner);
+        var engine = owner.sync;
         engine.fetch_server_counts.begin ((obj, res) => {
-            var window = (Window) window_reference.get ();
-            if (window == null) {
-                return;
-            }
             var counts = engine.fetch_server_counts.end (res);
-            if (generation != window.merge_generation || !window.session.is_logged_in) {
+            var window = (Window) window_reference.get ();
+            if (window == null || generation != window.merge_generation || !window.session.is_logged_in) {
                 return;
             }
             window.merge_counts_pending = false;
-            if (counts == null) {
-                window.start_initial_sync (MergeStrategy.MERGE);
-                return;
-            }
             int server_collections = 0;
-            foreach (var count in counts.collections.get_values ()) {
-                server_collections += count;
+            if (counts != null) {
+                foreach (var count in counts.collections.get_values ()) {
+                    server_collections += count;
+                }
             }
             var snapshot = window.library.tags_snapshot ();
+            var positions = window.library.positions.snapshot ();
+            if (snapshot == null || positions == null) {
+                window.add_toast (new Adw.Toast (_("Could not read the local library")));
+                return;
+            }
             int local_favorites = snapshot.release_ids_for_tag ("favorites").length;
             int local_collections = 0;
             string[] collection_ids = { "watching", "watched", "planned", "postponed", "abandoned" };
             foreach (var tag_id in collection_ids) {
                 local_collections += snapshot.release_ids_for_tag (tag_id).length;
             }
-            if (counts.favorites == 0 && server_collections == 0 &&
-                local_favorites == 0 && local_collections == 0) {
-                window.start_initial_sync (MergeStrategy.MERGE);
+            if ((counts == null || (counts.favorites == 0 && server_collections == 0)) &&
+                !engine.awaiting_import && local_favorites == 0 && local_collections == 0 && positions.size == 0) {
+                window.request_session_pull ();
                 return;
             }
-            string body = "%s\n%s\n%s".printf (
-                _("Local: %d favorites, %d in collections").printf (local_favorites, local_collections),
-                _("Server: %d favorites, %d in collections").printf (counts.favorites, server_collections),
-                _("\"Keep server\" removes the local data"));
+            string[] details = {
+                _("Local: %d favorites, %d in collections").printf (local_favorites, local_collections)
+            };
+            if (positions.size > 0) {
+                details += _("Local watch progress will also be synced.");
+            }
+            details += counts == null ? _("Server totals are unavailable.") :
+                _("Server: %d favorites, %d in collections").printf (counts.favorites, server_collections);
+            details += _("\"Keep server\" removes the local data");
+            string body = string.joinv ("\n", details);
             var dialog = new Adw.AlertDialog (_("Sync data"), body);
             dialog.add_response ("cancel", _("Cancel"));
             dialog.add_response ("merge", _("Merge"));
@@ -557,6 +520,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     private void invalidate_merge_choice () {
         merge_generation++;
+        session_pull_pending = false;
         merge_counts_pending = false;
         var dialog = active_merge_dialog;
         active_merge_dialog = null;
@@ -570,20 +534,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             return;
         }
         var engine = sync;
-        var window_reference = GLib.WeakRef (this);
-        merge_drain_pending = true;
         engine.initial_sync.begin (strategy, null, (obj, res) => {
             engine.initial_sync.end (res);
-            var window = (Window) window_reference.get ();
-            if (window == null || !window.merge_drain_pending) {
-                return;
-            }
-            window.merge_drain_pending = false;
-            if (engine.queue_size > 0) {
-                engine.drain_ready.begin ((drain_obj, drain_res) => {
-                    engine.drain_ready.end (drain_res);
-                });
-            }
         });
     }
 
@@ -597,10 +549,31 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (tags_view != null) {
             tags_view.refresh ();
         }
-        // Expired same-user re-login: quiet PREFER_SERVER pull, no tab jump.
-        sync.pull_from_server.begin ((obj, res) => {
-            sync.pull_from_server.end (res);
-        });
+        if (sync.awaiting_import) {
+            show_merge_dialog ();
+            return;
+        }
+        request_session_pull ();
+    }
+
+    // A rate limit or connection failure while fetching server counts can
+    // prevent the first pull from starting. No sync_complete signal or
+    // periodic timer exists yet. Resume only this automatic read, never a
+    // destructive choice or a cancelled guest import.
+    private void request_session_pull () {
+        session_pull_pending = true;
+        resume_session_pull ();
+    }
+
+    private void resume_session_pull () {
+        if (!session_pull_pending || close_flush_running || periodic_sync_disposed ||
+            session.user == null || session.is_expired || client.transport.account_pending ||
+            client.transport.offline || client.transport.retry_after_seconds > 0 ||
+            sync.awaiting_import || sync.is_syncing) {
+            return;
+        }
+        session_pull_pending = false;
+        sync.pull_from_server.begin ();
     }
 
     private void start_periodic_sync () {
@@ -609,19 +582,26 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             return;
         }
         periodic_sync_active = true;
-        uint generation = ++periodic_sync_generation;
-        periodic_sync_scheduler.start (() => {
-            if (periodic_sync_disposed || generation != periodic_sync_generation ||
-                session == null || !session.is_logged_in) {
+        periodic_sync_scheduler.start (periodic_sync_callback (this, ++periodic_sync_generation));
+    }
+
+    private static PeriodicSyncCallback periodic_sync_callback (Window owner, uint generation) {
+        var reference = GLib.WeakRef (owner);
+        return () => {
+            var window = reference.get () as Window;
+            if (window == null || window.periodic_sync_disposed || generation != window.periodic_sync_generation ||
+                window.session == null || !window.session.is_logged_in) {
                 return GLib.Source.REMOVE;
             }
-            if (!sync.is_syncing) {
-                sync.initial_sync.begin (MergeStrategy.PREFER_SERVER, null, (obj, res) => {
-                    sync.initial_sync.end (res);
+            var engine = window.sync;
+            if (!engine.is_syncing && !window.merge_counts_pending && window.active_merge_dialog == null &&
+                !engine.awaiting_import) {
+                engine.pull_from_server.begin ((obj, res) => {
+                    engine.pull_from_server.end (res);
                 });
             }
             return GLib.Source.CONTINUE;
-        });
+        };
     }
 
     private void stop_periodic_sync () {
@@ -631,6 +611,14 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         }
         periodic_sync_active = false;
         periodic_sync_scheduler.stop ();
+    }
+
+    private static IdleScanCallback idle_scan_callback (Window owner) {
+        var reference = GLib.WeakRef (owner);
+        return (initial) => {
+            var window = reference.get () as Window;
+            return window != null && window.auto_collections_tick (initial);
+        };
     }
 
     private bool auto_collections_tick (bool initial) {
@@ -659,9 +647,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     private void on_logged_out () {
         stop_periodic_sync ();
-        invalidate_restored_session ();
+        restorer?.close ();
         invalidate_merge_choice ();
-        merge_drain_pending = false;
         session_expired_banner.revealed = false;
         TagCard.synced = false;
         update_auth_sidebar ();
@@ -677,15 +664,13 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void on_sync_complete (bool success) {
+        resume_session_pull ();
         start_periodic_sync ();
         update_auth_sidebar ();
         if (success && tags_view != null) {
             tags_view.refresh ();
         }
-        // No drain kick here: drain_ready emits sync_complete(true) even for
-        // an idle drain (backoff-only queue), so kicking on every completion
-        // would feed back into an unbounded drain chain. Merge replay is
-        // kicked one-shot at the MERGE initiation sites instead.
+        // SyncEngine schedules ready operations once per completed pull.
     }
 
     private void on_sync_error (string kind, int release_id, string error) {
@@ -703,6 +688,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         }
         profile_view = new ProfileView (session, sync, library, image_loader);
         profile_view.navigate_tag.connect (navigate_profile_tag);
+        profile_view.import_requested.connect (show_merge_dialog);
         content_stack.add_named (profile_view, "profile");
         profile_view.set_narrow (narrow);
         if (session.user != null) {
@@ -836,8 +822,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 css_classes = { "caption" }
             });
             button.child = box;
-            string captured = tab_id;
-            button.clicked.connect (() => { switch_tab (captured); });
+            button.set_data<string> ("kitsune-tab", tab_id);
+            button.clicked.connect (on_tab_clicked);
             narrow_tabs_box.append (button);
             narrow_tab_ids += tab_id;
             narrow_tab_buttons += button;
@@ -867,11 +853,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             foreach (var tab_id in all_narrow_tab_ids) {
                 var button = make_sheet_button (tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id),
                     NavbarRegistry.icon_for (tab_id));
-                string captured = tab_id;
-                button.clicked.connect (() => {
-                    narrow_sheet.open = false;
-                    switch_tab (captured);
-                });
+                button.set_data<string> ("kitsune-tab", tab_id);
+                button.clicked.connect (on_sheet_tab_clicked);
                 flow.append (button);
             }
             narrow_sheet_box.append (flow);
@@ -885,11 +868,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     activatable = true
                 };
                 list.append (row);
-                string captured = tab_id;
-                row.activated.connect (() => {
-                    narrow_sheet.open = false;
-                    switch_tab (captured);
-                });
+                row.set_data<string> ("kitsune-tab", tab_id);
+                row.activated.connect (on_sheet_tab_clicked);
             }
             narrow_sheet_box.append (list);
         }
@@ -901,6 +881,15 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         drag_handle_gesture = new Gtk.GestureClick ();
         drag_handle_gesture.released.connect (() => { narrow_sheet.open = true; });
         narrow_drag_handle.add_controller (drag_handle_gesture);
+    }
+
+    private void on_tab_clicked (Gtk.Widget tab) {
+        switch_tab (tab.get_data<string> ("kitsune-tab"));
+    }
+
+    private void on_sheet_tab_clicked (Gtk.Widget tab) {
+        narrow_sheet.open = false;
+        on_tab_clicked (tab);
     }
 
     private void append_sheet_menu (bool grid_style) {
@@ -1176,12 +1165,30 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         active_preferences_dialog.present (this);
     }
 
-    public void play_episode (Kitsune.Release release, Kitsune.Episode episode) {
-        if (adult_policy != null) {
-            adult_policy.with_release_access (release, () => do_play_episode (release, episode));
-            return;
+    private static void request_release_access (Window owner, Release release,
+                                                Episode? episode, bool show_release) {
+        var reference = GLib.WeakRef (owner);
+        AdultAccessCallback open = () => {
+            var window = reference.get () as Window;
+            if (window == null || window.close_flush_running) {
+                return;
+            }
+            if (show_release) {
+                window.do_show_release (release);
+            }
+            if (episode != null) {
+                window.do_play_episode (release, episode);
+            }
+        };
+        if (owner.adult_policy != null) {
+            owner.adult_policy.with_release_access (release, (owned) open);
+        } else {
+            open ();
         }
-        do_play_episode (release, episode);
+    }
+
+    public void play_episode (Kitsune.Release release, Kitsune.Episode episode) {
+        request_release_access (this, release, episode, false);
     }
 
     private void do_play_episode (Kitsune.Release release, Kitsune.Episode episode) {
@@ -1204,16 +1211,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     public void show_release (Release release) {
-        if (adult_policy != null) {
-            adult_policy.with_release_access (release, () => do_show_release (release));
-            return;
-        }
-        do_show_release (release);
+        request_release_access (this, release, null, true);
     }
 
     private void do_show_release (Release release) {
         var view = new ReleaseView (release, client, image_loader, library,
-            settings, preview_image_loader ?? image_loader, this, null, null, adult_policy);
+            settings, preview_image_loader ?? image_loader, null, null, null, adult_policy);
         view.episode_activated.connect (play_episode);
         view.related_activated.connect (show_release);
         view.genre_activated.connect (show_search_genre);
@@ -1238,15 +1241,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     public void show_release_and_play (Release release, Episode episode) {
-        if (adult_policy != null) {
-            adult_policy.with_release_access (release, () => {
-                do_show_release (release);
-                do_play_episode (release, episode);
-            });
-            return;
-        }
-        do_show_release (release);
-        do_play_episode (release, episode);
+        request_release_access (this, release, episode, true);
     }
 
     private void show_search_release (ReleaseMeta meta) {
@@ -1323,15 +1318,31 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         }
 
         try {
-            var raw = library.release_cache.get (meta.id);
+            uint64 cache_generation = library.release_cache.generation;
+            var raw = yield library.release_cache.get_async (meta.id, cancellable);
+            if (generation != _quick_play_generation || cancellable.is_cancelled ()) {
+                return;
+            }
             if (raw == null) {
-                raw = yield client.get_release_raw (meta.id.to_string (), cancellable);
+                var document = yield client.get_release_document (meta.id.to_string (), cancellable);
+                raw = document.root;
                 if (generation != _quick_play_generation || cancellable.is_cancelled ()) {
                     return;
                 }
-                library.release_cache.save (meta.id, raw);
+                try {
+                    if (cache_generation == library.release_cache.generation) {
+                        yield library.release_cache.save_async (meta.id, document, cancellable);
+                    }
+                } catch (Error error) {
+                    if (cancellable.is_cancelled ()) {
+                        return;
+                    }
+                }
             }
             var release = new Release.from_json (raw);
+            if (release.id != meta.id) {
+                throw new ApiError.DECODE ("Unexpected quick play release");
+            }
             Episode? selected = null;
             foreach (var episode in release.episodes) {
                 if (episode.ordinal == ordinal) {
@@ -1452,7 +1463,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void on_storage_recover_clicked () {
-        ConfirmationDialog.confirm (this,
+        ConfirmationDialog.confirm_for_account (this, session,
             _("Reset Library Storage?"),
             _("Corrupted library files were preserved as .corrupt backups. Resetting starts with empty favorites, watch progress, and pending sync operations, and rebuilds the episode index. Unknown future versions are left untouched. This cannot be undone."), () => {
                 bool failed = false;
@@ -1462,7 +1473,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     }
                 } catch (GLib.Error error) {
                     failed = true;
-                    GLib.warning ("Tag storage recovery failed: %s", error.message);
+                    GLib.warning ("Tag storage recovery failed (%s:%d)", error.domain.to_string (), error.code);
                 }
                 try {
                     if (!library.positions.load ().can_write) {
@@ -1470,7 +1481,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     }
                 } catch (GLib.Error error) {
                     failed = true;
-                    GLib.warning ("Watch-position recovery failed: %s", error.message);
+                    GLib.warning ("Watch-position recovery failed (%s:%d)", error.domain.to_string (), error.code);
                 }
                 try {
                     if (library.episode_index.load_store ().status == StorageStatus.CORRUPT) {
@@ -1478,7 +1489,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     }
                 } catch (GLib.Error error) {
                     failed = true;
-                    GLib.warning ("Episode-index recovery failed: %s", error.message);
+                    GLib.warning ("Episode-index recovery failed (%s:%d)", error.domain.to_string (), error.code);
                 }
                 try {
                     if (sync != null && sync.queue_status ().status == StorageStatus.CORRUPT) {
@@ -1486,7 +1497,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     }
                 } catch (GLib.Error error) {
                     failed = true;
-                    GLib.warning ("Pending-queue recovery failed: %s", error.message);
+                    GLib.warning ("Pending-queue recovery failed (%s:%d)", error.domain.to_string (), error.code);
                 }
                 pending_warnings = 0;
                 library.refresh_status ();
@@ -1513,29 +1524,29 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         shown_suggestions += key;
         string target = TagStyle.collection_name (action.to_tag);
         string title = "";
-        var raw = library.release_cache.get (action.release_id);
-        if (raw != null) {
-            try {
-                title = new Release.from_json (raw).name.main;
-            } catch (CoreError error) {
-            }
+        var meta = library.search_index.get_release_meta (action.release_id);
+        if (meta != null) {
+            title = meta.name.main;
         }
         string text = title.length > 0
             ? _("«%s» — move to %s?").printf (title, target)
             : _("Move to %s?").printf (target);
         var toast = new Adw.Toast (text) { button_label = _("Move"), timeout = 15 };
+        uint64 generation = client.transport.token_generation;
         toast.button_clicked.connect (() => {
-            if (action.from_tag == null) {
-                library.set_membership (action.to_tag, action.release_id, true);
-            } else {
-                library.move_collection (action.release_id, action.from_tag, action.to_tag);
+            if (generation != client.transport.token_generation || !library.writer.allows_synced_writes ()) {
+                return;
             }
+            library.apply_collection_action (action);
         });
         add_toast (toast);
     }
 
     [GtkCallback]
     private void on_retry () {
+        if (client.transport.offline) {
+            client.transport.probe.begin ();
+        }
         var release_view = nav_view.visible_page as ReleaseView;
         if (release_view != null) {
             release_view.retry ();
@@ -1703,7 +1714,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         periodic_sync_disposed = true;
         stop_periodic_sync ();
         stop_idle_scans ();
-        invalidate_restored_session ();
+        restorer?.close ();
         stop_active_player ();
         if (adult_settings_idle != 0) {
             GLib.Source.remove (adult_settings_idle);
@@ -1718,7 +1729,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             adult_policy_handler = 0;
         }
         if (adult_policy != null) {
-            adult_policy.dispose ();
+            adult_policy.close ();
             adult_policy = null;
         }
         if (library != null) {
@@ -1731,7 +1742,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 suggest_handler = 0;
             }
         }
-        if (session != null) {
+        if (session != null && sync != null && session_handlers.length > 0) {
+            client.transport.notify["token-generation"].disconnect (invalidate_merge_choice);
+            client.transport.network_ok.disconnect (resume_session_pull);
+            client.transport.rate_limit_ended.disconnect (resume_session_pull);
             foreach (var handler in session_handlers) {
                 GLib.SignalHandler.disconnect (session, handler);
             }
@@ -1779,8 +1793,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             var dialog = active_preferences_dialog;
             active_preferences_dialog = null;
             dialog.close ();
-            dialog.unparent ();
-            dialog.dispose ();
         }
         invalidate_quick_play ();
         if (active_search_dialog != null) {
@@ -1790,7 +1802,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 GLib.SignalHandler.disconnect (dialog, handler);
             }
             search_dialog_handlers = {};
-            dialog.close ();
+            if (dialog.get_root () != null) {
+                dialog.close ();
+            }
         }
         base.dispose ();
     }

@@ -20,6 +20,7 @@ src/vala/application.vala
 src/vala/window.vala
 src/vala/player/gst-player.vala
 src/vala/sync/pending-queue.vala
+src/vala/sync/reset-snapshot.vala
 src/vala/storage/watch-positions.vala
 src/vala/storage/watch-positions-store.vala
 src/vala/storage/pending-queue-store.vala
@@ -39,6 +40,7 @@ src/vala/ui/filter-dialog.vala
 src/vala/ui/franchise-releases-view.vala
 src/vala/ui/items-grid-view.vala
 src/vala/ui/navbar-registry.vala
+src/vala/ui/desktop-rating-editor.vala
 src/vala/ui/mobile-rating-editor.vala
 src/vala/ui/own-rating-control.vala
 src/vala/ui/player-view.vala

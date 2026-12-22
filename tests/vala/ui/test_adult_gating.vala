@@ -490,6 +490,22 @@ private void test_dispose_in_callback_stops_remaining_callbacks_and_changed () {
     window.destroy ();
 }
 
+private void test_close_preserves_view_subscriptions () {
+    var settings = memory_settings ();
+    var window = make_window ();
+    var policy = new Kitsune.AdultContentPolicy (window, settings);
+    int changes = 0;
+    ulong handler = policy.changed.connect (() => changes++);
+    policy.close ();
+    policy.close ();
+    settings.set_boolean ("adult-warning-disabled", true);
+    assert (changes == 0);
+    // A view destroyed after the window can still release its handler.
+    assert (SignalHandler.is_connected (policy, handler));
+    policy.disconnect (handler);
+    window.destroy ();
+}
+
 private void test_disposal_clears_pending_and_dialog () {
     var settings = memory_settings ();
     var window = make_window ();
@@ -821,7 +837,7 @@ private void test_injected_posters_refresh_without_rebuild () {
         assert (!has_class (card_pictures.get (i), "adult-blur"));
     }
     parent.destroy ();
-    policy.dispose ();
+    policy.close ();
 }
 
 private void test_search_thumbnails_follow_injected_policy () {
@@ -847,7 +863,7 @@ private void test_search_thumbnails_follow_injected_policy () {
     assert (!has_class (picture, "adult-blur"));
     dialog.close ();
     host.destroy ();
-    policy.dispose ();
+    policy.close ();
 }
 
 public int main (string[] args) {
@@ -868,6 +884,7 @@ public int main (string[] args) {
     Test.add_func ("/adult-gating/dispose-reverts-checkbox", test_dispose_reverts_pending_checkbox);
     Test.add_func ("/adult-gating/picture-only-css", test_picture_only_css);
     Test.add_func ("/adult-gating/callback-closure-ownership", test_callback_closure_is_owned_until_completion);
+    Test.add_func ("/adult-gating/close-preserves-subscriptions", test_close_preserves_view_subscriptions);
     Test.add_func ("/adult-gating/dispose-in-callback", test_dispose_in_callback_stops_remaining_callbacks_and_changed);
     Test.add_func ("/adult-gating/disposal", test_disposal_clears_pending_and_dialog);
     Test.add_func ("/adult-gating/window-adult-cancel-retry-route", test_window_adult_cancel_retry_routes_once);

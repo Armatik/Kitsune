@@ -43,14 +43,16 @@ public class Kitsune.AuthDialog : Adw.Dialog {
 
     private SessionManager session;
     private ImageLoader? image_loader;
-    // One dialog-owned cancellable backs every credentials/OTP session call.
-    // Closing or disposing cancels only this cancellable and the local timers;
-    // the global session is never closed from the dialog.
+    // A code can expire while its approval request is in flight. Its
+    // cancellation must leave the rest of the sign-in dialog usable.
     public GLib.Cancellable cancellable { get; private set; }
-    private uint otp_timer_id = 0;
-    private uint otp_poll_id = 0;
-    private string? otp_code = null;
-    private double otp_remaining = 0;
+    private Cancellable? otp_request;
+    private ulong otp_cancel_handler;
+    private uint otp_timer_id;
+    private string? otp_code;
+    private int64 otp_deadline;
+    private int64 otp_next_poll;
+    private bool otp_polling;
 
     private static bool template_callbacks_bound = false;
 
@@ -65,6 +67,15 @@ public class Kitsune.AuthDialog : Adw.Dialog {
         Object ();
         this.session = session;
         this.image_loader = image_loader;
+        if (session.can_sign_out_locally) {
+            // A locked keyring prevents opening the profile. The saved
+            // account still owns this library until an explicit sign-out.
+            var logout = new Gtk.Button.with_label (_("Log out"));
+            header_bar.pack_start (logout);
+            login_button.bind_property ("sensitive", logout, "sensitive", BindingFlags.SYNC_CREATE);
+            logout.clicked.connect (confirm_local_logout);
+            session.logged_out.connect (on_local_logout);
+        }
         if (image_loader != null) {
             load_hero ();
         }
@@ -89,6 +100,20 @@ public class Kitsune.AuthDialog : Adw.Dialog {
         login_entry.activate.connect (() => password_entry.grab_focus ());
 
         closed.connect (on_closed);
+    }
+
+    private void confirm_local_logout () {
+        if (cancellable.is_cancelled () || !login_button.sensitive || !session.can_sign_out_locally) {
+            return;
+        }
+        reset_otp ();
+        ConfirmationDialog.confirm_logout (get_root () as Gtk.Window, session);
+    }
+
+    private void on_local_logout () {
+        if (!cancellable.is_cancelled ()) {
+            close ();
+        }
     }
 
     private void load_hero () {
@@ -117,7 +142,7 @@ public class Kitsune.AuthDialog : Adw.Dialog {
         if (!cancellable.is_cancelled ()) {
             cancellable.cancel ();
         }
-        stop_otp_timers ();
+        stop_otp ();
     }
 
     private static void on_login_clicked_cb (Gtk.Button button, AuthDialog self) {
@@ -125,6 +150,9 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     }
 
     private void do_login () {
+        if (cancellable.is_cancelled () || !login_button.get_sensitive ()) {
+            return;
+        }
         var login = login_entry.get_text ().strip ();
         // The password is a secret, not an identifier: edge spaces are valid.
         var password = password_entry.get_text ();
@@ -141,43 +169,62 @@ public class Kitsune.AuthDialog : Adw.Dialog {
             return;
         }
 
+        if (otp_request != null) {
+            reset_otp ();
+        }
         login_button.set_sensitive (false);
-        session.login_with_credentials.begin (login, password, cancellable, (obj, res) => {
-            if (cancellable.is_cancelled ()) {
+        submit_credentials (this, login, password);
+    }
+
+    private static void submit_credentials (AuthDialog owner, string login, string password) {
+        var reference = WeakRef (owner);
+        var manager = owner.session;
+        var cancel = owner.cancellable;
+        manager.login_with_credentials.begin (login, password, cancel, (obj, res) => {
+            var dialog = reference.get () as AuthDialog;
+            if (dialog == null || cancel.is_cancelled ()) {
                 return;
             }
-            login_button.set_sensitive (true);
+            dialog.login_button.set_sensitive (true);
             try {
-                var user = session.login_with_credentials.end (res);
-                authenticated (user);
-                close ();
+                dialog.complete_login (manager.login_with_credentials.end (res));
             } catch (GLib.Error error) {
-                show_error (error);
+                dialog.show_error (error, true);
             }
         });
     }
 
-    private void show_error (GLib.Error error) {
-        log_auth_error ("Credential login", error);
+    private void complete_login (User user) {
+        stop_otp ();
+        authenticated (user);
+        close ();
+    }
+
+    private void show_error (GLib.Error error, bool credentials = false) {
+        if (error is ApiError.CANCELLED || error is IOError.CANCELLED) {
+            return;
+        }
+        log_auth_error (credentials ? "Credential login" : "OTP", error);
         if (error is TokenStoreError) {
             show_toast (_("Could not save session securely"));
-            return;
-        }
-        if (error is SessionError) {
+        } else if (error is SessionError.OTP_EXPIRED) {
+            show_toast (_("The sign-in code has expired. Request a new one."));
+        } else if (error is SessionError) {
             show_toast (_("Could not finish sign-in on this device"));
-            return;
-        }
-        var err = error.message.down ();
-        if (err.contains ("unauthorized") || err.contains ("401")) {
+        } else if (error is ApiError.RATE_LIMIT) {
+            show_toast (_("Too many requests. Try again later."));
+        } else if (credentials && ApiErrors.has_status (error, 401)) {
             show_toast (_("Wrong login or password"));
             login_entry.add_css_class ("auth-error-field");
             password_entry.add_css_class ("auth-error-field");
-        } else if (err.contains ("unprocessable") || err.contains ("422")) {
+        } else if (credentials && ApiErrors.has_status (error, 422)) {
             show_toast (_("Fill in all fields"));
         } else if (is_network_error (error)) {
             show_toast (_("No connection to server"));
+        } else if (error is ApiError.HTTP_SERVER) {
+            show_toast (_("The server is temporarily unavailable"));
         } else {
-            show_toast (error.message);
+            show_toast (_("Could not sign in. Please try again."));
         }
     }
 
@@ -186,12 +233,12 @@ public class Kitsune.AuthDialog : Adw.Dialog {
             return false;
         }
         var code = ((ApiError) error).code;
-        return code == ApiError.TRANSPORT || code == ApiError.TIMEOUT;
+        return code == ApiError.TRANSPORT || code == ApiError.TIMEOUT ||
+            code == ApiError.DNS || code == ApiError.TLS;
     }
 
     private static void log_auth_error (string operation, GLib.Error error) {
-        GLib.debug ("%s failed (%s:%d): %s", operation,
-            error.domain.to_string (), error.code, error.message);
+        GLib.debug ("%s failed (%s:%d)", operation, error.domain.to_string (), error.code);
     }
 
     private void clear_error_fields () {
@@ -204,97 +251,127 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     }
 
     private void start_otp_flow () {
-        if (otp_stack.get_visible_child_name () != "idle") {
+        if (cancellable.is_cancelled () || otp_request != null) {
             return;
         }
         otp_stack.set_visible_child_name ("loading");
-        session.start_otp.begin (cancellable, (obj, res) => {
-            if (cancellable.is_cancelled ()) {
+        otp_request = new Cancellable ();
+        otp_cancel_handler = cancellable.connect (otp_request.cancel);
+        request_code (this, otp_request);
+    }
+
+    private static void request_code (AuthDialog owner, Cancellable request) {
+        var reference = WeakRef (owner);
+        var manager = owner.session;
+        manager.start_otp.begin (request, (obj, res) => {
+            var dialog = reference.get () as AuthDialog;
+            if (dialog == null || request.is_cancelled ()) {
                 return;
             }
             try {
-                var challenge = session.start_otp.end (res);
-                on_otp_started (challenge);
+                dialog.on_otp_started (manager.start_otp.end (res));
             } catch (GLib.Error error) {
-                otp_stack.set_visible_child_name ("idle");
-                log_auth_error ("OTP start", error);
-                show_toast (is_network_error (error)
-                    ? _("No connection to server")
-                    : error.message);
+                dialog.reset_otp ();
+                dialog.show_error (error);
             }
         });
     }
 
     private void on_otp_started (OtpChallenge challenge) {
+        if (challenge.code.strip ().length == 0 || !challenge.remaining_time.is_finite () ||
+            challenge.remaining_time <= 0 || challenge.remaining_time > int.MAX) {
+            reset_otp ();
+            show_toast (_("The sign-in code has expired. Request a new one."));
+            return;
+        }
         otp_code = challenge.code;
-        otp_remaining = challenge.remaining_time;
+        int64 now = get_monotonic_time ();
+        otp_deadline = now + (int64) (challenge.remaining_time * TimeSpan.SECOND);
+        otp_next_poll = now + 3 * TimeSpan.SECOND;
 
         var code_str = challenge.code;
-        if (code_str.length == 6) {
-            code_str = code_str.substring (0, 3) + " " + code_str.substring (3);
+        if (code_str.char_count () == 6) {
+            int split = code_str.index_of_nth_char (3);
+            code_str = code_str.substring (0, split) + " " + code_str.substring (split);
         }
         otp_code_label.set_label (code_str);
         otp_stack.set_visible_child_name ("code");
-        update_otp_timer_label ();
-
-        otp_timer_id = GLib.Timeout.add (1000, otp_tick);
-        otp_poll_id = GLib.Timeout.add (3000, poll_otp);
+        otp_tick ();
     }
 
-    private bool otp_tick () {
-        otp_remaining -= 1;
-        if (otp_remaining <= 0) {
+    // One clock drives the display and polling. A delayed main loop cannot
+    // extend the code lifetime. No timer or request retains the dialog.
+    private void otp_tick () {
+        int64 now = get_monotonic_time ();
+        int64 left = otp_deadline - now;
+        if (left <= 0 || otp_request == null || otp_request.is_cancelled ()) {
             reset_otp ();
-            return GLib.Source.REMOVE;
+            return;
         }
-        update_otp_timer_label ();
-        return GLib.Source.CONTINUE;
-    }
-
-    private void update_otp_timer_label () {
-        var secs = (int) otp_remaining;
+        int secs = (int) ((left + TimeSpan.SECOND - 1) / TimeSpan.SECOND);
         otp_timer_label.set_markup (
             _("Remaining: <span font_family=\"monospace\">%d:%02d</span>").printf (secs / 60, secs % 60));
+        schedule_tick (this, (uint) int64.min (1000, (left + 999) / 1000));
+        if (!otp_polling && now >= otp_next_poll && login_button.get_sensitive ()) {
+            otp_polling = true;
+            otp_next_poll = now + 3 * TimeSpan.SECOND;
+            poll_otp (this, otp_request, otp_code);
+        }
     }
 
-    private bool poll_otp () {
-        if (otp_code == null) {
-            otp_poll_id = 0;
-            return GLib.Source.REMOVE;
-        }
-        // The session supplies its own stable device ID to the API.
-        session.login_with_otp.begin (otp_code, cancellable, (obj, res) => {
-            if (cancellable.is_cancelled ()) {
+    private static void schedule_tick (AuthDialog owner, uint delay_ms) {
+        var reference = WeakRef (owner);
+        owner.otp_timer_id = Timeout.add (delay_ms, () => {
+            var dialog = reference.get () as AuthDialog;
+            if (dialog != null) {
+                dialog.otp_timer_id = 0;
+                dialog.otp_tick ();
+            }
+            return Source.REMOVE;
+        }, Priority.HIGH);
+    }
+
+    private static void poll_otp (AuthDialog owner, Cancellable request, string code) {
+        var reference = WeakRef (owner);
+        var manager = owner.session;
+        manager.login_with_otp.begin (code, request, (obj, res) => {
+            var dialog = reference.get () as AuthDialog;
+            if (dialog == null || request.is_cancelled ()) {
                 return;
             }
+            dialog.otp_polling = false;
             try {
-                var user = session.login_with_otp.end (res);
-                stop_otp_timers ();
-                authenticated (user);
-                close ();
+                dialog.complete_login (manager.login_with_otp.end (res));
+            } catch (SessionError.OTP_PENDING error) {
+                // A code awaiting approval is the only retryable response.
             } catch (GLib.Error error) {
-                // Not approved yet: keep polling until the code expires.
+                dialog.reset_otp ();
+                dialog.show_error (error);
             }
         });
-        return GLib.Source.CONTINUE;
     }
 
     private void reset_otp () {
-        stop_otp_timers ();
+        stop_otp ();
         otp_stack.set_visible_child_name ("idle");
         otp_timer_label.set_label ("");
         otp_code_label.set_label ("------");
     }
 
-    private void stop_otp_timers () {
+    private void stop_otp () {
         if (otp_timer_id != 0) {
-            GLib.Source.remove (otp_timer_id);
+            Source.remove (otp_timer_id);
             otp_timer_id = 0;
         }
-        if (otp_poll_id != 0) {
-            GLib.Source.remove (otp_poll_id);
-            otp_poll_id = 0;
+        if (otp_cancel_handler != 0) {
+            cancellable.disconnect (otp_cancel_handler);
+            otp_cancel_handler = 0;
         }
+        if (otp_request != null) {
+            otp_request.cancel ();
+            otp_request = null;
+        }
+        otp_polling = false;
         otp_code = null;
     }
 

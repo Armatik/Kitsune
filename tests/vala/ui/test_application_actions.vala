@@ -161,11 +161,12 @@ private void exercise_application (Kitsune.ValaApplication app) {
     try {
         posters.make_directory_with_parents ();
         previews.make_directory_with_parents ();
-        posters.get_child ("poster.jpg").replace_contents ("poster".data, null, false,
+        // The loader manages files named after the first 16 hex digest digits.
+        posters.get_child ("0000000000000001.jpg").replace_contents ("poster".data, null, false,
             GLib.FileCreateFlags.REPLACE_DESTINATION, null);
-        previews.get_child ("one.jpg").replace_contents ("one".data, null, false,
+        previews.get_child ("0000000000000002.jpg").replace_contents ("one".data, null, false,
             GLib.FileCreateFlags.REPLACE_DESTINATION, null);
-        previews.get_child ("two.jpg").replace_contents ("two".data, null, false,
+        previews.get_child ("0000000000000003.jpg").replace_contents ("two".data, null, false,
             GLib.FileCreateFlags.REPLACE_DESTINATION, null);
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("cache fixture failed: %s", error.message);
@@ -225,6 +226,7 @@ private void exercise_application (Kitsune.ValaApplication app) {
     var reopened = actions_find (window, typeof (Adw.AboutDialog)) as Adw.AboutDialog;
     assert (reopened != null && reopened != about);
     reopened.close ();
+    assert (actions_spin_until (() => actions_find (window, typeof (Adw.AboutDialog)) == null));
 
     assert (window.image_loader.cache_root.get_path () == GLib.Path.build_filename (cache_base, "posters"));
     var release = new Kitsune.Release ();
@@ -251,17 +253,22 @@ private void exercise_application (Kitsune.ValaApplication app) {
 private void test_application_preferences_about_and_cache_scopes () {
     var server = new ApiTestServer ();
     var app = actions_make_application (server);
-    app.startup.connect (() => {
+    ulong startup = app.startup.connect (() => {
         app.activate_action ("preferences", null);
         app.activate_action ("quit", null);
         assert (app.active_window == null);
     });
+    var window = GLib.WeakRef (null);
     GLib.Idle.add (() => {
+        window.set (app.active_window);
         exercise_application (app);
         app.quit ();
         return GLib.Source.REMOVE;
     });
     assert (app.run ({}) == 0);
+    app.disconnect (startup);
+    assert (actions_spin_until (() => window.get () == null));
+    server.server.remove_handler (null);
 }
 
 private class ActionsTokenStore : Object, Kitsune.TokenStore {
@@ -380,6 +387,7 @@ private class ActionsWindowFixture : Object {
     public Kitsune.SessionManager session;
     public Kitsune.Window window;
     public ActionsFakeBackend? backend;
+    private string directory;
 
     public ActionsWindowFixture (ActionsFakeBackend? backend = null, bool delayed = false) {
         try {
@@ -394,7 +402,7 @@ private class ActionsWindowFixture : Object {
             this.backend = backend;
             var transport = new Kitsune.ApiTransport (base_url, "test");
             var client = new Kitsune.ApiClient (transport);
-            string directory = GLib.DirUtils.make_tmp ("kitsune-actions-XXXXXX");
+            directory = GLib.DirUtils.make_tmp ("kitsune-actions-XXXXXX");
             var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
                 actions_memory_settings_backend ());
             settings.set_boolean ("auto-collections-watch-events", false);
@@ -432,9 +440,18 @@ private class ActionsWindowFixture : Object {
         }
     }
 
-    ~ActionsWindowFixture () {
+    public void cleanup () {
+        var reference = GLib.WeakRef (window);
+        window = null;
+        assert (actions_spin_until (() => reference.get () == null));
         session.close ();
         sync.close ();
+        if (delayed_server != null) {
+            delayed_server.server.remove_handler (null);
+        } else {
+            server.server.remove_handler (null);
+        }
+        StoreTest.remove_tree (GLib.File.new_for_path (directory));
     }
 }
 
@@ -486,7 +503,8 @@ private void test_window_close_has_one_drain_and_closes_session_sync () {
     }
     assert (cleaned_up);
     assert (!fixture.sync.favorite_added (9));
-    fixture.window.dispose ();
+    backend.cleanup_hook = null;
+    fixture.cleanup ();
 }
 
 private void test_repeated_close_while_paused_does_not_start_second_flush () {
@@ -511,20 +529,12 @@ private void test_repeated_close_while_paused_does_not_start_second_flush () {
     assert (actions_spin_until (() => !actions_window_listed (fixture.window)));
     assert (fixture.delayed_server.timecode_posts == 1);
     assert (!fixture.sync.can_dispatch);
-    fixture.window.dispose ();
+    fixture.delayed_server.on_timecode = null;
+    fixture.cleanup ();
 }
 
-public int main (string[] args) {
+public int run_tests (string[] args) {
     Test.init (ref args);
-    GLib.Log.set_always_fatal (0);
-    GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
-    GLib.Environment.set_variable ("GTK_A11Y", "none", true);
-    string root = GLib.DirUtils.make_tmp ("kitsune-application-actions-XXXXXX");
-    GLib.Environment.set_variable ("XDG_CACHE_HOME", GLib.Path.build_filename (root, "cache"), true);
-    GLib.Environment.set_variable ("XDG_DATA_HOME", GLib.Path.build_filename (root, "data"), true);
-    GLib.Environment.set_variable ("XDG_CONFIG_HOME", GLib.Path.build_filename (root, "config"), true);
-    var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
-    dbus.up ();
     Gtk.init ();
     Adw.init ();
 

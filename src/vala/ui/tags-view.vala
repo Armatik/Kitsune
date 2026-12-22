@@ -5,7 +5,6 @@ namespace Kitsune {
         public signal void activated (Release release);
         public Release release { get; construct; }
 
-        private ImageLoader image_loader;
         private Gtk.Picture picture;
         private GLib.Cancellable cancellable;
         private AdultContentPolicy? adult_policy = null;
@@ -15,7 +14,6 @@ namespace Kitsune {
         public TagMiniCard (Release release, ImageLoader image_loader) {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 4,
                 width_request: 120, release: release);
-            this.image_loader = image_loader;
             cancellable = new GLib.Cancellable ();
             set_data<int> ("tag-release-id", release.id);
 
@@ -50,8 +48,9 @@ namespace Kitsune {
                     }
                 }
             });
-            if (release.poster != null) {
-                load_poster.begin (release.poster);
+            string? url = release.poster_preview ?? release.poster;
+            if (url != null) {
+                load_poster (this, image_loader, url);
             }
         }
 
@@ -77,11 +76,15 @@ namespace Kitsune {
             }
         }
 
-        private async void load_poster (string url) {
-            var texture = yield image_loader.load_with (url, cancellable);
-            if (!disposed && texture != null) {
-                picture.paintable = texture;
-            }
+        private static void load_poster (TagMiniCard card, ImageLoader loader, string url) {
+            var reference = WeakRef (card);
+            loader.load_with.begin (url, card.cancellable, (obj, result) => {
+                var texture = loader.load_with.end (result);
+                var target = reference.get () as TagMiniCard;
+                if (target != null && !target.disposed && texture != null) {
+                    target.picture.paintable = texture;
+                }
+            });
         }
 
         public override void dispose () {
@@ -93,6 +96,71 @@ namespace Kitsune {
                     adult_policy_handler = 0;
                 }
             }
+            base.dispose ();
+        }
+    }
+
+    private class TagPreviewStrip : Gtk.Box {
+        internal signal void activated (Release release);
+
+        private Library library;
+        private ImageLoader images;
+        private int[] ids;
+        private TagReleaseLoader? loader;
+        private bool loaded;
+        private uint64 revision;
+
+        internal TagPreviewStrip (Library library, ImageLoader images, int[] ids) {
+            Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 12,
+                margin_start: 12, margin_end: 12, margin_top: 8, margin_bottom: 8);
+            this.library = library;
+            this.images = images;
+            this.ids = ids;
+            map.connect (load);
+            load ();
+        }
+
+        private void load () {
+            if (loader != null || (loaded && revision == library.search_index.revision)) {
+                return;
+            }
+            revision = library.search_index.revision;
+            loaded = false;
+            for (var child = get_first_child (); child != null; child = get_first_child ()) {
+                remove (child);
+            }
+            var current = new TagReleaseLoader (library, ids);
+            loader = current;
+            current.found.connect (append_release);
+            current.finished.connect (on_finished);
+            current.start ();
+        }
+
+        private void append_release (Release release) {
+            var card = new TagMiniCard (release, images);
+            card.activated.connect ((item) => { activated (item); });
+            append (card);
+        }
+
+        private void on_finished () {
+            loader = null;
+            loaded = true;
+        }
+
+        private void stop () {
+            if (loader != null) {
+                loader.stop ();
+                loader = null;
+            }
+        }
+
+        public override void unmap () {
+            stop ();
+            base.unmap ();
+        }
+
+        public override void dispose () {
+            stop ();
             base.dispose ();
         }
     }
@@ -118,6 +186,7 @@ namespace Kitsune {
         private string? expanded_tag_id = null;
         private bool narrow = false;
         private ulong tags_handler = 0;
+        private uint refresh_idle;
 
         public bool in_releases {
             get { return nav_stack.visible_child_name == "releases"; }
@@ -175,13 +244,28 @@ namespace Kitsune {
             var weak_view = GLib.WeakRef (view);
             return library.tags_changed.connect ((release_id) => {
                 var current = weak_view.get () as TagsView;
-                if (current != null) {
-                    current.refresh ();
+                if (current != null && current.refresh_idle == 0) {
+                    current.refresh_idle = Idle.add (() => {
+                        var target = weak_view.get () as TagsView;
+                        if (target != null) {
+                            target.refresh_idle = 0;
+                            target.refresh ();
+                        }
+                        return Source.REMOVE;
+                    });
                 }
             });
         }
 
+        private void cancel_refresh () {
+            if (refresh_idle != 0) {
+                Source.remove (refresh_idle);
+                refresh_idle = 0;
+            }
+        }
+
         public override void dispose () {
+            cancel_refresh ();
             if (tags_handler != 0) {
                 GLib.SignalHandler.disconnect (library, tags_handler);
                 tags_handler = 0;
@@ -190,6 +274,7 @@ namespace Kitsune {
         }
 
         public void refresh () {
+            cancel_refresh ();
             populate ();
         }
 
@@ -331,24 +416,8 @@ namespace Kitsune {
                 vscrollbar_policy = Gtk.PolicyType.NEVER,
                 height_request = 220
             };
-            var strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12) {
-                margin_start = 12,
-                margin_end = 12,
-                margin_top = 8,
-                margin_bottom = 8
-            };
-            foreach (var release_id in release_ids) {
-                var cached = library.release_cache.get (release_id);
-                if (cached == null) {
-                    continue;
-                }
-                try {
-                    var card = new TagMiniCard (new Release.from_json (cached), image_loader);
-                    card.activated.connect ((release) => { release_activated (release); });
-                    strip.append (card);
-                } catch (CoreError error) {
-                }
-            }
+            var strip = new TagPreviewStrip (library, image_loader, release_ids);
+            strip.activated.connect ((item) => { release_activated (item); });
             scroll.child = strip;
             row.add_row (scroll);
         }
@@ -367,11 +436,12 @@ namespace Kitsune {
                         revealer = find_list_revealer (row);
                         if (revealer != null && !revealer.child_revealed) {
                             ulong reveal_handler = 0;
-                            reveal_handler = revealer.notify["child-revealed"].connect (() => {
-                                if (!revealer.child_revealed) {
+                            reveal_handler = revealer.notify["child-revealed"].connect ((obj, spec) => {
+                                var current = (Gtk.Revealer) obj;
+                                if (!current.child_revealed) {
                                     return;
                                 }
-                                revealer.disconnect (reveal_handler);
+                                current.disconnect (reveal_handler);
                                 var revealed_target = reference.get () as TagsView;
                                 if (revealed_target != null) {
                                     schedule_scroll_restore (revealed_target, saved_scroll);

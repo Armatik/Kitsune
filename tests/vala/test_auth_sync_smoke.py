@@ -44,9 +44,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
-from test_slice_smoke import X11, wait_for
+from test_slice_smoke import COMMENTS_PATH, EMPTY_COMMENTS, X11, wait_for
 
 HERE = Path(__file__).resolve().parent
 HELPER = HERE / "platform" / "secret_service_helper.py"
@@ -57,6 +57,26 @@ USERNAME = "session"
 TOKEN = "fixture-token"
 OTP_TOKEN = "otp-token"
 
+RATING_PATH = "/anime/releases/1/rating"
+NO_RATING = b'{"release_id": 1, "score": null}'
+HISTORY_PATH = "/accounts/users/me/views/history"
+EMPTY_HISTORY = json.dumps({
+    "data": [],
+    "meta": {"pagination": {"current_page": 1, "total_pages": 1, "total": 0}},
+}).encode()
+
+
+def request_path(url):
+    parsed = urlsplit(url)
+    if parsed.path == HISTORY_PATH:
+        # Keep malformed requests distinct so the allowlist catches them.
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        limit = query.get("limit", [])
+        if (set(query) != {"page", "limit"} or query["page"] != ["1"]
+                or len(limit) != 1 or not limit[0].isdecimal() or int(limit[0]) <= 0):
+            return f"{parsed.path}?{parsed.query}"
+    return parsed.path
+
 
 # --- fixture HTTP server -------------------------------------------------
 
@@ -66,6 +86,9 @@ class AuthSyncFixture:
         self.requests = []          # (method, path, host)
         self.lock = threading.Lock()
         self.fail_favorites = False
+        # OTP relogin pulls fresh IDs before resuming the rejected DELETE.
+        # Only successful writes may change that remote snapshot.
+        self.favorite_ids = []
         self.expired = False
         self.otp_approved = True
         release_body = (self.fixture_dir / "release.json").read_bytes()
@@ -80,17 +103,21 @@ class AuthSyncFixture:
 
         class Handler(BaseHTTPRequestHandler):
             def record(self):
+                path = request_path(self.path)
                 with outer.lock:
-                    outer.requests.append((self.command, urlsplit(self.path).path,
-                                           self.headers.get("Host", "")))
+                    outer.requests.append((self.command, path, self.headers.get("Host", "")))
+                return path
 
             def read_body(self):
                 length = int(self.headers.get("Content-Length", 0) or 0)
                 return self.rfile.read(length) if length else b""
 
             def send_json(self, obj, code=200):
-                body = json.dumps(obj).encode()
                 self.send_response(code)
+                if code == 204:
+                    self.end_headers()
+                    return
+                body = json.dumps(obj).encode()
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -107,12 +134,19 @@ class AuthSyncFixture:
                 self.send_json({"error": "unauthorized"}, 401)
 
             def do_GET(self):
-                self.record()
-                path = urlsplit(self.path).path
+                path = self.record()
                 if path == "/anime/catalog/releases":
                     self.send_json(json.loads(catalog_body))
                 elif path in ("/anime/releases/smoke-release", "/anime/releases/1"):
                     self.send_json(json.loads(release_body))
+                elif path == COMMENTS_PATH:
+                    self.send_bytes(EMPTY_COMMENTS, "application/json")
+                elif path in (RATING_PATH, HISTORY_PATH):
+                    if outer.expired:
+                        self.unauthorized()
+                    else:
+                        self.send_bytes(NO_RATING if path == RATING_PATH else EMPTY_HISTORY,
+                                        "application/json")
                 elif path.startswith("/anime/franchises/release/"):
                     self.send_json([])
                 elif path == "/poster.png":
@@ -130,14 +164,13 @@ class AuthSyncFixture:
                     if outer.expired:
                         self.unauthorized()
                     else:
-                        self.send_json([])
+                        self.send_json(outer.favorite_ids if path.endswith("/favorites/ids") else [])
                 else:
                     self.send_error(404)
 
             def do_POST(self):
-                self.record()
-                path = urlsplit(self.path).path
-                self.read_body()
+                path = self.record()
+                body = self.read_body()
                 if path == "/accounts/users/auth/login":
                     self.send_json({"token": TOKEN})
                 elif path == "/accounts/users/auth/logout":
@@ -155,7 +188,10 @@ class AuthSyncFixture:
                         self.unauthorized()
                     elif outer.fail_favorites:
                         self.send_json({"error": "boom"}, 500)
+                    elif json.loads(body) != [{"release_id": 1}]:
+                        self.send_error(400)
                     else:
+                        outer.favorite_ids = [1]
                         self.send_json({}, 204)
                 elif path in ("/accounts/users/me/collections",
                               "/accounts/users/me/views/timecodes"):
@@ -167,12 +203,16 @@ class AuthSyncFixture:
                     self.send_error(404)
 
             def do_DELETE(self):
-                self.record()
-                self.read_body()
+                path = self.record()
+                body = self.read_body()
                 if outer.expired:
                     self.unauthorized()
-                else:
+                elif path == "/accounts/users/me/favorites" and \
+                        json.loads(body) == [{"release_id": 1}]:
+                    outer.favorite_ids = []
                     self.send_json({}, 204)
+                else:
+                    self.send_error(400)
 
             do_PUT = do_POST
             do_PATCH = do_POST
@@ -250,7 +290,7 @@ class PrivateBus:
                 break
         selector.close()
         if not ready:
-            err = self.mock.stderr.read() if self.mock.stderr else ""
+            err = self.mock.stderr.read() if self.mock.poll() is not None else "startup timeout"
             raise AssertionError(f"mock secret service never signalled READY: {err[:2000]}")
 
     def env(self):
@@ -541,19 +581,34 @@ def credentials_login(x11, geom, narrow):
 
 # --- scenarios -----------------------------------------------------------
 
-WIDE_ALLOWED = {
+CONTROL_ALLOWED = {
     ("GET", "/anime/catalog/releases"),
     ("GET", "/poster.png"),
     ("GET", "/anime/releases/smoke-release"),
     ("GET", "/anime/releases/1"),
     ("GET", "/anime/franchises/release/1"),
+    ("GET", COMMENTS_PATH),
+}
+
+LOGIN_ALLOWED = CONTROL_ALLOWED | {
     ("POST", "/accounts/users/auth/login"),
     ("GET", "/accounts/users/me/profile"),
     ("GET", "/accounts/users/me/favorites/ids"),
     ("GET", "/accounts/users/me/collections/ids"),
     ("GET", "/accounts/users/me/views/timecodes"),
+    ("GET", HISTORY_PATH),
+    ("GET", RATING_PATH),
+}
+
+WIDE_ALLOWED = LOGIN_ALLOWED | {
     ("POST", "/accounts/users/me/favorites"),
     ("POST", "/accounts/users/auth/logout"),
+}
+
+NARROW_ALLOWED = WIDE_ALLOWED | {
+    ("DELETE", "/accounts/users/me/favorites"),
+    ("POST", "/accounts/otp/get"),
+    ("POST", "/accounts/otp/login"),
 }
 
 
@@ -630,6 +685,7 @@ def scenario_wide(binary, fixture_dir, x11, root):
             wait_for(proc, "wide retry drain", lambda: queue_ops(home) == 0, fixture.snapshot)
             assert fixture.count("POST", "/accounts/users/me/favorites") == 2, \
                 "expected exactly 2 favorite POSTs (fail + retry)"
+            assert fixture.favorite_ids == [1], "retry did not update server favorites"
 
             x11.scroll(5)
             time.sleep(0.4)
@@ -663,25 +719,6 @@ def scenario_wide(binary, fixture_dir, x11, root):
             raise AssertionError(f"{scenario} cleanup failures: {bus.errors}")
         if Path(home).exists():
             raise AssertionError(f"{scenario} temporary profile survived: {home}")
-
-
-NARROW_ALLOWED = {
-    ("GET", "/anime/catalog/releases"),
-    ("GET", "/poster.png"),
-    ("GET", "/anime/releases/smoke-release"),
-    ("GET", "/anime/releases/1"),
-    ("GET", "/anime/franchises/release/1"),
-    ("POST", "/accounts/users/auth/login"),
-    ("GET", "/accounts/users/me/profile"),
-    ("GET", "/accounts/users/me/favorites/ids"),
-    ("GET", "/accounts/users/me/collections/ids"),
-    ("GET", "/accounts/users/me/views/timecodes"),
-    ("POST", "/accounts/users/me/favorites"),
-    ("DELETE", "/accounts/users/me/favorites"),
-    ("POST", "/accounts/otp/get"),
-    ("POST", "/accounts/otp/login"),
-    ("POST", "/accounts/users/auth/logout"),
-}
 
 
 def scenario_narrow(binary, fixture_dir, x11, root):
@@ -773,6 +810,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             time.sleep(0.8)
             assert queue_ops(home) == 1, f"expired op not durable: {queue_ops(home)}"
             assert 1 not in favorites(home), "local remove did not apply while expired"
+            assert fixture.favorite_ids == [1], "401 must leave the server favorite intact"
 
             # OTP relogin through the real banner-opened AuthDialog resumes the
             # durable queue.
@@ -800,6 +838,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
                      fixture.snapshot)
             assert fixture.count("DELETE", "/accounts/users/me/favorites") == 2, \
                 "expected exactly 2 favorite DELETEs (401 + resumed success)"
+            assert fixture.favorite_ids == [], "resumed delete did not reach the server"
             assert fixture.count("POST", "/accounts/otp/get") >= 1
             assert fixture.count("POST", "/accounts/otp/login") >= 1
 
@@ -843,15 +882,6 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             raise AssertionError(f"{scenario} cleanup failures: {bus.errors}")
         if Path(home).exists():
             raise AssertionError(f"{scenario} temporary profile survived: {home}")
-
-
-CONTROL_ALLOWED = {
-    ("GET", "/anime/catalog/releases"),
-    ("GET", "/poster.png"),
-    ("GET", "/anime/releases/smoke-release"),
-    ("GET", "/anime/releases/1"),
-    ("GET", "/anime/franchises/release/1"),
-}
 
 
 def scenario_control(binary, fixture_dir, x11, root):

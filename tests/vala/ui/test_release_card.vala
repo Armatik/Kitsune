@@ -101,7 +101,7 @@ private void cache_colored_poster (GLib.File cache_root, string url) {
     var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 2, 1);
     pixbuf.fill ((uint32) 0xe02030ff);
     unowned uint8[] pixels = pixbuf.get_pixels ();
-    int blue = pixbuf.get_rowstride ();
+    int blue = pixbuf.get_n_channels ();
     pixels[blue] = 0x20;
     pixels[blue + 1] = 0x40;
     pixels[blue + 2] = 0xe0;
@@ -264,6 +264,25 @@ private void test_colored_poster_produces_css_hover_ambilight () {
     remove_tree (cache);
 }
 
+private void test_abandoned_card_cancels_both_images () {
+    var cache = temporary_cache ();
+    var release = release_with_title ("Transient");
+    release.poster = "https://127.0.0.1:1/poster.png";
+    release.poster_preview = "https://127.0.0.1:1/preview.png";
+    cache_fixture_poster (cache, release.poster);
+    cache_fixture_poster (cache, release.poster_preview);
+    var loader = new Kitsune.ImageLoader (cache);
+    Kitsune.ReleaseCard? card = new Kitsune.ReleaseCard (release, loader);
+    var reference = WeakRef (card);
+    assert (loader.active == 2);
+    card = null;
+    // The pending disk reads must not keep the widget alive.
+    assert (reference.get () == null);
+    assert (spin_until (() => loader.active == 0));
+    assert (loader.memory_bytes == 0);
+    remove_tree (cache);
+}
+
 private void test_preview_is_used_and_poster_error_keeps_it () {
     var cache = temporary_cache ();
     string preview_url = "https://example.invalid/preview.png";
@@ -388,6 +407,7 @@ public int main (string[] args) {
     Test.add_func ("/release-card/subtitle-parts", test_subtitle_parts_and_empty);
     Test.add_func ("/release-card/cached-poster", test_cached_poster_replaces_spinner);
     Test.add_func ("/release-card/colored-css-hover-ambilight", test_colored_poster_produces_css_hover_ambilight);
+    Test.add_func ("/release-card/abandoned-images", test_abandoned_card_cancels_both_images);
     Test.add_func ("/release-card/preview-fallback", test_preview_is_used_and_poster_error_keeps_it);
     Test.add_func ("/release-card/poster-error", test_poster_error_shows_placeholder);
     Test.add_func ("/release-card/badges-overflow-live-updates", test_badges_overflow_and_live_library_updates);

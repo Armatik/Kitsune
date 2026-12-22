@@ -222,7 +222,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/core", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
                     GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
@@ -266,7 +266,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/no-stream", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
                     GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
@@ -298,7 +298,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/live-preferences", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+            var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
                 player_memory_settings_backend ());
             settings.set_boolean ("player-show-close-button", false);
             settings.set_string ("preferred-quality", "720");
@@ -347,7 +347,7 @@ int main (string[] args) {
                 GLib.MainContext.default ().iteration (true);
             }
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings.with_backend ("net.armatik.Kitsune",
+            var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
                 player_memory_settings_backend ());
             settings.set_boolean ("player-show-rotate-button", false);
             var release = make_release ();
@@ -382,7 +382,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/auto-hide-and-close-setting", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_boolean ("player-show-close-button", true);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -438,7 +438,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/remap-preserves-backend", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
                     GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
@@ -476,7 +476,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/error-clears-spinner", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
                     GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
@@ -505,7 +505,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/close-cleans-up", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_boolean ("player-show-close-button", true);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -536,7 +536,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/controls", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
                     GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
@@ -614,7 +614,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/fullscreen-and-keyboard", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
                     GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
@@ -678,10 +678,140 @@ int main (string[] args) {
         }
     });
 
+    Test.add_func ("/player-view/late-account-progress", () => {
+        var directory = StoreTest.make_directory ();
+        try {
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var client = new Kitsune.ApiClient (new Kitsune.ApiTransport ("http://127.0.0.1:9"));
+            var queue = new Kitsune.PendingQueue (library.paths.data_dir.get_child ("pending_ops.json"));
+            var engine = new Kitsune.SyncEngine (client, library, queue);
+            library.writer = engine;
+            engine.set_user_id (7);
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440;
+            var view = new Kitsune.PlayerView (release, release.episodes[0], library, engine, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (200, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (backend.playing);
+            backend.position = 40;
+            backend.emit_position (40, 1440);
+            view.save_position_now ();
+            assert (library.positions.get_position (42, 1) == 40);
+
+            // Logout wipes the old account before the player finishes.
+            assert (engine.clear_account (7));
+            engine.set_user_id (0);
+            backend.position = 60;
+            backend.emit_state ("paused");
+            view.save_position_now ();
+            assert (library.positions.get_position (42, 1) == 0);
+
+            // Returning to the original UID does not revive its old epoch.
+            engine.set_user_id (7);
+            view.save_position_now ();
+            assert (library.positions.get_position (42, 1) == 0);
+
+            // Late EOS must not mark a new user's episode as watched.
+            engine.set_user_id (8);
+            backend.emit_eos ();
+            window.destroy ();
+            assert (library.positions.get_position (42, 1) == 0);
+            assert (library.positions.get_position (42, 2) == 0);
+            engine.close ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("account switch fixture error: %s", e.message);
+        } finally {
+            StoreTest.remove_tree (GLib.File.new_for_path (directory));
+        }
+    });
+
+    Test.add_func ("/player-view/concurrent-progress", () => {
+        var directory = StoreTest.make_directory ();
+        try {
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440;
+            var view = new Kitsune.PlayerView (release, release.episodes[0], library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (200, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (backend.playing);
+            backend.position = 40;
+            backend.emit_position (40, 1440);
+            view.save_position_now ();
+            assert (library.positions.get_position (42, 1) == 40);
+
+            // A pull advanced the library while this player kept playing.
+            library.positions.save_position (42, 1, 70, "e1");
+            backend.position = 50;
+            for (int i = 0; i < 60; i++) { backend.emit_position (50, 1440); }
+            backend.emit_state ("paused");
+            assert (library.positions.get_position (42, 1) == 70);
+            // Deliberate rewind must still work, even from a lagging player.
+            find_button_by_icon (view, "net.armatik.Kitsune.seek-backward-10-symbolic").clicked ();
+            GLib.Timeout.add (650, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (backend.position == 40);
+            // A flushing seek can still report the old position on pause.
+            backend.position = 50;
+            backend.emit_state ("paused");
+            assert (library.positions.get_position (42, 1) == 70);
+            backend.position = 40;
+            view.save_position_now ();
+            assert (library.positions.get_position (42, 1) == 40);
+
+            // A remote completion outlives the open player. Starting the
+            // episode again afterwards is a deliberate rewatch.
+            library.positions.mark_completed (42, 1, "e1");
+            backend.position = 60;
+            backend.emit_position (60, 1440);
+            view.save_position_now ();
+            assert (library.positions.get_position (42, 1) == -1);
+            window.destroy ();
+            assert (library.positions.get_position (42, 1) == -1);
+            backend = new FakeBackend ();
+            backend.duration = 1440;
+            view = new Kitsune.PlayerView (release, release.episodes[0], library, null, settings, backend);
+            window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            GLib.Timeout.add (200, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (backend.playing);
+            backend.position = 21;
+            view.save_position_now ();
+            assert (library.positions.get_position (42, 1) == 21);
+            window.destroy ();
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("concurrent playback fixture error: %s", e.message);
+        } finally {
+            StoreTest.remove_tree (GLib.File.new_for_path (directory));
+        }
+    });
+
     Test.add_func ("/player-view/episodes-and-cadence", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_string ("preferred-quality", "720");
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -731,7 +861,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/switch-cancels-restore", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_string ("preferred-quality", "720");
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -763,7 +893,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/switch-cancels-seek-state", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_string ("preferred-quality", "720");
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -804,7 +934,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/eos-is-one-shot", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_string ("preferred-quality", "720");
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -843,7 +973,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/eos-last-nonideal", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_string ("preferred-quality", "720");
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -875,7 +1005,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/dispose-before-first-map-cancels-start-idle", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
                     GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
@@ -909,7 +1039,7 @@ int main (string[] args) {
     Test.add_func ("/player-view/dispose-cancels-pending-timers", () => {
         try {
             var directory = StoreTest.make_directory ();
-            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
             settings.set_string ("preferred-quality", "720");
             var library = new Kitsune.Library (
                 Kitsune.StoragePaths.for_profile (directory,
@@ -950,6 +1080,51 @@ int main (string[] args) {
             GLib.Test.fail_printf ("dispose timers fixture error: %s", e.message);
         }
     });
+
+#if DARWIN
+    Test.add_func ("/player-view/media-keys-linux-noop", () => {
+        try {
+            var keys = new Kitsune.MacOsMediaKeys ();
+            assert (!keys.available);
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "play_uri") == 1);
+            // State and position updates must not disturb the backend.
+            backend.emit_state ("playing");
+            backend.emit_state ("paused");
+            backend.emit_state ("stopped");
+            backend.emit_position (100, 1440);
+            assert (count_calls (backend, "toggle") == 0);
+            assert (count_calls (backend, "play") == 0);
+            assert (count_calls (backend, "pause") == 0);
+            assert (count_calls (backend, "seek") == 0);
+            assert (count_calls (backend, "cleanup") == 0);
+            // Teardown is a clean no-op too.
+            view.unparent ();
+            view.dispose ();
+            window.destroy ();
+            assert (count_calls (backend, "cleanup") == 1);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("media keys no-op fixture error: %s", e.message);
+        }
+    });
+#endif
 
     int result = Test.run ();
     dbus.down ();

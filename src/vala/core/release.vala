@@ -79,6 +79,19 @@ namespace Kitsune {
         }
     }
 
+    // The parsed graph belongs to the main context. Workers that index
+    // releases receive only the immutable byte buffer, including for a GET
+    // shared by a release page, a search result and a background import.
+    internal class ReleaseDocument : Object {
+        internal Json.Node root;
+        internal Bytes bytes;
+
+        internal ReleaseDocument (Json.Node root, Bytes bytes) {
+            this.root = root;
+            this.bytes = bytes;
+        }
+    }
+
     public class ReleaseName : Object {
         public string main { get; set; default = ""; }
         public string? english { get; set; }

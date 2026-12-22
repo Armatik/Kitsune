@@ -43,6 +43,8 @@ private class AuthTestServer : Object {
     internal uint login_status = 200;
     internal uint otp_get_status = 200;
     internal uint otp_login_status = 200;
+    internal uint profile_status = 200;
+    internal int otp_login_requests = 0;
     internal bool hold_login = false;
     internal bool login_arrived = false;
     internal bool login_disconnected = false;
@@ -179,6 +181,7 @@ private class AuthTestServer : Object {
             return;
         }
         if (path == "/accounts/otp/login") {
+            otp_login_requests++;
             otp_login_arrived = true;
             var object = body_object (message);
             if (object != null) {
@@ -201,7 +204,7 @@ private class AuthTestServer : Object {
             return;
         }
         if (path == "/accounts/users/me/profile") {
-            respond_json (message, 200, profile_response);
+            respond_json (message, profile_status, profile_response);
             return;
         }
         respond_json (message, 200, "{\"ok\":true}");
@@ -746,7 +749,7 @@ private void test_otp_display_countdown_poll_and_success () {
 private void test_otp_countdown_expiry_resets_idle () {
     var f = make_fixture ();
     f.server.otp_response = "{\"otp\":{\"code\":\"058701\"},\"remaining_time\":2}";
-    f.server.otp_login_status = 400;
+    f.server.otp_login_status = 401;
     var dialog = new Kitsune.AuthDialog (f.session);
     var window = present_dialog (dialog, 480);
     var otp_stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
@@ -779,6 +782,132 @@ private void test_secret_save_failure_is_not_reported_as_network_error () {
     window.destroy ();
 }
 
+private class OtpScenario : Object {
+    public AuthFixture fixture;
+    public Kitsune.AuthDialog dialog;
+    public Gtk.Window window;
+    public Gtk.Stack stack;
+    public int authenticated = 0;
+
+    public OtpScenario () {
+        fixture = make_fixture ();
+        dialog = new Kitsune.AuthDialog (fixture.session);
+        window = present_dialog (dialog, 480);
+        stack = find_descendant (dialog, typeof (Gtk.Stack)) as Gtk.Stack;
+        dialog.authenticated.connect (on_authenticated);
+    }
+
+    private void on_authenticated () {
+        authenticated++;
+    }
+
+    public void start () {
+        var button = stack.get_parent () as Gtk.Button;
+        assert (button != null);
+        button.activate ();
+        assert (spin_until (() => fixture.server.otp_login_arrived, 5000));
+    }
+
+    public void expect_failure (string text) {
+        start ();
+        assert (spin_until (() => stack.get_visible_child_name () == "idle" &&
+            find_label (dialog, text) != null, 1500));
+        assert (!fixture.session.is_logged_in && !fixture.session.is_expired);
+        assert (!fixture.transport.offline && !dialog.cancellable.is_cancelled ());
+        assert (authenticated == 0 && fixture.server.otp_login_requests == 1);
+        assert (find_label_containing (dialog, "HTTP ") == null);
+        dialog.close ();
+        window.destroy ();
+    }
+}
+
+private void test_otp_poll_single () {
+    var scenario = new OtpScenario ();
+    var f = scenario.fixture;
+    f.server.hold_otp_login = true;
+    scenario.start ();
+    // Keep a single POST outstanding for longer than the poll interval.
+    spin_for (3300);
+    assert (f.server.otp_login_requests == 1 && !f.server.otp_login_disconnected);
+    f.server.release_otp_login ();
+    assert (spin_until (() => scenario.authenticated == 1));
+    assert (f.session.is_logged_in && f.store.save_count == 1);
+    scenario.window.destroy ();
+}
+
+private void test_otp_poll_expired () {
+    var scenario = new OtpScenario ();
+    var f = scenario.fixture;
+    f.server.otp_response = """{"otp":{"code":"058701"},"remaining_time":4}""";
+    f.server.hold_otp_login = true;
+    scenario.start ();
+    assert (spin_until (() => scenario.stack.get_visible_child_name () == "idle", 2500));
+    f.server.release_otp_login ();
+    assert (spin_until (() => f.transport.scheduler.active == 0 && f.server.otp_login_disconnected, 1500));
+    spin_for (100);
+    assert (scenario.authenticated == 0 && !f.session.is_logged_in && f.store.save_count == 0);
+    assert (!scenario.dialog.cancellable.is_cancelled ());
+    fill_credentials (scenario.dialog, "fox", "pw");
+    find_button (scenario.dialog, "Sign in").activate ();
+    assert (spin_until (() => scenario.authenticated == 1));
+    scenario.window.destroy ();
+}
+
+private void test_otp_poll_pending () {
+    var scenario = new OtpScenario ();
+    var f = scenario.fixture;
+    // The login endpoint returns 401 until the user links the code.
+    f.server.otp_login_status = 401;
+    scenario.start ();
+    assert (spin_until (() => f.transport.scheduler.active == 0));
+    assert (scenario.stack.get_visible_child_name () == "code");
+    assert (!f.session.is_expired && !f.session.is_logged_in);
+    f.server.otp_login_status = 200;
+    assert (spin_until (() => scenario.authenticated == 1, 5000));
+    assert (f.server.otp_login_requests == 2 && f.store.save_count == 1);
+    scenario.window.destroy ();
+}
+
+private void test_otp_poll_backend () {
+    var scenario = new OtpScenario ();
+    scenario.fixture.store.fail_save = true;
+    scenario.expect_failure ("Could not save session securely");
+}
+
+private void test_otp_poll_rate_limit () {
+    var scenario = new OtpScenario ();
+    scenario.fixture.server.otp_login_status = 429;
+    scenario.expect_failure ("Too many requests. Try again later.");
+}
+
+private void test_otp_poll_not_found () {
+    var scenario = new OtpScenario ();
+    scenario.fixture.server.otp_login_status = 404;
+    scenario.expect_failure ("The sign-in code has expired. Request a new one.");
+}
+
+private void test_otp_profile_rejected () {
+    var scenario = new OtpScenario ();
+    scenario.fixture.server.profile_status = 401;
+    scenario.expect_failure ("Could not sign in. Please try again.");
+    assert (scenario.fixture.store.value == null);
+}
+
+private void test_login_rate_limit () {
+    var f = make_fixture ();
+    f.server.login_status = 429;
+    var dialog = new Kitsune.AuthDialog (f.session);
+    var window = present_dialog (dialog, 360);
+    fill_credentials (dialog, "fox", "pw");
+    var button = find_button (dialog, "Sign in");
+    button.activate ();
+    assert (spin_until (() => find_label (dialog, "Too many requests. Try again later.") != null, 2000));
+    assert (button.get_sensitive () && !f.transport.offline && !f.session.is_logged_in);
+    assert (find_label_containing (dialog, "HTTP ") == null);
+    dialog.close ();
+    window.destroy ();
+}
+
 private void test_otp_start_error_returns_idle () {
     var f = make_fixture ();
     f.server.otp_get_status = 500;
@@ -788,7 +917,8 @@ private void test_otp_start_error_returns_idle () {
     var otp_button = otp_stack.get_parent () as Gtk.Button;
     otp_button.activate ();
     assert (spin_until (() => otp_stack.get_visible_child_name () == "idle"
-        && find_label (dialog, "HTTP 500") != null));
+        && find_label (dialog, "The server is temporarily unavailable") != null, 2000));
+    assert (find_label (dialog, "HTTP 500") == null);
     assert (find_label (dialog, "No connection to server") == null);
     assert (!f.session.is_logged_in);
     dialog.close ();
@@ -953,18 +1083,16 @@ private void test_dispose_after_held_login_does_not_authenticate () {
         login_button.activate ();
         assert (spin_until (() => f.server.login_arrived));
         // Destroy the host without closing the dialog, then drop the last
-        // external references; the in-flight callback keeps the dialog alive
-        // until the request settles, then dispose must cancel everything.
+        // external references. The pending login must not retain the dialog.
         var root = dialog.get_root () as Gtk.Window;
         root.destroy ();
         window.destroy ();
         login_button = null;
         dialog = null;
     }
-    f.server.login_status = 401;
+    assert (spin_until (() => cancellable_holder.is_cancelled (), 1000));
     f.server.hold_login = false;
     f.server.release_login ();
-    assert (spin_until (() => cancellable_holder.is_cancelled ()));
     spin_for (200);
     assert (authenticated_count == 0);
     assert (!f.session.is_logged_in);
@@ -1013,5 +1141,13 @@ public int main (string[] args) {
     Test.add_func ("/auth-dialog/dispose-cancels", test_dispose_without_closed_cancels_cancellable);
     Test.add_func ("/auth-dialog/dispose-after-held-login", test_dispose_after_held_login_does_not_authenticate);
     Test.add_func ("/auth-dialog/links-horizontal-at-width", test_links_horizontal_at_dialog_width);
+    Test.add_func ("/auth-dialog/otp-poll-single", test_otp_poll_single);
+    Test.add_func ("/auth-dialog/otp-poll-expired", test_otp_poll_expired);
+    Test.add_func ("/auth-dialog/otp-poll-pending", test_otp_poll_pending);
+    Test.add_func ("/auth-dialog/otp-poll-backend", test_otp_poll_backend);
+    Test.add_func ("/auth-dialog/otp-poll-rate-limit", test_otp_poll_rate_limit);
+    Test.add_func ("/auth-dialog/otp-poll-not-found", test_otp_poll_not_found);
+    Test.add_func ("/auth-dialog/otp-profile-rejected", test_otp_profile_rejected);
+    Test.add_func ("/auth-dialog/login-rate-limit", test_login_rate_limit);
     return Test.run ();
 }

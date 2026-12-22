@@ -22,12 +22,13 @@ vala_dependencies = [
 kitsune_vala_lib_dependencies = vala_dependencies + [
   meson.get_compiler('c').find_library('m'),
   dependency('json-glib-1.0'),
+  dependency('gmodule-2.0'),
   dependency('libsoup-3.0'),
   dependency('gstreamer-1.0'),
 ]
 
 if host_machine.system() == 'linux'
-  kitsune_vala_lib_dependencies += dependency('libsecret-1')
+  kitsune_vala_lib_dependencies += dependency('libsecret-1', version: '>=0.19.0')
 endif
 
 kitsune_darwin_link_args = []

@@ -681,8 +681,6 @@ private void test_comment_api_write_errors_and_malformed_comment () {
             new Kitsune.ApiError.AUTHORIZATION ("expected"));
         assert_write_error (wait_write (start_create (client, 422, "message", null, false)),
             new Kitsune.ApiError.HTTP_CLIENT ("expected"));
-        assert_write_error (wait_write (start_like (client, 429, "id", true)),
-            new Kitsune.ApiError.HTTP_CLIENT ("expected"));
         assert_write_error (wait_write (start_like (client, 500, "id", true)),
             new Kitsune.ApiError.HTTP_SERVER ("expected"));
         assert_write_error (wait_write (start_create (client, 204, "message", null, false)),
@@ -694,6 +692,13 @@ private void test_comment_api_write_errors_and_malformed_comment () {
         assert_write_error (wait_write (start_create (client, 3, "message", null, false)),
             new Kitsune.ApiError.DECODE ("expected"));
         assert (wait_write (start_like (client, 204, "id", true)).error == null);
+        assert_write_error (wait_write (start_like (client, 429, "id", true)),
+            new Kitsune.ApiError.RATE_LIMIT ("expected"));
+        uint64 before = client.transport.scheduler.dispatched;
+        assert_write_error (wait_write (start_create (client, 42, "message", null, false)),
+            new Kitsune.ApiError.RATE_LIMIT ("expected"));
+        assert (client.transport.scheduler.dispatched == before);
+        client.transport.close ();
     } catch (GLib.Error error) {
         assert_not_reached ();
     }

@@ -31,6 +31,15 @@ public class Kitsune.ValaApplication : Adw.Application {
     """;
 
     private static bool resources_registered = false;
+    private Kitsune.ApiTransport? api_transport;
+
+    protected override void shutdown () {
+        if (api_transport != null) {
+            api_transport.close ();
+        }
+        base.shutdown ();
+    }
+
     private Kitsune.Window? main_window = null;
     private Adw.AboutDialog? active_about_dialog = null;
 
@@ -105,22 +114,30 @@ public class Kitsune.ValaApplication : Adw.Application {
         dialog.add_link (_("AniLiberty VK"), "https://vk.com/anilibria");
         dialog.add_acknowledgement_section (_("Uses"), { "AniLiberty API https://anilibria.top/api/docs/v1" });
         active_about_dialog = dialog;
-        var application_reference = GLib.WeakRef (this);
-        var dialog_reference = GLib.WeakRef (dialog);
-        dialog.closed.connect (() => {
-            var application = (ValaApplication?) application_reference.get ();
-            var closed = (Adw.AboutDialog?) dialog_reference.get ();
-            if (application != null && application.active_about_dialog == closed) {
-                application.active_about_dialog = null;
-            }
-        });
+        dialog.closed.connect (on_about_closed);
         dialog.present (active_window ?? main_window);
+    }
+
+    private void on_about_closed (Adw.Dialog dialog) {
+        if (active_about_dialog == dialog) {
+            active_about_dialog = null;
+        }
+    }
+
+    public override void window_removed (Gtk.Window window) {
+        if (window == main_window) {
+            active_about_dialog = null;
+            main_window = null;
+        }
+        base.window_removed (window);
     }
 
     protected override void activate () {
         if (main_window == null) {
             string base_url = GLib.Environment.get_variable ("KITSUNE_API_BASE_URL") ?? Kitsune.ApiClient.BASE_URL;
             var transport = new Kitsune.ApiTransport (base_url, "2.0.0");
+            api_transport = transport;
+            transport.start_monitoring ();
             var client = new Kitsune.ApiClient (transport);
             var cache_base = GLib.File.new_build_filename (
                 GLib.Environment.get_user_cache_dir (), Kitsune.ApplicationProfile.STORAGE
@@ -135,7 +152,7 @@ public class Kitsune.ValaApplication : Adw.Application {
                     Kitsune.ApplicationProfile.STORAGE);
                 library = new Kitsune.Library (paths, null, preferences);
             } catch (GLib.Error error) {
-                GLib.warning ("Local library unavailable: %s", error.message);
+                GLib.warning ("Local library unavailable (%s:%d)", error.domain.to_string (), error.code);
             }
             Kitsune.SessionManager? session = null;
             Kitsune.SyncEngine? sync = null;
@@ -159,6 +176,13 @@ public class Kitsune.ValaApplication : Adw.Application {
                 session.initialize.begin ((obj, res) => {
                     session.initialize.end (res);
                     if (main_window != null) {
+                        if (preferences.get_int ("cleanup-user-id") != 0) {
+                            main_window.add_toast (new Adw.Toast (_("Local account cleanup is incomplete. Check your storage.")));
+                        } else if (session.credentials_unavailable && preferences.get_int ("last-user-id") != 0) {
+                            main_window.add_toast (new Adw.Toast (_("Could not unlock the saved session. Sign in again to sync.")));
+                        } else if (!session.is_logged_in && transport.account_pending) {
+                            main_window.add_toast (new Adw.Toast (_("Sign in again to access your saved library.")));
+                        }
                         main_window.restore_session ();
                     }
                 });

@@ -26,18 +26,99 @@ namespace Kitsune {
             return directory.get_child ("%d.json".printf (release_id));
         }
 
-        public Json.Node? get (int release_id) {
+        private Queue<ReleaseWriteTicket> writes = new Queue<ReleaseWriteTicket> ();
+        internal uint64 generation { get; private set; }
+        public uint64 hits { get; private set; }
+
+        public async Json.Node? get_async (int id, Cancellable? cancel = null) {
+            var document = yield get_document (id, cancel);
+            return document == null ? null : document.root;
+        }
+
+        internal async ReleaseDocument? get_document (int id, Cancellable? cancel) {
+            uint64 before = generation;
+            try {
+                uint8[] contents;
+                string etag;
+                var file = file_for (id);
+                var info = yield file.query_info_async (FileAttribute.STANDARD_SIZE, FileQueryInfoFlags.NONE,
+                    Priority.DEFAULT, cancel);
+                if (info.get_size () > 10 * 1024 * 1024) {
+                    return null;
+                }
+                yield file.load_contents_async (cancel, out contents, out etag);
+                var bytes = new Bytes.take ((owned) contents);
+                var parser = new JsonReadJob (bytes);
+                var raw = yield parser.parse (cancel);
+                if (before != generation || (cancel != null && cancel.is_cancelled ()) ||
+                    raw.get_node_type () != Json.NodeType.OBJECT ||
+                    JsonUtils.int_member (raw.get_object (), "id") != id) {
+                    return null;
+                }
+                hits++;
+                return new ReleaseDocument (raw, bytes);
+            } catch (Error error) {
+                return null;
+            }
+        }
+
+        internal async void save_async (int id, ReleaseDocument document, Cancellable? cancel = null) throws Error {
+            var input = new HashTable<int, Bytes> (direct_hash, direct_equal);
+            input[id] = document.bytes;
+            yield save_batch (input, cancel);
+        }
+
+        internal async void save_batch (HashTable<int, Bytes> input, Cancellable? cancel) throws Error {
+            if (input.size () == 0) {
+                return;
+            }
+            uint64 before = generation;
+            var ticket = new ReleaseWriteTicket ();
+            writes.push_tail (ticket);
+            if (writes.peek_head () != ticket) {
+                ulong handler = ticket.ready.connect (() => { save_batch.callback (); });
+                yield;
+                SignalHandler.disconnect (ticket, handler);
+            }
+            var batch = new ReleaseBatch (directory, input);
+            try {
+                if (before != generation) {
+                    throw new IOError.CANCELLED ("Cache cleared");
+                }
+                yield batch.run (cancel);
+                if (before != generation || (cancel != null && cancel.is_cancelled ())) {
+                    throw new IOError.CANCELLED ("Stale release batch");
+                }
+                foreach (int id in batch.staged.get_keys ()) {
+                    batch.staged[id].move (file_for (id),
+                        FileCopyFlags.OVERWRITE | FileCopyFlags.NO_FALLBACK_FOR_MOVE, cancel);
+                }
+                batch.staged.remove_all ();
+                index.add_batch (batch.episodes);
+                if (search_index != null) {
+                    search_index.index_batch (batch.metadata);
+                }
+            } finally {
+                batch.discard ();
+                writes.pop_head ();
+                if (!writes.is_empty ()) {
+                    var next = writes.peek_head ();
+                    next.ready ();
+                }
+            }
+        }
+
+        public new Json.Node? get (int release_id) {
             uint8[] contents;
             string etag;
             try {
                 file_for (release_id).load_contents (null, out contents, out etag);
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                var root = parser.get_root ();
-                if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
+                var root = JsonUtils.parse_document (contents);
+                if (root.get_node_type () != Json.NodeType.OBJECT) {
                     return null;
                 }
-                return root.copy ();
+                hits++;
+                return (owned) root;
             } catch (GLib.Error error) {
                 // Cache miss: missing/unreadable/corrupt cache files hold no
                 // user intent, so there is no quarantine and no sync block.
@@ -70,11 +151,7 @@ namespace Kitsune {
             int[] release_ids = {};
             foreach_json_file ((file, info) => {
                 string name = info.get_name ();
-                int release_id = int.parse (name.substring (0, name.length - 5));
-                if (release_id <= 0 || file_for (release_id).get_basename () != name) {
-                    return;
-                }
-                release_ids += release_id;
+                release_ids += int.parse (name.substring (0, name.length - 5));
             });
             foreach (var release_id in release_ids) {
                 var raw = get (release_id);
@@ -105,8 +182,11 @@ namespace Kitsune {
         }
 
         public void clear_all () throws GLib.Error {
+            generation++;
             var files = new GLib.File[0];
-            foreach_json_file ((file, info) => { files += file; });
+            if (!foreach_json_file ((file, info) => { files += file; })) {
+                throw new IOError.FAILED ("Cannot enumerate the release cache");
+            }
             foreach (var file in files) {
                 file.delete ();
             }
@@ -117,23 +197,32 @@ namespace Kitsune {
 
         private delegate void JsonFileVisitor (GLib.File file, GLib.FileInfo info);
 
-        private void foreach_json_file (JsonFileVisitor visitor) {
+        private bool foreach_json_file (JsonFileVisitor visitor) {
             try {
+                var scope = directory.query_info (FileAttribute.STANDARD_TYPE, FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
+                if (scope.get_file_type () != FileType.DIRECTORY) {
+                    return false;
+                }
                 var enumerator = directory.enumerate_children (
                     GLib.FileAttribute.STANDARD_NAME + "," +
                     GLib.FileAttribute.STANDARD_TYPE + "," +
                     GLib.FileAttribute.STANDARD_SIZE,
-                    GLib.FileQueryInfoFlags.NONE);
+                    GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
                 GLib.FileInfo info;
                 while ((info = enumerator.next_file ()) != null) {
-                    if (info.get_file_type () != GLib.FileType.REGULAR ||
-                        !info.get_name ().has_suffix (".json")) {
+                    var name = info.get_name ();
+                    if (info.get_file_type () != FileType.REGULAR || !name.has_suffix (".json")) {
                         continue;
                     }
-                    visitor (directory.get_child (info.get_name ()), info);
+                    int id;
+                    if (int.try_parse (name.substring (0, name.length - 5), out id) &&
+                        id > 0 && file_for (id).get_basename () == name) {
+                        visitor (directory.get_child (name), info);
+                    }
                 }
+                return true;
             } catch (GLib.Error error) {
-                // Missing/unreadable cache directory: zero files.
+                return error is IOError.NOT_FOUND;
             }
         }
     }

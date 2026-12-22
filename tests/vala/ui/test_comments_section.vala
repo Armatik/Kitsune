@@ -26,6 +26,7 @@ private class CommentsEndpoints : Object {
     internal bool delay_create = false;
     internal bool delay_like = false;
     internal bool mutation_disconnected = false;
+    internal bool fail_transport = false;
     internal string request_body = "";
     internal string returned_comment = "";
     internal string reconciled_page = "";
@@ -97,6 +98,13 @@ private class CommentsEndpoints : Object {
 
     private void handle_request (Soup.Server server, Soup.ServerMessage message,
                                  string path, GLib.HashTable<string, string>? query) {
+        if (fail_transport) {
+            try {
+                message.get_socket ().close ();
+            } catch (GLib.Error error) {
+            }
+            return;
+        }
         if (path == "/avatar.png") {
             if (delay_avatar) {
                 delayed_avatar = message;
@@ -317,6 +325,21 @@ private Kitsune.ImageLoader test_images (CommentsEndpoints endpoints) {
     return new Kitsune.ImageLoader (GLib.File.new_for_path ("/tmp/kitsune-comments-test-cache"));
 }
 
+private void comments_set_offline (CommentsEndpoints endpoints, Kitsune.ApiTransport transport,
+                                   bool offline) {
+    endpoints.fail_transport = offline;
+    bool completed = false;
+    transport.request_json.begin ("GET", "/anime/releases/42/comments", null, null, (source, result) => {
+        try {
+            transport.request_json.end (result);
+        } catch (Kitsune.ApiError error) {
+        }
+        completed = true;
+    });
+    assert (spin_until (() => completed));
+    assert (transport.offline == offline);
+}
+
 private Kitsune.Comment comment_from_json (string json) {
     try {
         var parser = new Json.Parser ();
@@ -442,7 +465,7 @@ private void test_error_retry () {
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => has_text (section, "Failed to load comments")));
     var retry = find_button_widget (section, "Retry");
-    assert (retry != null);
+    assert (retry != null && retry.visible && retry.sensitive);
     retry.clicked ();
     assert (spin_until (() => has_text (section, "No comments yet") && endpoints.page_requests == 2));
     section.dispose ();
@@ -765,6 +788,62 @@ private void test_like_rollback_and_double_click () {
     section.dispose ();
 }
 
+private void test_offline_disables_mutations_and_loading_but_not_spoilers () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = """
+{"data":[{"id":"root-uuid","message":"root","replies_count":1,"likes_count":2,"is_liked":false,"author":{"nickname":"Alice"},"replies":[]}],"meta":{"next":"next-cursor","has_more":true,"comments_count":1}}
+""";
+    endpoints.next_page = empty_page ();
+    endpoints.replies_page = empty_page ();
+    var transport = new Kitsune.ApiTransport (endpoints.base_url);
+    transport.token = "fixture-token";
+    var client = new Kitsune.ApiClient (transport);
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    assert (spin_until (() => {
+        var more = find_button_widget (section, "Load more");
+        var replies = find_button_widget (section, "Show replies");
+        return more != null && more.sensitive && replies != null && replies.sensitive;
+    }));
+    var entry = find_entry_row (section, "Write a comment");
+    var spoiler = find_check_button (section, "Spoiler");
+    var send = find_button_widget (section, "Send");
+    var like = find_button_widget (section, "♡ 2");
+    var reply = find_button_widget (section, "Reply");
+    var more = find_button_widget (section, "Load more");
+    var replies = find_button_widget (section, "Show replies");
+    entry.text = "keep this draft";
+    spoiler.active = true;
+
+    comments_set_offline (endpoints, transport, true);
+    assert (!entry.sensitive && !spoiler.sensitive && !send.sensitive);
+    assert (!like.sensitive && !reply.sensitive);
+    assert (!more.sensitive && !replies.sensitive);
+    send.clicked ();
+    like.clicked ();
+    reply.clicked ();
+    more.clicked ();
+    replies.clicked ();
+    spin_for (30);
+    assert (endpoints.create_requests == 0 && endpoints.like_requests == 0);
+    assert (endpoints.next_requests == 0 && endpoints.replies_requests == 0);
+    assert (find_entry_row (section, "Reply to Alice") == null);
+    assert (entry.text == "keep this draft" && spoiler.active);
+
+    var hidden_comment = comment_from_json ("{\"id\":\"spoiler\",\"message\":\"local secret\",\"is_spoiler\":true,\"is_spoiler_by_moderator\":false,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]}");
+    var hidden = new Kitsune.CommentRow (hidden_comment, test_images (endpoints), client, 42);
+    var reveal = find_button_widget (hidden, "Show spoiler");
+    assert (reveal.sensitive);
+    reveal.clicked ();
+    assert (has_text (hidden, "local secret"));
+
+    comments_set_offline (endpoints, transport, false);
+    assert (entry.sensitive && spoiler.sensitive && send.sensitive);
+    assert (like.sensitive && reply.sensitive);
+    assert (more.sensitive && replies.sensitive);
+    hidden.dispose ();
+    section.dispose ();
+}
+
 private void test_dispose_cancels_delayed_create () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = empty_page ();
@@ -865,6 +944,129 @@ private void test_reconcile_retains_later_roots_and_next_cursor () {
     section.dispose ();
 }
 
+private void test_account_switch_drops_private_drafts_and_stale_actions () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "root");
+        endpoints.returned_comment = returned_comment ("created", "old draft");
+        var transport = new Kitsune.ApiTransport (endpoints.base_url);
+        transport.token = "first";
+        var client = new Kitsune.ApiClient (transport);
+        var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+        assert (spin_until (() => find_button_widget (section, "Reply") != null));
+        var old_send = find_button_widget (section, "Send");
+        var old_like = find_button_widget (section, "♡ 0");
+        find_entry_row (section, "Write a comment").text = "old draft";
+        find_button_widget (section, "Reply").clicked ();
+        find_entry_row (section, "Reply to Alice").text = "old reply";
+        var old_reply = find_button_widget (section, "Send reply");
+
+        transport.token = null;
+        bool guest = has_text (section, "Sign in to comment") &&
+            find_entry_row (section, "Write a comment") == null &&
+            find_entry_row (section, "Reply to Alice") == null;
+        transport.token = "second";
+        old_send.clicked ();
+        old_reply.clicked ();
+        old_like.clicked ();
+        assert (spin_until (() => transport.scheduler.active == 0 && transport.scheduler.queued == 0));
+        var current = find_entry_row (section, "Write a comment");
+        assert (endpoints.create_requests == 0 && endpoints.like_requests == 0);
+        assert (guest && current != null && current.text == "");
+        assert (find_entry_row (section, "Reply to Alice") == null);
+        section.dispose ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_pending_account_cancels_old_mutations () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "root");
+        endpoints.returned_comment = returned_comment ("created", "old draft");
+        endpoints.delay_create = true;
+        endpoints.delay_like = true;
+        var transport = new Kitsune.ApiTransport (endpoints.base_url);
+        transport.token = "first";
+        var client = new Kitsune.ApiClient (transport);
+        var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+        assert (spin_until (() => find_button_widget (section, "Reply") != null));
+        find_entry_row (section, "Write a comment").text = "old draft";
+        find_button_widget (section, "Send").clicked ();
+        find_button_widget (section, "♡ 0").clicked ();
+        assert (spin_until (() => endpoints.create_pending && endpoints.like_pending));
+        transport.set ("account-pending", true);
+        assert (spin_until (() => transport.scheduler.active == 0 && transport.scheduler.queued == 0));
+        assert (find_entry_row (section, "Write a comment") == null);
+        endpoints.release_create ();
+        endpoints.release_like ();
+        transport.token = "second";
+        assert (find_entry_row (section, "Write a comment") == null);
+        endpoints.first_page = one_page ("root-uuid", "new page");
+        transport.set ("account-pending", false);
+        assert (spin_until (() => has_text (section, "new page")));
+        assert (find_button_widget (section, "♡ 0") != null);
+        assert (find_entry_row (section, "Write a comment").text == "");
+        assert (!has_text (section, "old draft"));
+        assert (endpoints.create_requests == 1 && endpoints.like_requests == 1);
+        section.dispose ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_reconnect_does_not_enable_pending_replies () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = """
+    {"data":[{"id":"root-uuid","message":"root","replies_count":1,"author":{"nickname":"Alice"},"replies":[]}],"meta":{"next":null,"has_more":false,"comments_count":1}}
+    """;
+        endpoints.replies_page = one_page ("loaded", "loaded reply");
+        endpoints.delay_replies = true;
+        var transport = new Kitsune.ApiTransport (endpoints.base_url);
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        assert (spin_until (() => find_button_widget (section, "Show replies") != null));
+        var replies = find_button_widget (section, "Show replies");
+        replies.clicked ();
+        assert (spin_until (() => endpoints.replies_pending));
+        assert (!replies.sensitive);
+        comments_set_offline (endpoints, transport, true);
+        comments_set_offline (endpoints, transport, false);
+        bool disabled = !replies.sensitive;
+        endpoints.release_replies ();
+        assert (spin_until (() => has_text (section, "loaded reply")));
+        assert (disabled);
+        section.dispose ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_authenticated_rows_and_section_are_released () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = """
+    {"data":[{"id":"root-uuid","message":"root","replies_count":1,"author":{"nickname":"Alice"},"replies":[]}],"meta":{"next":null,"has_more":false,"comments_count":1}}
+    """;
+        var transport = new Kitsune.ApiTransport (endpoints.base_url);
+        transport.token = "fixture";
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        assert (spin_until (() => find_button_widget (section, "Show replies") != null));
+        var row_ref = WeakRef (find_type (section, typeof (Kitsune.CommentRow)));
+        var button_ref = WeakRef (find_button_widget (section, "Show replies"));
+        var section_ref = WeakRef (section);
+        endpoints.first_page = empty_page ();
+        section.refresh ();
+        assert (spin_until (() => has_text (section, "No comments yet")));
+        section = null;
+        assert (spin_until (() => row_ref.get () == null && button_ref.get () == null &&
+            section_ref.get () == null));
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -887,9 +1089,14 @@ public int main (string[] args) {
     Test.add_func ("/comments/reply-parent-dedup-reconcile", test_reply_uses_parent_and_deduplicates_reconcile);
     Test.add_func ("/comments/submit-errors", test_submit_errors);
     Test.add_func ("/comments/like-rollback-double-click", test_like_rollback_and_double_click);
+    Test.add_func ("/comments/offline-actions", test_offline_disables_mutations_and_loading_but_not_spoilers);
     Test.add_func ("/comments/dispose-create", test_dispose_cancels_delayed_create);
     Test.add_func ("/comments/replies-cursor-pages", test_replies_automatically_load_cursor_pages_with_dedup);
     Test.add_func ("/comments/load-more-retry", test_failed_load_more_can_retry_same_cursor);
     Test.add_func ("/comments/reconcile-retains-tail-cursor", test_reconcile_retains_later_roots_and_next_cursor);
+    Test.add_func ("/comments/account-switch", test_account_switch_drops_private_drafts_and_stale_actions);
+    Test.add_func ("/comments/reconnect-pending-replies", test_reconnect_does_not_enable_pending_replies);
+    Test.add_func ("/comments/release-rows-section", test_authenticated_rows_and_section_are_released);
+    Test.add_func ("/comments/pending-account", test_pending_account_cancels_old_mutations);
     return Test.run ();
 }

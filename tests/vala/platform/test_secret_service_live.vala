@@ -86,6 +86,79 @@ private bool python_command (string helper,
     return process.get_if_exited () && process.get_exit_status () == 0 && standard_output == "";
 }
 
+// Reproduce a keyring containing a Python item and an earlier native item
+// for the same account, alongside records belonging to other callers.
+private void test_existing_items (Kitsune.SecretTokenStore store) throws Error {
+    var service = Secret.Service.get_sync (Secret.ServiceFlags.OPEN_SESSION);
+    var collection = Secret.Collection.for_alias_sync (service, Secret.COLLECTION_DEFAULT,
+        Secret.CollectionFlags.NONE);
+    if (collection == null) {
+        throw new IOError.FAILED ("Missing test collection");
+    }
+    var previous = new Secret.Value ("old", -1, "text/plain");
+    var neighbors = new GenericArray<Secret.Item> ();
+    try {
+        foreach (var key in new string[] {"service", "username", "application"}) {
+            var attrs = store.save_attributes ();
+            attrs[key] += ".other";
+            neighbors.add (Secret.Item.create_sync (collection, store.schema, attrs, "Test neighbor",
+                previous, Secret.ItemCreateFlags.NONE));
+        }
+        var session = Secret.Collection.for_alias_sync (service, Secret.COLLECTION_SESSION,
+            Secret.CollectionFlags.NONE);
+        if (session != null && session.get_object_path () != collection.get_object_path ()) {
+            neighbors.add (Secret.Item.create_sync (session, store.schema, store.save_attributes (),
+                "Test session item", previous, Secret.ItemCreateFlags.NONE));
+        }
+        if (load_sync (store) != null) {
+            throw new IOError.FAILED ("Loaded an unrelated item");
+        }
+        Secret.Item.create_sync (collection, null, store.lookup_attributes (), "Test legacy item",
+            previous, Secret.ItemCreateFlags.NONE);
+        if (load_sync (store) != "old") {
+            throw new IOError.FAILED ("Could not read a legacy item");
+        }
+        save_sync (store, "updated");
+        if (load_sync (store) != "updated") {
+            throw new IOError.FAILED ("Could not update a legacy item");
+        }
+        clear_sync (store);
+        Secret.Item.create_sync (collection, null, store.save_attributes (), "Test Python item",
+            previous, Secret.ItemCreateFlags.NONE);
+        Secret.Item.create_sync (collection, store.schema, store.save_attributes (), "Test native item",
+            new Secret.Value ("other", -1, "text/plain"), Secret.ItemCreateFlags.NONE);
+        try {
+            load_sync (store);
+            throw new IOError.FAILED ("Restored an ambiguous account");
+        } catch (Kitsune.TokenStoreError.BACKEND error) {
+            // An explicit successful login can reconcile these items.
+        }
+        save_sync (store, "updated");
+        var saved = collection.search_sync (store.schema, store.save_attributes (), Secret.SearchFlags.ALL);
+        if (saved.length () != 1 || load_sync (store) != "updated") {
+            throw new IOError.FAILED ("Replacement left ambiguous credentials");
+        }
+        clear_sync (store);
+        if (load_sync (store) != null) {
+            throw new IOError.FAILED ("Cleanup left a matching item");
+        }
+        foreach (var item in neighbors) {
+            item.load_secret_sync ();
+            if (item.get_secret ().get_text () != "old") {
+                throw new IOError.FAILED ("Modified an unrelated item");
+            }
+        }
+    } finally {
+        foreach (var item in neighbors) {
+            try {
+                item.delete_sync ();
+            } catch (Error error) {
+                Test.fail_printf ("Test neighbor cleanup failed");
+            }
+        }
+    }
+}
+
 private void test_python_vala_interoperability () {
     if (Environment.get_variable ("KITSUNE_SECRET_SERVICE_TEST") != "1") {
         Test.skip ("set KITSUNE_SECRET_SERVICE_TEST=1 to use the real Secret Service");
@@ -130,6 +203,9 @@ private void test_python_vala_interoperability () {
         if (succeeded && !python_command (helper, "expect-absent", service, "", out failure)) {
             succeeded = false;
         }
+        if (succeeded) {
+            test_existing_items (store);
+        }
         if (succeeded && !python_command (helper, "save", service, "python-delete", out failure)) {
             succeeded = false;
         }
@@ -167,6 +243,26 @@ private void test_python_vala_interoperability () {
     }
 }
 
+private void test_file_backend () {
+    var path = Environment.get_variable ("SECRET_FILE_TEST_PATH");
+    assert (path != null && !FileUtils.test (path, FileTest.EXISTS));
+    assert (Environment.get_variable ("SECRET_FILE_TEST_PASSWORD") != null);
+    var store = new Kitsune.SecretTokenStore ("net.armatik.Kitsune.Test." + Uuid.string_random ());
+    try {
+        // Seed an existing vault through the original libsecret password API.
+        assert (Secret.password_storev_sync (store.schema, store.save_attributes (), Secret.COLLECTION_DEFAULT,
+            store.item_label (), "initial", null));
+        assert (FileUtils.test (path, FileTest.IS_REGULAR));
+        assert (load_sync (store) == "initial");
+        save_sync (store, "updated");
+        assert (Secret.password_lookupv_sync (store.schema, store.lookup_attributes (), null) == "updated");
+        clear_sync (store);
+        assert (Secret.password_lookupv_sync (store.schema, store.lookup_attributes (), null) == null);
+    } catch (Error error) {
+        Test.fail_printf ("File backend round trip failed (%d)", error.code);
+    }
+}
+
 public int main (string[] args) {
     if (Environment.get_variable ("KITSUNE_SECRET_TEST_CLEANUP_ONLY") == "1") {
         var service = Environment.get_variable ("KITSUNE_SECRET_TEST_SERVICE");
@@ -182,6 +278,11 @@ public int main (string[] args) {
     }
 
     Test.init (ref args);
-    Test.add_func ("/secret-token-service/python-vala-live", test_python_vala_interoperability);
+    if (Environment.get_variable ("KITSUNE_SECRET_SERVICE_TEST") == "1" &&
+        Environment.get_variable ("SECRET_BACKEND") == "file") {
+        Test.add_func ("/secret-token-service/file-backend", test_file_backend);
+    } else {
+        Test.add_func ("/secret-token-service/python-vala-live", test_python_vala_interoperability);
+    }
     return Test.run ();
 }

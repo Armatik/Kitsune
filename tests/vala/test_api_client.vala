@@ -239,6 +239,116 @@ private class OwnRatingApiEndpoints : Object {
     }
 }
 
+private class ViewApiEndpoints : Object {
+    internal string authorization = "";
+    internal ApiTestServer fixture;
+    internal string method = "";
+    internal string path = "";
+    internal string query = "";
+    internal string request_body = "";
+    internal string response = "{}";
+    internal uint status = 200;
+
+    internal ViewApiEndpoints () throws GLib.Error {
+        fixture = new ApiTestServer ();
+        fixture.server.add_handler ("/accounts/users/me/views/history", handle_history);
+        fixture.server.add_handler ("/anime/releases/test-alias/episodes/timecodes", handle_release_timecodes);
+        fixture.server.add_handler ("/anime/releases/episodes/episode-uuid", handle_episode);
+        fixture.server.add_handler ("/anime/releases/episodes/episode-uuid/timecode", handle_episode_timecode);
+    }
+
+    private void capture (Soup.ServerMessage message, string path) {
+        authorization = message.get_request_headers ().get_one ("Authorization") ?? "";
+        method = message.get_method ();
+        this.path = path;
+        query = message.get_uri ().get_query () ?? "";
+        request_body = (string) message.get_request_body ().flatten ().get_data ();
+        message.set_status (status, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, response.data);
+    }
+
+    private void handle_history (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        capture (message, path);
+    }
+
+    private void handle_release_timecodes (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        capture (message, path);
+    }
+
+    private void handle_episode (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        capture (message, path);
+    }
+
+    private void handle_episode_timecode (Soup.Server server, Soup.ServerMessage message, string path, GLib.HashTable? query) {
+        capture (message, path);
+    }
+}
+
+private class ViewOutcome : Object {
+    internal Kitsune.ViewHistoryPage? history;
+    internal Kitsune.ViewHistoryEntry[] entries = {};
+    internal Kitsune.ViewHistoryEntry? entry;
+    internal Kitsune.ViewHistoryEpisode? episode;
+    internal Kitsune.ApiError? error;
+    internal int completions = 0;
+}
+
+private ViewOutcome wait_view (ViewOutcome outcome) {
+    var context = GLib.MainContext.default ();
+    while (outcome.completions == 0) {
+        context.iteration (true);
+    }
+    return outcome;
+}
+
+private ViewOutcome start_history (Kitsune.ApiClient client) {
+    var outcome = new ViewOutcome ();
+    client.get_view_history.begin (3, 10, null, (source, result) => {
+        try { outcome.history = client.get_view_history.end (result); }
+        catch (Kitsune.ApiError error) { outcome.error = error; }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private ViewOutcome start_filtered_history (Kitsune.ApiClient client, string period, string status) {
+    var outcome = new ViewOutcome ();
+    client.get_filtered_history.begin (1, 50, period, status, null, (source, result) => {
+        try { outcome.history = client.get_filtered_history.end (result); }
+        catch (Kitsune.ApiError error) { outcome.error = error; }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private ViewOutcome start_release_timecodes (Kitsune.ApiClient client) {
+    var outcome = new ViewOutcome ();
+    client.get_release_timecodes.begin ("test-alias", null, (source, result) => {
+        try { outcome.entries = client.get_release_timecodes.end (result); }
+        catch (Kitsune.ApiError error) { outcome.error = error; }
+        outcome.completions++;
+    });
+    return outcome;
+}
+
+private ViewOutcome start_episode (Kitsune.ApiClient client, bool timecode = false) {
+    var outcome = new ViewOutcome ();
+    if (timecode) {
+        client.get_episode_timecode.begin ("episode-uuid", null, (source, result) => {
+            try { outcome.entry = client.get_episode_timecode.end (result); }
+            catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+    } else {
+        client.get_episode.begin ("episode-uuid", null, (source, result) => {
+            try { outcome.episode = client.get_episode.end (result); }
+            catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+    }
+    return outcome;
+}
+
 private class ClientOutcome : Object {
     internal Kitsune.CatalogResponse? catalog;
     internal Kitsune.Release? release;
@@ -387,6 +497,18 @@ private AuthOutcome start_timecodes (Kitsune.ApiClient client) {
 private AuthOutcome start_mutation (Kitsune.ApiClient client, string operation) {
     var outcome = new AuthOutcome ();
     switch (operation) {
+    case "create-comment":
+        client.create_comment.begin (42, "Offline comment", null, false, null, (source, result) => {
+            try { client.create_comment.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    case "like-comment":
+        client.set_comment_liked.begin (42, "comment-1", true, null, (source, result) => {
+            try { client.set_comment_liked.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
     case "logout":
         client.logout.begin (null, (source, result) => {
             try { client.logout.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
@@ -414,6 +536,12 @@ private AuthOutcome start_mutation (Kitsune.ApiClient client, string operation) 
     case "remove-collection":
         client.remove_from_collection.begin ({2}, null, (source, result) => {
             try { client.remove_from_collection.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
+            outcome.completions++;
+        });
+        break;
+    case "delete-timecodes":
+        client.delete_timecodes.begin ({"episode-uuid"}, null, (source, result) => {
+            try { client.delete_timecodes.end (result); } catch (Kitsune.ApiError error) { outcome.error = error; }
             outcome.completions++;
         });
         break;
@@ -640,7 +768,10 @@ private void test_release_raw () {
         var endpoints = new AnimeEndpoints ();
         var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
 
+        // Raw releases are persisted under a shared public cache key.
+        client.transport.token = "fixture-token";
         var outcome = wait_outcome (start_release_raw (client, "test-alias"));
+        assert (endpoints.authorization == "");
         assert (outcome.error == null);
         assert (endpoints.method == "GET");
         assert (endpoints.path == "/anime/releases/test-alias");
@@ -648,6 +779,14 @@ private void test_release_raw () {
         assert (outcome.raw.get_node_type () == Json.NodeType.OBJECT);
         assert (outcome.raw.get_object ().get_int_member ("id") == 42);
         assert (outcome.raw.get_object ().get_array_member ("episodes").get_length () == 2);
+
+        // Public and session GETs must remain separate even for identical paths.
+        uint64 dispatched = client.transport.scheduler.dispatched;
+        var personal = start_release (client, "same");
+        var shared = start_release_raw (new Kitsune.ApiClient.background (client.transport), "same");
+        assert (wait_outcome (personal).error == null);
+        assert (wait_outcome (shared).error == null);
+        assert (client.transport.scheduler.dispatched == dispatched + 2);
 
         // Raw passthrough does not model-decode: a non-object body is returned
         // as-is (the cache layer decides what is storable).
@@ -830,13 +969,57 @@ private void test_own_rating_cancellation () {
     }
 }
 
+private void test_offline_account_mutations_are_rejected_before_http () {
+    try {
+        var server = new ApiTestServer ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url, "test", 40, 20));
+        client.transport.token = "fixture-token";
+
+        var timeout = new ClientOutcome ();
+        client.transport.request_json.begin ("GET", "/slow", null, null, (source, result) => {
+            try { client.transport.request_json.end (result); }
+            catch (Kitsune.ApiError error) { timeout.error = error; }
+            timeout.completions++;
+        });
+        wait_outcome (timeout);
+        assert_error (timeout, new Kitsune.ApiError.TIMEOUT ("expected"));
+        assert (client.transport.offline);
+        int requests_before = server.requests.length;
+
+        foreach (string operation in new string[] {
+            "create-comment", "like-comment", "add-favorites", "remove-favorites",
+            "add-collection", "remove-collection", "save-timecodes", "delete-timecodes"
+        }) {
+            var rejected = wait_auth (start_mutation (client, operation));
+            assert (rejected.error != null && rejected.error.code == Kitsune.ApiError.TRANSPORT);
+            assert (rejected.completions == 1);
+        }
+        foreach (string operation in new string[] { "set", "clear" }) {
+            var rejected = wait_auth (start_own_rating (client, operation, 7));
+            assert (rejected.error != null && rejected.error.code == Kitsune.ApiError.TRANSPORT);
+            assert (rejected.completions == 1);
+        }
+        assert (server.requests.length == requests_before);
+
+        server.release_delayed ();
+        var profile = wait_auth (start_profile (client));
+        assert (profile.error == null && profile.user.id == 7);
+        assert (!client.transport.offline);
+        assert (server.requests.length == requests_before + 1);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_auth_and_sync_wire_surface () {
     try {
         var server = new ApiTestServer ();
         var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url));
 
+        client.transport.token = "prior-session";
         var login = wait_auth (start_login (client));
         assert (login.error == null);
+        assert (server.authorization == "");
         assert (login.token == "fixture-token");
         assert (server.requests[0] == "POST /accounts/users/auth/login");
         assert (server.request_body.contains ("\"login\":\"fox\""));
@@ -845,11 +1028,13 @@ private void test_auth_and_sync_wire_surface () {
         var logout = wait_auth (start_mutation (client, "logout"));
         assert (logout.error == null);
         assert (server.requests[1] == "POST /accounts/users/auth/logout");
+        assert (server.authorization == "Bearer prior-session");
         assert (server.request_body == "");
 
         var otp = wait_auth (start_get_otp (client));
         assert (otp.error == null);
         assert (server.requests[2] == "POST /accounts/otp/get");
+        assert (server.authorization == "");
         assert (server.request_body == "{\"device_id\":\"device-1\"}");
         assert (otp.raw.get_object ().get_string_member ("code") == "058 701");
 
@@ -857,6 +1042,7 @@ private void test_auth_and_sync_wire_surface () {
         assert (otp_login.error == null);
         assert (otp_login.token == "fixture-token");
         assert (server.requests[3] == "POST /accounts/otp/login");
+        assert (server.authorization == "");
         assert (server.request_body.contains ("\"code\":\"058 701\""));
         assert (server.request_body.contains ("\"device_id\":\"device-1\""));
 
@@ -913,6 +1099,528 @@ private void test_auth_and_sync_wire_surface () {
     }
 }
 
+private void test_membership_receipts () {
+    try {
+        var fixture = new ApiTestServer ();
+        string response = "[]";
+        uint status = 200;
+        foreach (var endpoint in new string[] {"/accounts/users/me/favorites", "/accounts/users/me/collections"}) {
+            fixture.server.add_handler (endpoint, (server, message, path, query) => {
+                message.set_status (status, null);
+                message.set_response ("application/json", Soup.MemoryUse.COPY, response.data);
+            });
+        }
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (fixture.base_url));
+        response = "[1,2,3]";
+        int[] input = {1, 2};
+        var sent = new AuthOutcome ();
+        client.add_favorites.begin (input, null, (source, result) => {
+            try { client.add_favorites.end (result); }
+            catch (Kitsune.ApiError error) { sent.error = error; }
+            sent.completions++;
+        });
+        input[1] = 99;
+        assert (wait_auth (sent).error == null);
+        assert (wait_auth (start_mutation (client, "add-favorites")).error == null);
+        assert_auth_decode (wait_auth (start_mutation (client, "remove-favorites")));
+        response = "[1,3]";
+        assert_auth_decode (wait_auth (start_mutation (client, "add-favorites")));
+        assert_auth_decode (wait_auth (start_mutation (client, "remove-favorites")));
+        response = "[3]";
+        assert (wait_auth (start_mutation (client, "remove-favorites")).error == null);
+        response = """[[1,"WATCHING"],[2,"PLANNED"]]""";
+        assert (wait_auth (start_mutation (client, "add-collection")).error == null);
+        assert_auth_decode (wait_auth (start_mutation (client, "remove-collection")));
+        response = """[[1,"WATCHING"]]""";
+        assert (wait_auth (start_mutation (client, "remove-collection")).error == null);
+        foreach (var bad in new string[] {
+            """[[1,"PLANNED"]]""", """[[1,"WATCHING"],[1,"PLANNED"]]""",
+            """[[1,"WATCHING"],[2,"FUTURE"]]""", """[[1,"WATCHING"],[0,"PLANNED"]]""", "[]", "{}", ""
+        }) {
+            response = bad;
+            assert_auth_decode (wait_auth (start_mutation (client, "add-collection")));
+        }
+        status = 202;
+        response = """[[1,"WATCHING"]]""";
+        assert_auth_decode (wait_auth (start_mutation (client, "add-collection")));
+        client.transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Membership receipt fixture failed");
+    }
+}
+
+private void test_view_history_wire_and_decode () {
+    try {
+        var endpoints = new ViewApiEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+        client.transport.token = "fixture-token";
+        endpoints.response = "{\"data\":[{\"id\":123,\"time\":127.45,\"user_id\":7,\"is_watched\":true,\"updated_at\":\"2025-06-23T14:00:00+00:00\",\"release_episode_id\":\"episode-uuid\"}],\"meta\":{\"pagination\":{\"current_page\":3,\"total_pages\":6,\"total\":51},\"counts\":{\"today\":3,\"unwatched\":6}}}";
+        var outcome = wait_view (start_history (client));
+        assert (outcome.error == null);
+        assert (endpoints.method == "GET");
+        assert (endpoints.path == "/accounts/users/me/views/history");
+        assert (endpoints.query == "page=3&limit=10");
+        assert (endpoints.authorization == "Bearer fixture-token");
+        assert (outcome.history.entries.length == 1);
+        assert (outcome.history.entries[0].id == 123);
+        assert (outcome.history.entries[0].release_episode_id == "episode-uuid");
+        assert (outcome.history.meta.current_page == 3);
+        assert (outcome.history.meta.last_page == 6);
+        assert (outcome.history.meta.total == 51);
+        assert (outcome.history.counts.today == 3);
+        assert (outcome.history.counts.unwatched == 6);
+
+        endpoints.response = "[]";
+        assert (wait_view (start_history (client)).error.code == Kitsune.ApiError.DECODE);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_history_filter_and_validation () {
+    try {
+        var endpoints = new ViewApiEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+        endpoints.response = """{"data":[{"time":0,"is_watched":true,"user_id":7,
+            "release_episode":{"id":"ep","ordinal":2,"release":{"id":42,"name":{"main":"Example"}}}}],
+            "meta":{"pagination":{"current_page":1,"total_pages":1,"total":1}}}""";
+        foreach (var period in new string[] {"today", "yesterday", "week", "month"}) {
+            foreach (var status in new string[] {"watched", "unwatched"}) {
+                var response = wait_view (start_filtered_history (client, period, status));
+                assert (response.error == null);
+                assert (response.history.entries[0].release_episode_id == "ep");
+                assert (response.history.entries[0].release_episode.release_id == 42);
+                assert (Uri.unescape_string (endpoints.query) ==
+                    "page=1&limit=50&f[period]=" + period + "&f[status]=" + status);
+            }
+        }
+        uint64 before = client.transport.scheduler.dispatched;
+        assert (wait_view (start_filtered_history (client, "day", "watched")).error.code ==
+            Kitsune.ApiError.HTTP_CLIENT);
+        assert (wait_view (start_filtered_history (client, "week", "finished")).error.code ==
+            Kitsune.ApiError.HTTP_CLIENT);
+        assert (client.transport.scheduler.dispatched == before);
+        // Page mismatch, contradictory identifiers and a malformed account
+        // must never advance the import cursor or enter the episode index.
+        assert (wait_view (start_history (client)).error.code == Kitsune.ApiError.DECODE);
+        string[] malformed = {
+            """{"release_episode_id":"bad","user_id":"7"}""",
+            """{"release_episode_id":"bad","user_id":-2}""",
+            """{"release_episode_id":"bad","time":-5}""",
+            """{"release_episode_id":"bad","release_episode":{"id":"other"}}""",
+            """{"release_episode_id":"bad","release_episode":{"id":"bad","release_id":3,"release":{"id":42}}}"""
+        };
+        foreach (var row in malformed) {
+            endpoints.response = """{"data":[""" + row +
+                """],"meta":{"pagination":{"current_page":3,"total_pages":6}}}""";
+            var result = wait_view (start_history (client));
+            assert (result.error != null && result.error.code == Kitsune.ApiError.DECODE);
+        }
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_release_and_episode_timecode_wire_surface () {
+    try {
+        var endpoints = new ViewApiEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+        endpoints.response = "[{\"id\":123,\"time\":12.5,\"release_episode_id\":\"episode-uuid\"}]";
+        var release = wait_view (start_release_timecodes (client));
+        assert (release.error == null);
+        assert (endpoints.method == "GET");
+        assert (endpoints.path == "/anime/releases/test-alias/episodes/timecodes");
+        assert (release.entries.length == 1);
+        assert (release.entries[0].time == 12.5);
+
+        endpoints.response = "{\"id\":123,\"time\":42.5,\"is_watched\":false,\"release_episode_id\":\"episode-uuid\"}";
+        var episode = wait_view (start_episode (client, true));
+        assert (episode.error == null);
+        assert (endpoints.method == "GET");
+        assert (endpoints.path == "/anime/releases/episodes/episode-uuid/timecode");
+        assert (episode.entry.id == 123);
+        assert (episode.entry.time == 42.5);
+        assert (!episode.entry.is_watched);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void test_episode_uuid_wire_and_decode () {
+    try {
+        var endpoints = new ViewApiEndpoints ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+        endpoints.response = "{\"id\":\"episode-uuid\",\"name\":\"Пролог\",\"ordinal\":1,\"release\":{\"id\":42,\"name\":{\"main\":\"Тестовый релиз\"}}}";
+        var outcome = wait_view (start_episode (client));
+        assert (outcome.error == null);
+        assert (endpoints.method == "GET");
+        assert (endpoints.path == "/anime/releases/episodes/episode-uuid");
+        assert (outcome.episode.id == "episode-uuid");
+        assert (outcome.episode.name == "Пролог");
+        assert (outcome.episode.release != null);
+        assert (outcome.episode.release.id == 42);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private AuthOutcome send_timecode_batch (Kitsune.ApiClient client, Kitsune.Timecode[] entries) {
+    var outcome = new AuthOutcome ();
+    client.save_timecodes.begin (entries, null, (source, result) => {
+        try { client.save_timecodes.end (result); }
+        catch (Kitsune.ApiError error) { outcome.error = error; }
+        outcome.completions++;
+    });
+    return wait_auth (outcome);
+}
+
+private AuthOutcome delete_timecode_batch (Kitsune.ApiClient client, string[] ids) {
+    var outcome = new AuthOutcome ();
+    client.delete_timecodes.begin (ids, null, (source, result) => {
+        try { client.delete_timecodes.end (result); }
+        catch (Kitsune.ApiError error) { outcome.error = error; }
+        outcome.completions++;
+    });
+    return wait_auth (outcome);
+}
+
+private void assert_invalid_batch (AuthOutcome result) {
+    assert (result.completions == 1);
+    assert (result.error is Kitsune.ApiError.HTTP_CLIENT);
+}
+
+private void test_timecode_batch_limits () {
+    try {
+        var server = new ApiTestServer ();
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (server.base_url));
+        Kitsune.Timecode[] entries = {};
+        string[] ids = {};
+        assert_invalid_batch (send_timecode_batch (client, entries));
+        assert_invalid_batch (delete_timecode_batch (client, ids));
+        assert_invalid_batch (delete_timecode_batch (client, {"valid", "  "}));
+        assert_invalid_batch (send_timecode_batch (client, {new Kitsune.Timecode () { episode_id = " " }}));
+        foreach (double value in new double[] {-1.0, double.NAN, double.INFINITY}) {
+            var invalid = new Kitsune.Timecode () { episode_id = "episode", time = value };
+            assert_invalid_batch (send_timecode_batch (client, {invalid}));
+        }
+        for (int i = 0; i < 1000; i++) {
+            var id = "episode-%d".printf (i);
+            ids += id;
+            entries += new Kitsune.Timecode () { episode_id = id, time = i + 0.25 };
+        }
+        assert (server.requests.length == 0);
+        assert (send_timecode_batch (client, entries).error == null);
+        var parser = new Json.Parser ();
+        parser.load_from_data (server.request_body);
+        unowned var saved = parser.get_root ().get_array ();
+        assert (saved.get_length () == 1000);
+        assert (saved.get_object_element (999).get_double_member ("time") == 999.25);
+        assert (delete_timecode_batch (client, ids).error == null);
+        parser.load_from_data (server.request_body);
+        unowned var removed = parser.get_root ().get_array ();
+        assert (removed.get_length () == 1000);
+        assert (removed.get_object_element (999).get_string_member ("release_episode_id") == "episode-999");
+        ids += "extra";
+        entries += new Kitsune.Timecode () { episode_id = "extra" };
+        assert_invalid_batch (send_timecode_batch (client, entries));
+        assert_invalid_batch (delete_timecode_batch (client, ids));
+        assert (server.requests.length == 2);
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
+private void check_contract (AccountContract contract, string? failure_step = null, bool history_only = false) {
+    bool done = false;
+    bool ok = false;
+    contract.inspect.begin (history_only, (obj, result) => {
+        try {
+            contract.inspect.end (result);
+            ok = true;
+        } catch (Error error) {
+            assert (error is IOError.INVALID_DATA || error is Kitsune.ApiError.DECODE);
+        }
+        done = true;
+    });
+    while (!done) {
+        MainContext.default ().iteration (true);
+    }
+    assert (ok == (failure_step == null));
+    if (failure_step != null) {
+        assert (contract.step == failure_step);
+    }
+}
+
+private void test_account_contract_pagination () {
+    try {
+        var fixture = new ApiTestServer ();
+        string pagination = "";
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            string body = """{"data":[],"meta":{"pagination":{""" + pagination + "}}}";
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport);
+        foreach (var invalid in new string[] {
+            """"current_page":"1","total_pages":1""",
+            """"current_page":1,"total_pages":1,"count":3""",
+            """"current_page":1,"total_pages":1,"total":4"""
+        }) {
+            pagination = invalid;
+            check_contract (contract, "history");
+        }
+        assert (fixture.requests.length == 3);
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract pagination fixture failed");
+    }
+}
+
+private void test_account_contract_filter_totals () {
+    try {
+        var fixture = new ApiTestServer ();
+        int scenario = 0;
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            string args = message.get_uri ().get_query () ?? "";
+            bool empty = args.has_suffix ("=yesterday") || args.has_suffix ("=unwatched");
+            string row = empty ? "" : """{"user_id":7,"time":15,"is_watched":true,
+                "release_episode_id":"example","updated_at":"2026-03-01T10:00:00Z"}""";
+            int expected = scenario == 1 ? 1 : 0;
+            string total = empty && scenario == 2 ? "" : ""","total":%d""".printf (empty ? 0 : 1);
+            string body = """{"data":[%s],"meta":{"counts":{"today":1,"yesterday":%d,"week":1,
+                "month":1,"watched":1,"unwatched":%d},"pagination":{"current_page":1,"total_pages":1%s}}}"""
+                .printf (row, expected, expected, total);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport, new DateTime.utc (2026, 3, 1, 13, 0, 0));
+        for (scenario = 0; scenario < 3; scenario++) {
+            check_contract (contract, null, true);
+            assert (contract.results["history.complete_counts"]);
+            assert (!contract.results["history.all_period_samples_available"]);
+            assert (!contract.results["history.both_status_samples_available"]);
+            assert (contract.results["history.period_totals_match_counts"] == (scenario == 0));
+            assert (contract.results["history.status_totals_match_counts"] == (scenario == 0));
+            assert (contract.results["history.status_counts_cover_history"] == (scenario != 1));
+        }
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract filter totals fixture failed");
+    }
+}
+
+private void test_account_contract_field_ownership () {
+    try {
+        var fixture = new ApiTestServer ();
+        bool personal = false;
+        string wrong_owner = "";
+        bool status_partial = false;
+        bool old_today = false;
+        var now = new DateTime.utc (2026, 3, 1, 13, 0, 0);
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            var args = message.get_uri ().get_query () ?? "";
+            int page = args.has_prefix ("page=2&") ? 2 : 1;
+            string body;
+            if (args.contains ("limit=1")) {
+                int uid = wrong_owner != "" && args.has_suffix (wrong_owner) ? 8 : 7;
+                int days = args.has_suffix ("=yesterday") ? -1 : args.has_suffix ("=week") ? -6 :
+                    args.has_suffix ("=month") ? -29 : old_today ? -1 : 0;
+                string status = status_partial ? "" :
+                    (args.has_suffix ("=watched") ? """"is_watched":true,""" : """"is_watched":false,""");
+                body = """{"data":[{"release_episode_id":"filtered","time":10,"user_id":%d,%s
+                       "updated_at":"%sT12:00:00Z"}],"meta":{"pagination":{"current_page":1,"total_pages":1,"total":1}}}"""
+                       .printf (uid, status, now.add_days (days).format ("%Y-%m-%d"));
+            } else {
+                // An aggregate with a score key does not identify a personal
+                // rating. The explicit personal field is only on page two.
+                body = """{"data":[{"release_episode_id":"e-%d","time":10,"is_watched":false,
+                       "updated_at":"2026-03-01T10:00:00Z","release_episode":{"id":"e-%d","release":{"id":42,%s"rating":{
+                       "score":7,"votes":1,"distribution":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":1,"8":0,"9":0,"10":0}}}}}],
+                       "meta":{"counts":{},"pagination":{"current_page":%d,"total_pages":2,"total":2}}}"""
+                       .printf (page, page, personal && page == 2 ? """"own_rating":{"release_id":42,"score":7},""" : "", page);
+            }
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        fixture.server.add_handler ("/anime/releases/42/rating", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, """{"release_id":42,"score":7}""".data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport, now);
+        check_contract (contract);
+        assert (!contract.results["history.known_personal_rating_fields"]);
+        assert (contract.results["history.counts"] && !contract.results["history.complete_counts"]);
+        assert (!contract.results["history.descending_sample"]);
+        assert (contract.results["history.period_sample_within_utc_bounds"]);
+        assert (contract.results["history.all_period_samples_available"]);
+        assert (contract.results["history.both_status_samples_available"]);
+        assert (contract.results["history.status_sample_matches"]);
+        assert (!contract.results["timecodes.nonempty_sample"]);
+
+        personal = true;
+        status_partial = true;
+        old_today = true;
+        check_contract (contract);
+        assert (contract.results["history.known_personal_rating_fields"]);
+        assert (!contract.results["history.period_sample_within_utc_bounds"]);
+        assert (!contract.results["history.status_sample_matches"]);
+
+        wrong_owner = "=month";
+        check_contract (contract, "period filters");
+        wrong_owner = "=unwatched";
+        check_contract (contract, "status filters");
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract field fixture failed");
+    }
+}
+
+private void test_account_contract_timecodes () {
+    try {
+        var fixture = new ApiTestServer ();
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                """{"data":[],"meta":{"pagination":{"current_page":1,"total_pages":1,"total":0}}}""".data);
+        });
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport);
+        foreach (var invalid in new string[] {
+            """[{"updated_at":"2026-01-03T02:01:00Z"}]""",
+            """[{"episode_id":"test","time":2,"is_watched":false,"user_id":8}]""",
+            """[["first",-2,false,12]]""",
+            """[["first",3,"true",12]]""",
+            """[["first",3,false],["first",4,true]]"""
+        }) {
+            fixture.timecodes_response = invalid;
+            check_contract (contract, "timecodes");
+        }
+        fixture.timecodes_response = """[{"release_episode_id":"test","time":2.5,"is_watched":false,"updated_at":12},
+                                      ["other",60,true,"invalid"]]""";
+        check_contract (contract);
+        assert (contract.results["timecodes.objects"] && contract.results["timecodes.tuples"]);
+        assert (contract.results["timecodes.numeric_timestamp"] && contract.results["timecodes.unrecognized_timestamp"]);
+        assert (!contract.results["history.status_sample_matches"]);
+        assert (!contract.results["history.all_period_samples_available"] && !contract.results["history.both_status_samples_available"]);
+        assert (!contract.results["history.nonempty_sample"] && !contract.results.contains ("rating.response_decoded"));
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("Contract timecode fixture failed");
+    }
+}
+
+private void test_account_contract_is_read_only () {
+    try {
+        var fixture = new ApiTestServer ();
+        int history_requests = 0;
+        int rating_requests = 0;
+        fixture.server.add_handler ("/accounts/users/me/views/history", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            history_requests++;
+            var args = message.get_uri ().get_query () ?? "";
+            int page = args.has_prefix ("page=2&") ? 2 : 1;
+            string body = args.contains ("limit=1")
+                ? """{"data":[],"meta":{"pagination":{"current_page":1,"total_pages":0,"total":0}}}"""
+                : """{"data":[{"release_episode_id":"example-%d","time":10,"is_watched":false,
+                     "updated_at":"2026-01-03T02:01:0%dZ","release_episode":{"id":"example-%d",
+                     "release":{"id":42,"name":{"main":"Do not report"},"rating":{"votes":5,
+                     "distribution":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":5,"8":0,"9":0,"10":0}}}}}],
+                     "meta":{"pagination":{"current_page":%d,"total_pages":2,"total":2}}}"""
+                     .printf (page, 3 - page, page, page);
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        });
+        fixture.server.add_handler ("/anime/releases/42/rating", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            rating_requests++;
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                """{"release_id":42,"score":7}""".data);
+        });
+        fixture.timecodes_response = """[["first",50,false],["other",0,true,"2026-01-01T01:00:00Z"]]""";
+        fixture.collections_response = """[[42,"WATCHING"],[42,"WATCHED"]]""";
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        var contract = new AccountContract (transport);
+        check_contract (contract);
+        assert (history_requests == 8 && rating_requests == 1);
+        assert (fixture.requests.length == 3);
+        assert (fixture.requests[0] == "GET /accounts/users/me/profile");
+        assert (fixture.requests[1] == "GET /accounts/users/me/views/timecodes");
+        assert (fixture.requests[2] == "GET /accounts/users/me/collections/ids");
+        assert (contract.results["profile.accepted"]);
+        assert (contract.results["history.nested_release"]);
+        assert (contract.results["history.rating_field"]);
+        assert (!contract.results["history.known_personal_rating_fields"]);
+        assert (contract.results["history.descending_sample"]);
+        assert (contract.results["history.second_page_checked"]);
+        assert (!contract.results["history.period_sample_available"]);
+        assert (contract.results["timecodes.timestamp_slot_present"]);
+        assert (contract.results["timecodes.iso_timestamp"]);
+        assert (!contract.results["timecodes.numeric_timestamp"]);
+        assert (!contract.results["timecodes.unrecognized_timestamp"]);
+        assert (contract.results["timecodes.rows_without_timestamp"]);
+        assert (contract.results["collections.multiple_statuses_observed"]);
+
+        check_contract (contract, null, true);
+        assert (history_requests == 16 && rating_requests == 1 && fixture.requests.length == 4);
+        assert (fixture.requests[3] == "GET /accounts/users/me/profile");
+        assert (contract.results["history.second_page_checked"]);
+        foreach (var key in contract.results.get_keys ()) {
+            assert (key.has_prefix ("history.") || key == "profile.accepted");
+        }
+        fixture.server.add_handler ("/accounts/users/me/profile", (server, message, path, query) => {
+            assert (message.get_method () == "GET" && message.get_request_body ().length == 0);
+            message.set_status (403, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+        });
+        bool done = false;
+        bool rejected = false;
+        contract.inspect.begin (false, (obj, result) => {
+            try { contract.inspect.end (result); }
+            catch (Error error) { rejected = error is Kitsune.ApiError.AUTHORIZATION; }
+            done = true;
+        });
+        while (!done) {
+            MainContext.default ().iteration (true);
+        }
+        assert (rejected && contract.step == "profile" && contract.results.size () == 0);
+        assert (history_requests == 16 && rating_requests == 1 && fixture.requests.length == 4);
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_delete_timecodes_wire_surface () {
+    try {
+        var endpoints = new ViewApiEndpoints ();
+        endpoints.status = 200;
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.fixture.base_url));
+        endpoints.fixture.server.add_handler ("/accounts/users/me/views/timecodes", (server, message, path, query) => {
+            endpoints.method = message.get_method ();
+            endpoints.path = path;
+            endpoints.request_body = (string) message.get_request_body ().flatten ().get_data ();
+            message.set_status (200, null);
+            message.set_response (null, Soup.MemoryUse.COPY, null);
+        });
+        var outcome = wait_auth (start_mutation (client, "delete-timecodes"));
+        assert (outcome.error == null);
+        assert (endpoints.method == "DELETE");
+        assert (endpoints.path == "/accounts/users/me/views/timecodes");
+        assert (endpoints.request_body == "[{\"release_episode_id\":\"episode-uuid\"}]");
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void assert_auth_decode (AuthOutcome outcome) {
     assert (outcome.error != null);
     assert (outcome.error.code == Kitsune.ApiError.DECODE);
@@ -953,9 +1661,22 @@ private void test_auth_and_sync_defensive_decoding () {
 
 public int main (string[] args) {
     Test.init (ref args);
+    Test.add_func ("/api-client/view-history-wire", test_view_history_wire_and_decode);
+    Test.add_func ("/api-client/release-episode-timecodes-wire", test_release_and_episode_timecode_wire_surface);
+    Test.add_func ("/api-client/episode-uuid-wire", test_episode_uuid_wire_and_decode);
+    Test.add_func ("/api-client/history-filters", test_history_filter_and_validation);
+    Test.add_func ("/api-client/delete-timecodes-wire", test_delete_timecodes_wire_surface);
+    Test.add_func ("/api-client/timecode-batch-limits", test_timecode_batch_limits);
+    Test.add_func ("/api-client/membership-receipts", test_membership_receipts);
+    Test.add_func ("/api-client/account-contract-read-only", test_account_contract_is_read_only);
+    Test.add_func ("/api-client/account-contract-pagination", test_account_contract_pagination);
+    Test.add_func ("/api-client/account-contract-filter-totals", test_account_contract_filter_totals);
+    Test.add_func ("/api-client/account-contract-fields", test_account_contract_field_ownership);
+    Test.add_func ("/api-client/account-contract-timecodes", test_account_contract_timecodes);
     Test.add_func ("/api-client/own-rating-wire", test_own_rating_wire_surface);
     Test.add_func ("/api-client/own-rating-validation-errors", test_own_rating_validation_and_errors);
     Test.add_func ("/api-client/own-rating-cancellation", test_own_rating_cancellation);
+    Test.add_func ("/api-client/offline-account-mutations", test_offline_account_mutations_are_rejected_before_http);
     Test.add_func ("/api-client/auth-sync-wire", test_auth_and_sync_wire_surface);
     Test.add_func ("/api-client/auth-sync-defensive-decoding", test_auth_and_sync_defensive_decoding);
     Test.add_func ("/api-client/base-url", test_base_url_constant);

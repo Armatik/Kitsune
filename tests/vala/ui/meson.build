@@ -99,6 +99,7 @@ endif
 
 vala_own_rating_control_tests = executable('vala-own-rating-control-tests',
   'test_own_rating_control.vala',
+  store_test_utils_mirror,
   dependencies: kitsune_vala_dep,
 )
 
@@ -169,6 +170,8 @@ endif
 
 vala_window_tests = executable('vala-window-tests',
   'test_window.vala',
+  'test-session.vala',
+  store_test_utils_mirror,
   vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
   c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
   dependencies: kitsune_vala_dep,
@@ -264,29 +267,28 @@ vala_player_view_tests = executable('vala-player-view-tests',
   dependencies: kitsune_vala_dep,
 )
 
-# The independently maintained player fixture currently targets the stable schema.
-if not development_profile
-  if xvfb_run.found()
-    test('vala_player_view', xvfb_run,
-      args: ['-a', vala_player_view_tests.full_path()],
-      env: vala_test_env,
-      timeout: 120,
-      is_parallel: false,
-    )
-  else
-    test('vala_player_view', vala_player_view_tests,
-      env: vala_test_env,
-      timeout: 120,
-      is_parallel: false,
-    )
-  endif
+if xvfb_run.found()
+  test('vala_player_view', xvfb_run,
+    args: ['-a', vala_player_view_tests.full_path()],
+    env: vala_test_env,
+    depends: vala_test_schemas,
+    timeout: 120,
+    is_parallel: false,
+  )
+else
+  test('vala_player_view', vala_player_view_tests,
+    env: vala_test_env,
+    depends: vala_test_schemas,
+    timeout: 120,
+    is_parallel: false,
+  )
 endif
 
 vala_profile_view_tests = executable('vala-profile-view-tests',
   'test_profile_view.vala',
   kitsune_vala_resources,
   vala_args: ['-X', '-DG_SETTINGS_ENABLE_BACKEND'],
-  c_args: ['-DG_SETTINGS_ENABLE_BACKEND'],
+  c_args: ['-DG_SETTINGS_ENABLE_BACKEND', '-DGETTEXT_PACKAGE="kitsune"'],
   dependencies: kitsune_vala_dep,
 )
 
@@ -405,6 +407,7 @@ test('vala_search_dialog', vala_search_dialog_tests,
 
 vala_search_navigation_tests = executable('vala-search-navigation-tests',
   'test_search_navigation.vala',
+  'test-session.vala',
   vala_catalog_test_server,
   store_test_utils_mirror,
   kitsune_vala_resources,
@@ -451,6 +454,7 @@ test('vala_adult_gating', vala_adult_gating_tests,
 
 vala_application_actions_tests = executable('vala-application-actions-tests',
   'test_application_actions.vala',
+  'test-session.vala',
   kitsune_vala_resources,
   vala_catalog_test_server,
   store_test_utils_mirror,

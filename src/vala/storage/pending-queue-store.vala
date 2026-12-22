@@ -14,43 +14,83 @@ namespace Kitsune {
         public double next_retry_at { get; construct; }
         public string? last_error { get; construct; }
 
+        // A node copy alone shares object, array and scalar storage. Detach
+        // the graph at public boundaries without encoding and parsing JSON.
+        internal static Json.Node copy_json (Json.Node source) {
+            var result = new Json.Node (source.get_node_type ());
+            switch (source.get_node_type ()) {
+                case Json.NodeType.OBJECT:
+                    var object = new Json.Object ();
+                    source.get_object ().foreach_member ((owner, name, child) => {
+                        object.set_member (name, copy_json (child));
+                    });
+                    result.take_object ((owned) object);
+                    break;
+                case Json.NodeType.ARRAY:
+                    var array = new Json.Array ();
+                    unowned var children = source.get_array ();
+                    for (uint i = 0; i < children.get_length (); i++) {
+                        array.add_element (copy_json (children.get_element (i)));
+                    }
+                    result.take_array ((owned) array);
+                    break;
+                case Json.NodeType.VALUE:
+                    result.set_value (source.get_value ());
+                    break;
+                case Json.NodeType.NULL:
+                    break;
+            }
+            return result;
+        }
+
         public Json.Node payload {
-            owned get { return StorageJson.deep_copy (payload_node); }
+            owned get { return copy_json (payload_node); }
         }
 
         public Json.Node extra_fields {
-            owned get { return StorageJson.deep_copy (extra_node); }
+            owned get { return copy_json (extra_node); }
         }
 
         public PendingOperation (string id, string operation, int release_id, int user_id,
                                  Json.Node payload, double created_at, int attempt_count = 0,
                                  double next_retry_at = 0.0, string? last_error = null,
                                  Json.Node? extra_fields = null) {
+            this.take (id, operation, release_id, user_id, copy_json (payload), created_at,
+                       attempt_count, next_retry_at, last_error,
+                       extra_fields == null ? null : copy_json (extra_fields));
+        }
+
+        internal PendingOperation.take (string id, string operation, int release_id, int user_id,
+                                        owned Json.Node payload, double created_at, int attempt_count = 0,
+                                        double next_retry_at = 0.0, string? last_error = null,
+                                        owned Json.Node? extra_fields = null) {
             Object (id: id, operation: operation, release_id: release_id, user_id: user_id,
                     created_at: created_at, attempt_count: attempt_count,
                     next_retry_at: next_retry_at, last_error: last_error);
-            payload_node = StorageJson.deep_copy (payload);
-            if (extra_fields == null) {
-                extra_node = new Json.Node (Json.NodeType.OBJECT);
-                extra_node.set_object (new Json.Object ());
-            } else {
-                extra_node = StorageJson.deep_copy (extra_fields);
-            }
+            payload_node = (owned) payload;
+            payload_node.seal ();
+            extra_node = (owned) extra_fields ?? JsonUtils.node_from_object (new Json.Object ());
         }
 
-        internal PendingOperation copy () {
-            return new PendingOperation (id, operation, release_id, user_id, payload_node,
-                                         created_at, attempt_count, next_retry_at, last_error,
-                                         extra_node);
+        internal unowned Json.Node read_payload () {
+            return payload_node;
+        }
+
+        internal PendingOperation with_retry (int attempts, double retry, string? error) {
+            return new PendingOperation.take (id, operation, release_id, user_id, payload_node.copy (),
+                                              created_at, attempts, retry, error, extra_node.copy ());
         }
 
         internal Json.Object to_json () {
-            var object = StorageJson.deep_copy (extra_node).get_object ();
+            var object = new Json.Object ();
+            extra_node.get_object ().foreach_member ((owner, name, value) => {
+                object.set_member (name, value.copy ());
+            });
             object.set_string_member ("id", id);
             object.set_string_member ("op", operation);
             object.set_int_member ("release_id", release_id);
             object.set_int_member ("user_id", user_id);
-            object.set_member ("payload", StorageJson.deep_copy (payload_node));
+            object.set_member ("payload", payload_node.copy ());
             object.set_double_member ("created_at", created_at);
             object.set_int_member ("attempt_count", attempt_count);
             object.set_double_member ("next_retry_at", next_retry_at);
@@ -67,10 +107,8 @@ namespace Kitsune {
         private PendingOperation[] stored_operations;
 
         public PendingQueueSnapshot (PendingOperation[] operations) {
-            stored_operations = new PendingOperation[0];
-            foreach (var operation in operations) {
-                stored_operations += operation.copy ();
-            }
+            // The array is detached. Each operation is immutable and shared.
+            stored_operations = operations;
         }
 
         public PendingQueueSnapshot.empty () {
@@ -82,11 +120,7 @@ namespace Kitsune {
         }
 
         public PendingOperation[] get_operations () {
-            var result = new PendingOperation[0];
-            foreach (var operation in stored_operations) {
-                result += operation.copy ();
-            }
-            return result;
+            return stored_operations;
         }
 
         internal Json.Object to_json () {
@@ -118,6 +152,10 @@ namespace Kitsune {
     public class PendingQueueStore : Object {
         private GLib.File target;
         private AtomicFileWriter writer;
+        // A successful write can serve as the next validation result only
+        // after comparing the entire file. Bound retained memory per queue.
+        private const size_t CACHE_LIMIT = 4 * 1024 * 1024;
+        private Bytes? last_written;
 
         public PendingQueueStore (GLib.File target, AtomicFileWriter? writer = null) {
             this.target = target;
@@ -142,6 +180,10 @@ namespace Kitsune {
         }
 
         internal PendingQueueLoadResult load_store () {
+            return read_store (true);
+        }
+
+        private PendingQueueLoadResult read_store (bool materialize) {
             try {
                 target.query_info (GLib.FileAttribute.STANDARD_TYPE, GLib.FileQueryInfoFlags.NONE);
             } catch (GLib.Error error) {
@@ -173,11 +215,13 @@ namespace Kitsune {
                     null, StorageStatus.IO_ERROR, false, true, error.message);
             }
 
-            Json.Node root;
+            if (!materialize && last_written != null && contents.length == last_written.get_size () &&
+                Memory.cmp (contents, last_written.get_data (), contents.length) == 0) {
+                return new PendingQueueLoadResult (null, StorageStatus.READY, true, false);
+            }
+            Json.Node? root;
             try {
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                root = parser.get_root ().copy ();
+                root = JsonUtils.parse_document (contents);
             } catch (GLib.Error error) {
                 return recover_corrupt (error.message);
             }
@@ -202,11 +246,37 @@ namespace Kitsune {
             if (operations_node == null || operations_node.get_node_type () != Json.NodeType.ARRAY) {
                 return recover_corrupt ("Missing or invalid ops array");
             }
-            return parse_operations (operations_node.get_array ());
+            return parse_operations (operations_node.get_array (), materialize);
         }
 
-        private PendingQueueLoadResult parse_operations (Json.Array array) {
+        internal static bool valid_operation (string kind, int release_id, int user_id, Json.Node payload) {
+            if (kind.strip () == "" || release_id <= 0 || user_id <= 0 ||
+                payload.get_node_type () != Json.NodeType.OBJECT) {
+                return false;
+            }
+            unowned var data = payload.get_object ();
+            if (kind == "save_timecode") {
+                if (data.has_member ("edit_revision") &&
+                    (!JsonUtils.has_type (data, "edit_revision", typeof (int64)) ||
+                     data.get_int_member ("edit_revision") < 0 || data.get_int_member ("edit_revision") > int.MAX)) {
+                    return false;
+                }
+                double position = 0;
+                return JsonUtils.string_member (data, "episode_id").strip () != "" &&
+                    JsonUtils.has_type (data, "is_watched", typeof (bool)) &&
+                    StorageJson.number_member (data, "time", out position) && position.is_finite () &&
+                    (position >= 0 || (position == -1 && data.get_boolean_member ("is_watched")));
+            }
+            if (kind == "add_collection") {
+                return JsonUtils.string_member (data, "collection_type").strip () != "";
+            }
+            // Preserve the payload of operations from a newer client.
+            return true;
+        }
+
+        private PendingQueueLoadResult parse_operations (Json.Array array, bool materialize) {
             PendingOperation[] operations = {};
+            var ids = new GenericSet<string> (str_hash, str_equal);
             for (uint index = 0; index < array.get_length (); index++) {
                 var node = array.get_element (index);
                 if (node.get_node_type () != Json.NodeType.OBJECT) {
@@ -229,6 +299,13 @@ namespace Kitsune {
                     !object.has_member ("last_error")) {
                     return recover_corrupt ("Pending operation is missing a required field");
                 }
+                string id = object.get_string_member ("id");
+                string kind = object.get_string_member ("op");
+                if (id.strip () == "" || !ids.add (id) || attempt_count < 0 ||
+                    !created_at.is_finite () || !next_retry_at.is_finite () ||
+                    !valid_operation (kind, release_id, user_id, object.get_member ("payload"))) {
+                    return recover_corrupt ("Invalid or ambiguous pending operation");
+                }
                 string? last_error = null;
                 var error_node = object.get_member ("last_error");
                 if (error_node.get_node_type () == Json.NodeType.VALUE &&
@@ -236,6 +313,11 @@ namespace Kitsune {
                     last_error = object.get_string_member ("last_error");
                 } else if (error_node.get_node_type () != Json.NodeType.NULL) {
                     return recover_corrupt ("Invalid last_error");
+                }
+                // Saving still validates the current file, but does not need
+                // another in-memory copy of all previous operations.
+                if (!materialize) {
+                    continue;
                 }
                 var extra = new Json.Node (Json.NodeType.OBJECT);
                 var extra_object = new Json.Object ();
@@ -246,16 +328,16 @@ namespace Kitsune {
                 };
                 object.foreach_member ((obj, field, value) => {
                     if (!(field in standard_fields)) {
-                        extra_object.set_member (field, StorageJson.deep_copy (value));
+                        extra_object.set_member (field, value.copy ());
                     }
                 });
-                operations += new PendingOperation (
-                    object.get_string_member ("id"), object.get_string_member ("op"),
-                    release_id, user_id, object.get_member ("payload"), created_at,
-                    attempt_count, next_retry_at, last_error, extra);
+                operations += new PendingOperation.take (
+                    id, kind,
+                    release_id, user_id, object.get_member ("payload").copy (), created_at,
+                    attempt_count, next_retry_at, last_error, (owned) extra);
             }
             return new PendingQueueLoadResult (
-                new PendingQueueSnapshot (operations), StorageStatus.READY, true, false);
+                materialize ? new PendingQueueSnapshot (operations) : null, StorageStatus.READY, true, false);
         }
 
         public void recover_empty () throws GLib.Error {
@@ -263,15 +345,19 @@ namespace Kitsune {
                 throw new GLib.IOError.PERMISSION_DENIED (
                     "Pending queue recovery requires a missing live file and an existing quarantine");
             }
-            save (new PendingQueueSnapshot.empty ());
+            write_snapshot (new PendingQueueSnapshot.empty ());
         }
 
         public void save (PendingQueueSnapshot snapshot) throws GLib.Error {
-            var state = load_store ();
-            if (!state.can_write) {
+            var state = read_store (false);
+            if (!state.can_write || state.sync_blocked) {
                 throw new GLib.IOError.PERMISSION_DENIED (
                     state.warning ?? _("Pending queue is read-only"));
             }
+            write_snapshot (snapshot);
+        }
+
+        private void write_snapshot (PendingQueueSnapshot snapshot) throws GLib.Error {
             var node = new Json.Node (Json.NodeType.OBJECT);
             node.set_object (snapshot.to_json ());
             var generator = new Json.Generator ();
@@ -279,7 +365,9 @@ namespace Kitsune {
             generator.set_pretty (true);
             size_t length;
             var data = generator.to_data (out length);
-            writer.write_bytes (target, new GLib.Bytes (data.data[0:length]));
+            var bytes = new GLib.Bytes (data.data[0:length]);
+            writer.write_bytes (target, bytes);
+            last_written = length <= CACHE_LIMIT ? bytes : null;
         }
     }
 }

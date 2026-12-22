@@ -69,6 +69,7 @@ namespace Kitsune {
         private Adw.Banner quick_play_banner;
 
         private SearchResults results = new SearchResults ();
+        private ReleaseMeta[] local_anime = {};
         private TagsSnapshot? current_tags = null;
         private string current_query = "";
         private string[] section_categories = {};
@@ -88,6 +89,8 @@ namespace Kitsune {
         private int lazy_pending = 0;
         private GLib.GenericArray<int> refreshed_ids = new GLib.GenericArray<int> ();
         private ulong settings_changed_handler = 0;
+        private ulong session_handler;
+        private Cancellable poster_cancel = new Cancellable ();
         private ulong scroll_handler = 0;
         private bool is_closed = false;
         private bool disposed = false;
@@ -100,6 +103,7 @@ namespace Kitsune {
             this.library = library;
             this.settings = settings;
             this.adult_policy = adult_policy;
+            session_handler = client.transport.notify["token-generation"].connect (on_session_changed);
         }
 
         construct {
@@ -117,6 +121,7 @@ namespace Kitsune {
         public override void dispose () {
             if (!disposed) {
                 disposed = true;
+                client.transport.disconnect (session_handler);
                 cancel_pending ();
                 disconnect_settings ();
                 disconnect_scroll ();
@@ -152,30 +157,34 @@ namespace Kitsune {
                 return;
             }
             index_preloaded = true;
-            SearchIndex index = library.search_index;
+            var index = library.search_index;
+            var reader = new ApiClient.background (client.transport);
             if (index.get_genres () == null) {
-                client.get_genres.begin (new_metadata_cancellable (), (obj, res) => {
-                    try {
-                        var genres = client.get_genres.end (res);
-                        if (genres.length > 0 && !disposed && !is_closed) {
-                            index.update_genres (genres);
-                        }
-                    } catch (GLib.Error error) {
-                        GLib.warning ("Search preload genres failed: %s", error.message);
-                    }
-                });
+                preload.begin (reader, index, true, new_metadata_cancellable ());
             }
             if (index.get_franchises () == null) {
-                client.get_franchises.begin (new_metadata_cancellable (), (obj, res) => {
-                    try {
-                        var franchises = client.get_franchises.end (res);
-                        if (franchises.length > 0 && !disposed && !is_closed) {
-                            index.update_franchises (franchises);
-                        }
-                    } catch (GLib.Error error) {
-                        GLib.warning ("Search preload franchises failed: %s", error.message);
+                preload.begin (reader, index, false, new_metadata_cancellable ());
+            }
+        }
+
+        private static async void preload (ApiClient reader, SearchIndex index,
+                                           bool genres, Cancellable cancel) {
+            try {
+                if (genres) {
+                    var items = yield reader.get_genres (cancel);
+                    if (items.length != 0 && !cancel.is_cancelled ()) {
+                        index.update_genres (items);
                     }
-                });
+                } else {
+                    var items = yield reader.get_franchises (cancel);
+                    if (items.length != 0 && !cancel.is_cancelled ()) {
+                        index.update_franchises (items);
+                    }
+                }
+            } catch (GLib.Error error) {
+                if (!cancel.is_cancelled ()) {
+                    debug ("Search metadata unavailable (%s:%d)", error.domain.to_string (), error.code);
+                }
             }
         }
 
@@ -331,6 +340,7 @@ namespace Kitsune {
             request_invalidated ();
 
             if (query.length == 0) {
+                local_anime = {};
                 results = new SearchResults ();
                 current_tags = null;
                 render_results ();
@@ -341,6 +351,7 @@ namespace Kitsune {
             SearchIndex? index = library == null ? null : library.search_index;
             current_tags = library == null ? null : library.tags_snapshot ();
             results = SearchResults.local (index, current_tags, query);
+            local_anime = results.anime;
             render_results ();
             if (query.char_count () >= 2) {
                 schedule_api_search (query);
@@ -364,34 +375,53 @@ namespace Kitsune {
                 return;
             }
             generation++;
-            uint request_generation = generation;
             if (api_cancellable != null) {
                 api_cancellable.cancel ();
             }
-            var cancellable = new GLib.Cancellable ();
-            api_cancellable = cancellable;
-            client.search_releases.begin (query, cancellable, (obj, res) => {
-                if (disposed || is_closed || request_generation != generation ||
-                    api_cancellable != cancellable || cancellable.is_cancelled ()) {
-                    return;
-                }
-                try {
-                    var releases = client.search_releases.end (res);
-                    api_cancellable = null;
-                    SearchIndex? index = library == null ? null : library.search_index;
-                    SearchResults.merge_api (results, releases, index);
-                    error_banner.revealed = false;
-                    render_results ();
-                    lazy_cache_releases (releases);
-                } catch (GLib.Error error) {
-                    if (disposed || is_closed || request_generation != generation ||
-                        api_cancellable != cancellable || cancellable.is_cancelled ()) {
-                        return;
-                    }
-                    api_cancellable = null;
-                    error_banner.revealed = true;
-                }
-            });
+            api_cancellable = new Cancellable ();
+            var request = new PublicReleaseCache.for_search (library, client, query);
+            request.updated.connect (on_search_updated);
+            request.failed.connect (on_search_failed);
+            request.fetch.begin (api_cancellable);
+        }
+
+        private void on_session_changed () {
+            // Gtk.SearchEntry may already contain an edit while its delayed
+            // search-changed signal has not yet updated current_query.
+            if (disposed || (current_query == "" && search_entry.get_text () == "")) {
+                return;
+            }
+            cancel_pending ();
+            clear_content ();
+            request_invalidated ();
+        }
+
+        private void on_search_updated (CatalogResponse response, bool cached, bool unchanged) {
+            if (disposed || is_closed) {
+                return;
+            }
+            if (!cached) {
+                api_cancellable = null;
+            }
+            if (!unchanged) {
+                SearchIndex? index = library == null ? null : library.search_index;
+                // Merge both responses against the same local snapshot. This
+                // avoids another index scan and drops obsolete network rows.
+                results.anime = local_anime;
+                SearchResults.merge_api (results, response.releases, index);
+                error_banner.revealed = false;
+                render_results ();
+            }
+            if (!cached) {
+                lazy_cache_releases (response.releases);
+            }
+        }
+
+        private void on_search_failed (bool has_fallback) {
+            if (!disposed && !is_closed) {
+                api_cancellable = null;
+                error_banner.revealed = true;
+            }
         }
 
         private void lazy_cache_releases (Release[] releases) {
@@ -411,22 +441,55 @@ namespace Kitsune {
             var cancellable = new_metadata_cancellable ();
             lazy_pending = uncached.length;
             foreach (var release_id in uncached) {
-                client.get_release_raw.begin (release_id.to_string (), cancellable,
-                    (obj, res) => {
-                        if (disposed || is_closed || cancellable.is_cancelled ()) {
-                            return;
-                        }
-                        try {
-                            var raw = client.get_release_raw.end (res);
-                            library.release_cache.save (release_id, raw);
-                        } catch (GLib.Error error) {
-                        }
-                        lazy_pending--;
-                        if (lazy_pending <= 0 && !disposed && !is_closed) {
-                            enrich_lazy_genres ();
-                            render_results ();
-                        }
-                    });
+                load_metadata (this, release_id, cancellable, false);
+            }
+        }
+
+        // The outstanding request owns its reader and the cache, never the dialog.
+        // Disposal can therefore cancel both the exchange and the queued disk write.
+        private static void load_metadata (SearchDialog dialog, int id, Cancellable cancel, bool ongoing) {
+            var reference = WeakRef (dialog);
+            var reader = new ApiClient.background (dialog.client.transport);
+            fetch_metadata.begin (reader, dialog.library.release_cache, id, cancel, (source, result) => {
+                bool saved = fetch_metadata.end (result);
+                var target = reference.get () as SearchDialog;
+                if (target == null || target.disposed) {
+                    return;
+                }
+                if (target.is_closed || cancel.is_cancelled ()) {
+                    if (ongoing) {
+                        target.forget_refreshed_id (id);
+                    }
+                    return;
+                }
+                if (ongoing) {
+                    target.update_ongoing (id);
+                } else {
+                    if (saved && !contains_id (target.refreshed_ids, id)) {
+                        // This response already contains the latest episodes.
+                        target.refreshed_ids.add (id);
+                    }
+                    if (--target.lazy_pending == 0) {
+                        target.enrich_lazy_genres ();
+                        target.render_results ();
+                    }
+                }
+            });
+        }
+
+        private static async bool fetch_metadata (ApiClient reader, ReleaseCache cache,
+                                                  int id, Cancellable cancel) {
+            try {
+                uint64 before = cache.generation;
+                var document = yield reader.get_release_document (id.to_string (), cancel);
+                if (before != cache.generation || cancel.is_cancelled ()) {
+                    return false;
+                }
+                yield cache.save_async (id, document, cancel);
+                return true;
+            } catch (GLib.Error error) {
+                // Metadata is optional. Search results are already visible.
+                return false;
             }
         }
 
@@ -483,38 +546,23 @@ namespace Kitsune {
                     continue;
                 }
                 refreshed_ids.add (meta.id);
-                fetch_ongoing_refresh (meta.id);
+                load_metadata (this, meta.id, new_metadata_cancellable (), true);
             }
         }
 
-        private void fetch_ongoing_refresh (int release_id) {
-            var cancellable = new_metadata_cancellable ();
-            client.get_release_raw.begin (release_id.to_string (), cancellable, (obj, res) => {
-                if (disposed || is_closed || cancellable.is_cancelled ()) {
-                    forget_refreshed_id (release_id);
-                    return;
-                }
-                try {
-                    var raw = client.get_release_raw.end (res);
-                    library.release_cache.save (release_id, raw);
-                } catch (GLib.Error error) {
-                }
-                if (disposed || is_closed) {
-                    return;
-                }
-                var meta = library.search_index.get_release_meta (release_id);
-                if (meta != null) {
-                    for (int index = 0; index < results.anime.length; index++) {
-                        if (results.anime[index].id == release_id) {
-                            var refreshed = results.anime;
-                            refreshed[index] = meta;
-                            results.anime = refreshed;
-                            break;
-                        }
+        private void update_ongoing (int release_id) {
+            var meta = library.search_index.get_release_meta (release_id);
+            if (meta != null) {
+                for (int index = 0; index < results.anime.length; index++) {
+                    if (results.anime[index].id == release_id) {
+                        var refreshed = results.anime;
+                        refreshed[index] = meta;
+                        results.anime = refreshed;
+                        break;
                     }
                 }
-                render_results ();
-            });
+            }
+            render_results ();
         }
 
         private static bool contains_id (GLib.GenericArray<int> ids, int value) {
@@ -548,6 +596,7 @@ namespace Kitsune {
 
         private void cancel_pending () {
             generation++;
+            poster_cancel.cancel ();
             if (debounce_id != 0) {
                 GLib.Source.remove (debounce_id);
                 debounce_id = 0;
@@ -601,6 +650,8 @@ namespace Kitsune {
         }
 
         private void clear_rows () {
+            poster_cancel.cancel ();
+            poster_cancel = new Cancellable ();
             disconnect_scroll ();
             poster_bindings = new GLib.GenericArray<PosterBinding> ();
             Gtk.Widget? child;
@@ -688,6 +739,18 @@ namespace Kitsune {
             return row;
         }
 
+        private static void load_thumbnail (ImageLoader images, string url, Gtk.Picture picture,
+                                            Cancellable cancel) {
+            var reference = WeakRef (picture);
+            images.load_with.begin (url, cancel, (obj, res) => {
+                var texture = images.load_with.end (res);
+                var target = reference.get () as Gtk.Picture;
+                if (texture != null && target != null && !cancel.is_cancelled ()) {
+                    target.set_paintable (texture);
+                }
+            });
+        }
+
         private Gtk.Widget thumbnail (string? url, int width, int height, Release? release = null) {
             var inner = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
                 hexpand = true, vexpand = true, overflow = Gtk.Overflow.HIDDEN
@@ -708,12 +771,7 @@ namespace Kitsune {
                     }
                 }
                 inner.append (picture);
-                images.load.begin (url, (obj, res) => {
-                    var texture = images.load.end (res);
-                    if (texture != null && !disposed) {
-                        picture.set_paintable (texture);
-                    }
-                });
+                load_thumbnail (images, url, picture, poster_cancel);
             } else {
                 inner.append (new Gtk.Image.from_icon_name (
                     "net.armatik.Kitsune.image-missing-symbolic") {
@@ -883,10 +941,19 @@ namespace Kitsune {
             var button = new Gtk.Button () { child = bar, overflow = Gtk.Overflow.HIDDEN };
             button.add_css_class ("flat");
             button.add_css_class ("search-episode-btn");
-            button.clicked.connect (() => {
-                quick_play_requested (meta, decision.ordinal);
-            });
+            connect_quick_play (this, button, meta, decision.ordinal);
             return button;
+        }
+
+        private static void connect_quick_play (SearchDialog dialog, Gtk.Button button,
+                                                ReleaseMeta meta, double ordinal) {
+            var reference = WeakRef (dialog);
+            button.clicked.connect (() => {
+                var target = reference.get () as SearchDialog;
+                if (target != null && !target.disposed && !target.is_closed) {
+                    target.quick_play_requested (meta, ordinal);
+                }
+            });
         }
 
         private static string ordinal_text (double ordinal) {
@@ -1029,7 +1096,7 @@ namespace Kitsune {
                 button.add_css_class ("search-tab");
                 button.set_data<string> ("kitsune-search-category", canonical_category (category));
                 button.visible = category_count (category) > 0;
-                button.toggled.connect (() => on_tab_toggled (button, category));
+                button.toggled.connect (on_tab_toggled);
                 tabs_box.append (button);
                 tab_categories += category;
                 tab_buttons += button;
@@ -1047,10 +1114,18 @@ namespace Kitsune {
             set_active_tab (active_visible ? active : first_visible);
         }
 
-        private void on_tab_toggled (Gtk.ToggleButton button, string category) {
+        private void on_tab_toggled (Gtk.ToggleButton button) {
             if (suppress_tabs || !button.get_active ()) {
                 return;
             }
+            int position = 0;
+            while (position < tab_buttons.length && tab_buttons[position] != button) {
+                position++;
+            }
+            if (position == tab_buttons.length) {
+                return;
+            }
+            string category = tab_categories[position];
             set_active_tab (category);
             for (int index = 0; index < section_categories.length; index++) {
                 if (section_categories[index] == category) {
@@ -1081,27 +1156,29 @@ namespace Kitsune {
             if (adjustment == null) {
                 return;
             }
-            scroll_handler = adjustment.value_changed.connect (() => {
-                if (section_categories.length == 0) {
-                    return;
+            scroll_handler = adjustment.value_changed.connect (on_scroll_changed);
+        }
+
+        private void on_scroll_changed (Gtk.Adjustment adjustment) {
+            if (section_categories.length == 0) {
+                return;
+            }
+            double bottom = adjustment.value + adjustment.page_size;
+            string? active = null;
+            for (int index = 0; index < section_categories.length; index++) {
+                var row = listbox.get_row_at_index (section_indices[index]);
+                if (row == null) {
+                    continue;
                 }
-                double bottom = adjustment.value + adjustment.page_size;
-                string? active = null;
-                for (int index = 0; index < section_categories.length; index++) {
-                    var row = listbox.get_row_at_index (section_indices[index]);
-                    if (row == null) {
-                        continue;
-                    }
-                    double x;
-                    double y;
-                    if (row.translate_coordinates (listbox, 0, 0, out x, out y) && y < bottom) {
-                        active = section_categories[index];
-                    }
+                double x;
+                double y;
+                if (row.translate_coordinates (listbox, 0, 0, out x, out y) && y < bottom) {
+                    active = section_categories[index];
                 }
-                if (active != null) {
-                    set_active_tab (active);
-                }
-            });
+            }
+            if (active != null) {
+                set_active_tab (active);
+            }
         }
 
         private void disconnect_scroll () {
@@ -1190,6 +1267,7 @@ namespace Kitsune {
             programmatic_entry_text = text_changed ? "" : null;
             current_query = "";
             current_tags = null;
+            local_anime = {};
             results = new SearchResults ();
             refreshed_ids = new GLib.GenericArray<int> ();
             error_banner.revealed = false;
@@ -1228,5 +1306,6 @@ namespace Kitsune {
             if (!closed_by_navigation) {
                 clear_content ();
             }
-        }    }
+        }
+    }
 }

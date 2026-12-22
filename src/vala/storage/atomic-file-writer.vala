@@ -8,6 +8,57 @@ namespace Kitsune {
             this.operations = operations ?? new PosixAtomicFileOperations ();
         }
 
+        public void write_bytes (GLib.File target, GLib.Bytes contents) throws GLib.Error {
+            var pending = new AtomicReplacement (operations, target, contents);
+            pending.prepare ();
+            pending.commit ();
+        }
+
+        // Custom operations may be bound to the calling thread. Only the
+        // stateless POSIX backend stages files on the shared GTask pool.
+        internal async AtomicReplacement prepare_async (File target, Bytes contents,
+                                                       Cancellable? cancel) throws Error {
+            var pending = new AtomicReplacement (operations, target, contents);
+            if (operations is PosixAtomicFileOperations) {
+                yield pending.run (cancel);
+            } else {
+                if (cancel != null) {
+                    cancel.set_error_if_cancelled ();
+                }
+                pending.prepare ();
+            }
+            return pending;
+        }
+    }
+
+    // Staging is invisible to readers. The caller verifies the data owner
+    // and file revision on the main context before publishing the replacement.
+    internal class AtomicReplacement : BackgroundJob {
+        private AtomicFileOperations operations;
+        private File target;
+        private Bytes contents;
+        private File[] missing_parents = {};
+        private File ancestor;
+        private string directory;
+        private string destination;
+        private string? temp_path;
+
+        internal AtomicReplacement (AtomicFileOperations operations, File target, Bytes contents) {
+            this.operations = operations;
+            this.target = target;
+            this.contents = contents;
+        }
+
+        ~AtomicReplacement () {
+            if (temp_path != null) {
+                operations.unlink (temp_path);
+            }
+        }
+
+        protected override void compute (Cancellable? cancel) throws Error {
+            prepare ();
+        }
+
         private void fsync_directory (string directory) throws GLib.Error {
             while (true) {
                 try {
@@ -21,14 +72,13 @@ namespace Kitsune {
             }
         }
 
-        public void write_bytes (GLib.File target, GLib.Bytes contents) throws GLib.Error {
+        internal void prepare () throws Error {
             var parent = target.get_parent ();
             if (parent == null) {
                 throw new GLib.IOError.FAILED (_("Target has no parent directory"));
             }
 
-            GLib.File[] missing_parents = {};
-            var ancestor = parent;
+            ancestor = parent;
             while (!ancestor.query_exists ()) {
                 missing_parents += ancestor;
                 var next = ancestor.get_parent ();
@@ -41,14 +91,14 @@ namespace Kitsune {
                 parent.make_directory_with_parents ();
             }
 
-            var directory = parent.get_path ();
-            var destination = target.get_path ();
+            directory = parent.get_path ();
+            destination = target.get_path ();
             if (directory == null || destination == null) {
                 throw new GLib.IOError.FAILED (_("Atomic writes require local file paths"));
             }
 
             int fd = -1;
-            string? temp_path = null;
+
             try {
                 fd = operations.create_temp (directory, target.get_basename (), out temp_path);
                 unowned uint8[] data = contents.get_data ();
@@ -83,26 +133,6 @@ namespace Kitsune {
                 var closing_fd = fd;
                 fd = -1;
                 operations.close (closing_fd);
-
-                while (true) {
-                    try {
-                        operations.rename (temp_path, destination);
-                        break;
-                    } catch (AtomicFileError error) {
-                        if (error.code != AtomicFileError.INTERRUPTED) {
-                            throw error;
-                        }
-                    }
-                }
-                temp_path = null;
-
-                fsync_directory (directory);
-                for (int index = 1; index < missing_parents.length; index++) {
-                    fsync_directory (missing_parents[index].get_path ());
-                }
-                if (missing_parents.length > 0) {
-                    fsync_directory (ancestor.get_path ());
-                }
             } catch (GLib.Error error) {
                 if (fd >= 0) {
                     var closing_fd = fd;
@@ -112,10 +142,32 @@ namespace Kitsune {
                     } catch (GLib.Error close_error) {
                     }
                 }
-                if (temp_path != null) {
-                    operations.unlink (temp_path);
-                }
                 throw error;
+            }
+        }
+
+        internal void commit () throws Error {
+            if (temp_path == null) {
+                throw new IOError.CLOSED ("Replacement was not staged");
+            }
+            while (true) {
+                try {
+                    operations.rename (temp_path, destination);
+                    break;
+                } catch (AtomicFileError error) {
+                    if (error.code != AtomicFileError.INTERRUPTED) {
+                        throw error;
+                    }
+                }
+            }
+            temp_path = null;
+
+            fsync_directory (directory);
+            for (int index = 1; index < missing_parents.length; index++) {
+                fsync_directory (missing_parents[index].get_path ());
+            }
+            if (missing_parents.length > 0) {
+                fsync_directory (ancestor.get_path ());
             }
         }
     }

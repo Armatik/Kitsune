@@ -15,6 +15,7 @@ api_client_test_server_source = configure_file(
 vala_api_client_tests = executable('vala-api-client-tests',
   api_client_test_source,
   api_client_test_server_source,
+  'account-contract.vala',
   dependencies: kitsune_vala_dep,
 )
 
@@ -22,3 +23,15 @@ test('vala_api_client', vala_api_client_tests,
   env: vala_test_env,
   timeout: 60,
 )
+
+# Manual, read-only contract check. Never installed, registered with meson
+# test or built by the default target. See ../NET.md for the access scope.
+if host_machine.system() == 'linux'
+  executable('kitsune-inspect-account',
+    'inspect-account.vala',
+    'account-contract.vala',
+    dependencies: kitsune_vala_dep,
+    build_by_default: false,
+    install: false,
+  )
+endif

@@ -11,35 +11,33 @@ template $KitsuneReleaseView: Adw.NavigationPage {
     }
 
     [overlay]
-    Adw.ToolbarView toolbar {
+    Adw.BreakpointBin {
+      width-request: 300;
+      height-request: 400;
       hexpand: true;
       vexpand: true;
 
-      [top]
-      Adw.HeaderBar header_bar {
-        show-title: false;
+      Adw.ToolbarView toolbar {
+        [top]
+        Adw.HeaderBar header_bar {
+          show-title: false;
 
-        [start]
-        Gtk.Button home_btn {
-          icon-name: "net.armatik.Kitsune.home-symbolic";
-          tooltip-text: _("Home");
-          clicked => $on_home_clicked();
+          [start]
+          Gtk.Button home_btn {
+            icon-name: "net.armatik.Kitsune.home-symbolic";
+            tooltip-text: _("Home");
+            clicked => $on_home_clicked();
+          }
+
+          [end]
+          Adw.SplitButton tag_split_btn {
+            icon-name: "net.armatik.Kitsune.non-starred-symbolic";
+            tooltip-text: _("Add to favorites");
+            clicked => $on_favorite_clicked();
+          }
         }
 
-        [end]
-        Adw.SplitButton tag_split_btn {
-          icon-name: "net.armatik.Kitsune.non-starred-symbolic";
-          tooltip-text: _("Add to favorites");
-          clicked => $on_favorite_clicked();
-        }
-      }
-
-      content: Adw.BreakpointBin {
-        width-request: 300;
-        height-request: 400;
-        vexpand: true;
-
-        Gtk.ScrolledWindow scrolled {
+        content: Gtk.ScrolledWindow scrolled {
           vexpand: true;
           hscrollbar-policy: never;
 
@@ -261,30 +259,30 @@ template $KitsuneReleaseView: Adw.NavigationPage {
               }
             }
           }
+        };
+      }
+
+      Adw.Breakpoint {
+        condition ("max-width: 550px")
+
+        setters {
+          bg_wrapper.opacity: 0.15;
+          poster.visible: false;
+          hero.margin-start: 0;
+          hero.margin-end: 0;
+          hero.margin-top: 0;
+          header.margin-start: 24;
+          header.margin-end: 24;
+          header.margin-top: 128;
+          header.margin-bottom: 24;
+          episodes_grid.min-children-per-line: 1;
+          episodes_grid.max-children-per-line: 1;
+          episodes_toolbar.orientation: vertical;
         }
 
-        Adw.Breakpoint {
-          condition ("max-width: 550px")
-
-          setters {
-            bg_wrapper.opacity: 0.15;
-            poster.visible: false;
-            hero.margin-start: 0;
-            hero.margin-end: 0;
-            hero.margin-top: 0;
-            header.margin-start: 24;
-            header.margin-end: 24;
-            header.margin-top: 128;
-            header.margin-bottom: 24;
-            episodes_grid.min-children-per-line: 1;
-            episodes_grid.max-children-per-line: 1;
-            episodes_toolbar.orientation: vertical;
-          }
-
-          apply => $on_bp_apply();
-          unapply => $on_bp_unapply();
-        }
-      };
+        apply => $on_bp_apply();
+        unapply => $on_bp_unapply();
+      }
     }
   };
 }

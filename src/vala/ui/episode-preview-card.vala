@@ -38,7 +38,6 @@ namespace Kitsune {
         private Gtk.Box check_box;
         private Gtk.Widget? fallback_widget = null;
 
-        private uint generation = 0;
         private GLib.Cancellable? preview_cancellable = null;
         private bool disposed = false;
         private Episode? current_episode = null;
@@ -151,8 +150,6 @@ namespace Kitsune {
 
         public void set_episode (Episode episode, double position, bool blur_unwatched) {
             register_css ();
-            generation++;
-            uint current = generation;
             if (preview_cancellable != null) {
                 preview_cancellable.cancel ();
                 preview_cancellable = null;
@@ -190,21 +187,27 @@ namespace Kitsune {
             }
             var cancellable = new GLib.Cancellable ();
             preview_cancellable = cancellable;
-            load_preview.begin (url, current, cancellable);
+            load_preview (this, image_loader, url, cancellable);
         }
 
-        private async void load_preview (string url, uint current, GLib.Cancellable cancellable) {
-            var texture = yield image_loader.load_with (url, cancellable);
-            if (disposed || current != generation || current_episode == null ||
-                current_episode.preview != url) {
-                return;
-            }
-            spinner.visible = false;
-            if (texture != null) {
-                card_ambilight.set_paintable (texture);
-            } else {
-                show_fallback ();
-            }
+        private static void load_preview (EpisodePreviewCard card, ImageLoader loader,
+                                          string url, Cancellable cancel) {
+            var reference = WeakRef (card);
+            loader.load_with.begin (url, cancel, (source, result) => {
+                var texture = loader.load_with.end (result);
+                var target = reference.get () as EpisodePreviewCard;
+                if (target == null || target.disposed || cancel != target.preview_cancellable ||
+                    target.current_episode == null || target.current_episode.preview != url) {
+                    return;
+                }
+                target.preview_cancellable = null;
+                target.spinner.visible = false;
+                if (texture != null) {
+                    target.card_ambilight.set_paintable (texture);
+                } else {
+                    target.show_fallback ();
+                }
+            });
         }
 
         private void populate_labels (Episode episode, double position) {

@@ -3,135 +3,294 @@
 namespace Kitsune {
     internal class SyncPullMerger : Object {
         private unowned SyncEngine engine;
+        private ApiClient reader;
 
         internal SyncPullMerger (SyncEngine engine) {
             this.engine = engine;
+            reader = new ApiClient.background (engine.client.transport);
         }
 
-        internal async bool pull_merge (MergeStrategy strategy, GLib.Cancellable? cancellable,
-                                        uint64 captured_epoch, int captured_uid,
-                                        int[] protected_ids) {
-            bool success = true;
-            bool planning_stopped = false;
-            int uid = engine.current_uid ();
+        private bool apply_membership_leg (SyncCheckpoint checkpoint, MergeStrategy strategy,
+                                           bool favorites, Json.Object remote) {
+            var local = engine.library.tags_snapshot ();
+            if (local == null || engine.queue.sync_blocked) {
+                return false;
+            }
+            // Read intent after the GET, including edits made during the request.
+            var plan = new MembershipPlan (checkpoint, favorites, strategy, local, remote,
+                engine.queue.for_user (checkpoint.uid), engine.clock.now ());
+            if (!persist_plan (plan.send, checkpoint.uid)) {
+                return false;
+            }
+            var previous = favorites ? checkpoint.favorites : checkpoint.collections;
+            bool changed = previous == null || previous.get_size () != remote.get_size ();
+            if (previous != null) {
+                foreach (var id in remote.get_members ()) {
+                    if (JsonUtils.string_member (previous, id) != remote.get_string_member (id)) {
+                        changed = true;
+                    }
+                    if (!previous.has_member (id) && !checkpoint.new_titles.has_member (id)) {
+                        checkpoint.new_titles.set_boolean_member (id, true);
+                    }
+                }
+            }
+            if (favorites) {
+                checkpoint.favorites = remote;
+            } else {
+                checkpoint.collections = remote;
+            }
+            return commit_memberships (checkpoint, plan, favorites, changed, strategy == MergeStrategy.RESET_TO_SERVER);
+        }
 
+        // Both a pull and a guarded DELETE can confirm queued edits. Persist
+        // their IDs and any outstanding mirror changes before editing tags
+        // or the queue, even when the baseline itself has not changed.
+        internal bool commit_memberships (SyncCheckpoint checkpoint, MembershipPlan plan, bool favorites,
+                                          bool changed = false, bool reset = false) {
             try {
-                var server_ids = yield engine.client.get_favorite_ids (cancellable);
-                if (engine.stale_pull (captured_epoch, captured_uid)) {
+                if (changed || plan.changes.get_size () != 0 || plan.confirmed.length > 0) {
+                    checkpoint.confirm_memberships (favorites, plan.changes, plan.confirmed);
+                    checkpoint.save (engine.library);
+                    if (!favorites && !reset) {
+                        engine.collection_activity = checkpoint.collection_activity;
+                    }
+                }
+                if (!engine.library.apply_server_memberships (favorites, plan.changes)) {
+                    engine.reconcile_before_drain = true;
                     return false;
                 }
-                var local_snapshot = engine.library.tags_snapshot ();
-                int[] local_ids = local_snapshot != null
-                    ? local_snapshot.release_ids_for_tag ("favorites") : new int[0];
-                if (strategy != MergeStrategy.PREFER_LOCAL) {
-                    foreach (var id in server_ids) {
-                        if (!(id in local_ids) && !(id in protected_ids) &&
-                            !engine.library.apply_server_membership ("favorites", id, true)) {
-                            success = false;
-                        }
-                    }
-                    if (strategy == MergeStrategy.PREFER_SERVER) {
-                        foreach (var id in local_ids) {
-                            if (!(id in server_ids) && !(id in protected_ids) &&
-                                !engine.library.apply_server_membership ("favorites", id, false)) {
-                                success = false;
-                            }
-                        }
-                    }
+                if (plan.confirmed.length > 0) {
+                    engine.queue.mark_success_many (plan.confirmed);
+                    engine.queue_changed (engine.queue_size);
                 }
-                if (strategy == MergeStrategy.MERGE || strategy == MergeStrategy.PREFER_LOCAL) {
-                    PendingOperationInput[] inputs = {};
-                    foreach (var id in local_ids) {
-                        if (!(id in server_ids) && !(id in protected_ids)) {
-                            inputs += new PendingOperationInput ("add_favorite", id, SyncEngine.empty_payload ());
-                        }
-                    }
-                    if (strategy == MergeStrategy.PREFER_LOCAL) {
-                        foreach (var id in server_ids) {
-                            if (!(id in local_ids) && !(id in protected_ids)) {
-                                inputs += new PendingOperationInput ("remove_favorite", id, SyncEngine.empty_payload ());
-                            }
-                        }
-                    }
-                    if (!persist_plan (inputs, uid)) {
-                        success = false;
-                        planning_stopped = true;
-                    }
-                }
-            } catch (GLib.Error error) {
-                message ("Favorites sync failed: %s", error.message);
+                checkpoint.finish_memberships (favorites);
+                return true;
+            } catch (Error error) {
+                engine.reconcile_before_drain = true;
+                return false;
+            }
+        }
+
+        private bool stale (uint64 epoch, int uid, Cancellable? cancel) {
+            return engine.stale_pull (epoch, uid) || engine.transport.offline ||
+                (cancel != null && cancel.is_cancelled ());
+        }
+
+        internal async bool pull_merge (MergeStrategy strategy, Cancellable? cancellable,
+                                        uint64 captured_epoch, int captured_uid,
+                                        SyncCheckpoint checkpoint, bool full) {
+            bool success = true;
+            Json.Object? favorites = null;
+            Json.Object? collections = null;
+            bool reset = strategy == MergeStrategy.RESET_TO_SERVER;
+            try {
+                favorites = MembershipPlan.favorite_map (yield reader.get_favorite_ids (cancellable));
+            } catch (Error error) {
                 success = false;
             }
-
-            if (!planning_stopped) {
-                try {
-                    var entries = yield engine.client.get_collection_ids (cancellable);
-                    if (engine.stale_pull (captured_epoch, captured_uid)) {
+            if (stale (captured_epoch, captured_uid, cancellable)) {
+                return false;
+            }
+            if (!reset && favorites != null &&
+                !apply_membership_leg (checkpoint, strategy, true, favorites)) {
+                return false;
+            }
+            try {
+                collections = yield engine.read_collections (reader, cancellable);
+            } catch (Error error) {
+                success = false;
+            }
+            if (stale (captured_epoch, captured_uid, cancellable)) {
+                return false;
+            }
+            if (!reset && collections != null) {
+                if (!apply_membership_leg (checkpoint, strategy, false, collections)) {
+                    return false;
+                }
+                engine.collections_paused = false;
+            }
+            try {
+                var body = yield reader.get_timecodes (cancellable);
+                if (stale (captured_epoch, captured_uid, cancellable)) {
+                    return false;
+                }
+                var decoded = new TimecodeBatch (body, captured_uid);
+                yield decoded.decode (cancellable);
+                if (stale (captured_epoch, captured_uid, cancellable)) {
+                    return false;
+                }
+                bool valid = decoded.valid;
+                var items = (owned) decoded.items;
+                if ((strategy == MergeStrategy.MERGE || strategy == MergeStrategy.PREFER_LOCAL) &&
+                    (!success || !valid)) {
+                    // A partial import must leave the guest's choice intact
+                    // until both sides of the comparison are available.
+                    return false;
+                }
+                var history = new HistoryImport (engine, reader, checkpoint);
+                if (success && valid && !yield history.fetch (full, reset, cancellable)) {
+                    return false;
+                }
+                if (stale (captured_epoch, captured_uid, cancellable)) {
+                    return false;
+                }
+                items = history.supplement (items);
+                if (success && valid) {
+                    yield history.resolve_sparse (items, full, reset, cancellable);
+                    if (stale (captured_epoch, captured_uid, cancellable)) {
                         return false;
                     }
-                    PendingOperationInput[] inputs = {};
-                    foreach (unowned var definition in CollectionRegistry.all ()) {
-                        int[] server_ids = {};
-                        foreach (var entry in entries) {
-                            if (entry.type_of_collection == definition.api_type &&
-                                !(entry.release_id in server_ids)) {
-                                server_ids += entry.release_id;
-                            }
-                        }
-                        var local_snapshot = engine.library.tags_snapshot ();
-                        int[] local_ids = local_snapshot != null
-                            ? local_snapshot.release_ids_for_tag (definition.tag_id) : new int[0];
-                        if (strategy != MergeStrategy.PREFER_LOCAL) {
-                            foreach (var id in server_ids) {
-                                if (!(id in local_ids) && !(id in protected_ids) &&
-                                    !engine.library.apply_server_membership (definition.tag_id, id, true)) {
-                                    success = false;
-                                }
-                            }
-                            if (strategy == MergeStrategy.PREFER_SERVER) {
-                                foreach (var id in local_ids) {
-                                    if (!(id in server_ids) && !(id in protected_ids) &&
-                                        !engine.library.apply_server_membership (definition.tag_id, id, false)) {
-                                        success = false;
-                                    }
-                                }
-                            }
-                        }
-                        if (strategy == MergeStrategy.MERGE || strategy == MergeStrategy.PREFER_LOCAL) {
-                            foreach (var id in local_ids) {
-                                if (!(id in server_ids) && !(id in protected_ids)) {
-                                    inputs += new PendingOperationInput ("add_collection", id,
-                                        SyncEngine.collection_payload (definition.api_type));
-                                }
-                            }
-                            if (strategy == MergeStrategy.PREFER_LOCAL) {
-                                foreach (var id in server_ids) {
-                                    if (!(id in local_ids) && !(id in protected_ids)) {
-                                        inputs += new PendingOperationInput ("remove_collection", id,
-                                            SyncEngine.collection_payload (definition.api_type));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (strategy != MergeStrategy.PREFER_SERVER) {
-                        if (!persist_plan (inputs, uid)) {
-                            success = false;
-                            planning_stopped = true;
-                        }
-                    }
-                } catch (GLib.Error error) {
-                    message ("Collections sync failed: %s", error.message);
-                    success = false;
                 }
+                if (reset) {
+                    // No destructive writes until all snapshots are valid.
+                    if (!success || !valid || favorites == null || collections == null) {
+                        return false;
+                    }
+                    var backup = new ResetSnapshot (engine.library, engine.queue);
+                    bool committed = false;
+                    try {
+                        if (!engine.commit_reset () ||
+                            !apply_membership_leg (checkpoint, strategy, true, favorites) ||
+                            !apply_membership_leg (checkpoint, strategy, false, collections)) {
+                            return false;
+                        }
+                        history.commit ();
+                        // The reset transaction must not yield between wipe and commit.
+                        var plan = plan_progress (items, checkpoint);
+                        plan.prepare (cancellable);
+                        if (!commit_progress (plan, checkpoint)) {
+                            return false;
+                        }
+                        checkpoint.save (engine.library);
+                        committed = true;
+                        engine.collection_activity = checkpoint.collection_activity;
+                        engine.collections_paused = false;
+                        return true;
+                    } finally {
+                        if (!committed) {
+                            backup.rollback ();
+                            engine.queue_changed (engine.queue_size);
+                        }
+                    }
+                }
+                history.commit ();
+                if (success && valid && !engine.needs_reindex && checkpoint.new_titles.get_size () > 0) {
+                    var ids = new HashTable<int, bool> (direct_hash, direct_equal);
+                    foreach (var id in checkpoint.new_titles.get_members ()) {
+                        if (favorites.has_member (id) || collections.has_member (id)) {
+                            ids[int.parse (id)] = true;
+                        }
+                    }
+                    var importer = new ReleaseImporter (engine, reader, captured_epoch, captured_uid);
+                    yield importer.fetch (ids, cancellable);
+                    if (stale (captured_epoch, captured_uid, cancellable) || importer.retry_needed) {
+                        return false;
+                    }
+                    checkpoint.new_titles = new Json.Object ();
+                }
+                if (success && valid && (strategy == MergeStrategy.MERGE || strategy == MergeStrategy.PREFER_LOCAL) &&
+                    !import_guest_progress (items, checkpoint, strategy)) {
+                    return false;
+                }
+                if (!yield apply_timecodes (items, checkpoint, cancellable, captured_epoch, strategy)) {
+                    return false;
+                }
+                if (!valid || !success) {
+                    // Keep the accepted progress baseline even if a different
+                    // resource failed. Do not advance the successful-sync time.
+                    yield checkpoint.save_async (engine, cancellable);
+                    return false;
+                }
+                return true;
+            } catch (Error error) {
+                return false;
             }
+        }
 
-            if (!planning_stopped) {
-                if (!yield pull_timecodes (cancellable, captured_epoch, captured_uid)) {
-                    success = false;
+        // Guest data has no shared baseline. Queue an explicit import before
+        // applying the server snapshot so the watermark of another episode
+        // cannot hide guest-only progress. Never infer intent on a normal pull.
+        private bool import_guest_progress (ServerTimecodeEntry[] items, SyncCheckpoint checkpoint,
+                                            MergeStrategy strategy) {
+            var pending = new HashTable<string, bool> (str_hash, str_equal);
+            foreach (var op in engine.queue.for_user (checkpoint.uid)) {
+                if (op.operation == "save_timecode") {
+                    pending[JsonUtils.string_member (op.payload.get_object (), "episode_id")] = true;
                 }
             }
-            return success;
+            var remote = new HashTable<string, ServerTimecodeEntry> (str_hash, str_equal);
+            foreach (var item in items) {
+                remote[item.episode_id] = item;
+            }
+            PendingOperationInput[] send = {};
+            foreach (var item in engine.library.positions.identified_positions (false)) {
+                string id = item.entry.episode_id;
+                if (pending.contains (id) || (strategy == MergeStrategy.MERGE &&
+                    (checkpoint.progress.has_member (id) || checkpoint.unverified.has_member (id)))) {
+                    continue;
+                }
+                double here = item.entry.position;
+                var there = remote.lookup (id);
+                if (there != null) {
+                    double position = there.is_watched ? -1 : there.time;
+                    if (position == here || PositionKey.round_position (position) == here ||
+                        (strategy == MergeStrategy.MERGE && (there.is_watched || (here >= 0 && position > here)))) {
+                        continue;
+                    }
+                }
+                send += new PendingOperationInput ("save_timecode", item.release_id,
+                    SyncEngine.timecode_payload (id, here, here == -1));
+                pending[id] = true;
+            }
+            return persist_plan (send, checkpoint.uid);
+        }
+
+        private TimecodePlan plan_progress (ServerTimecodeEntry[] items, SyncCheckpoint checkpoint,
+                                            MergeStrategy strategy = MergeStrategy.PREFER_SERVER) {
+            return new TimecodePlan (items, checkpoint, engine.queue.for_user (checkpoint.uid),
+                engine.library.positions.begin_update (engine.library.episode_index), engine.clock.now (), strategy);
+        }
+
+        private bool commit_progress (TimecodePlan plan, SyncCheckpoint checkpoint) throws Error {
+            if (!persist_plan (plan.retry, checkpoint.uid) ||
+                engine.library.commit_positions (plan.update).blocked != 0) {
+                return false;
+            }
+            plan.accept ();
+            if (checkpoint.applied_operations.get_size () > 0) {
+                checkpoint.save (engine.library);
+                engine.clear_applied_operations (checkpoint);
+            }
+            return true;
+        }
+
+        private async bool apply_timecodes (ServerTimecodeEntry[] items, SyncCheckpoint checkpoint,
+                                           Cancellable? cancel, uint64 epoch,
+                                           MergeStrategy strategy = MergeStrategy.PREFER_SERVER) throws Error {
+            if (items.length == 0) {
+                return true;
+            }
+            uint64 generation = engine.transport.token_generation;
+            // Recompute once against a fresh snapshot if a local write wins
+            // the race. A continuously changing player defers the pull.
+            for (int attempt = 0; attempt < 2; attempt++) {
+                uint64 revision = engine.queue.revision;
+                var plan = plan_progress (items, checkpoint, strategy);
+                var positions = plan.update.before.snapshot;
+                if (items.length >= 512 || (positions != null && positions.size >= 512)) {
+                    yield plan.run (cancel);
+                } else {
+                    plan.prepare (cancel);
+                }
+                if (stale (epoch, checkpoint.uid, cancel) || generation != engine.transport.token_generation ||
+                    (engine.draining && (!engine.can_dispatch || revision != engine.queue.revision))) {
+                    return false;
+                }
+                if (revision == engine.queue.revision && positions == engine.library.positions.snapshot ()) {
+                    return commit_progress (plan, checkpoint);
+                }
+            }
+            return false;
         }
 
         private bool persist_plan (PendingOperationInput[] inputs, int uid) {
@@ -144,203 +303,110 @@ namespace Kitsune {
             try {
                 engine.queue.enqueue_many (inputs, uid);
             } catch (GLib.Error error) {
-                message ("Could not persist merge plan: %s", error.message);
+                message ("Could not persist merge plan (%s:%d)", error.domain.to_string (), error.code);
                 return false;
             }
-            engine.queue_changed (engine.queue.size);
+            engine.queue_changed (engine.queue_size);
             return true;
         }
 
+        // The bulk list sees changes earlier than the history and
+        // episode endpoints. Keep only the pending advances on which
+        // another device has already reached the same or a later point.
+        internal async bool check_advances (SyncCheckpoint state, HashTable<string, double?> desired,
+                                            Cancellable cancel) throws Error {
+            uint64 epoch = engine.epoch;
+            uint64 generation = engine.transport.token_generation;
+            uint64 revision = engine.queue.revision;
+            var body = yield reader.get_timecodes (cancel);
+            var decoded = new TimecodeBatch (body, state.uid, desired);
+            yield decoded.decode (cancel);
+            if (!decoded.valid || stale (epoch, state.uid, cancel) || !engine.can_dispatch ||
+                generation != engine.transport.token_generation || revision != engine.queue.revision) {
+                return false;
+            }
+            // The service can silently skip a save for ten seconds after
+            // another device's write. A newly observed smaller advance is a
+            // candidate for verification, never a reason to rewind locally.
+            double observed_at = engine.clock.now ();
+            foreach (var item in decoded.behind) {
+                string id = item.episode_id;
+                var receipt = JsonUtils.object_member (state.unverified, id);
+                if (item.time > JsonUtils.double_member (state.progress, id) &&
+                    (receipt == null || item.time > JsonUtils.double_member (receipt, "position")) &&
+                    (item.updated_at <= 0 || item.updated_at >= JsonUtils.double_member (state.progress_dates, id))) {
+                    state.recent_sends.set_object_member (id, SyncCheckpoint.attempt (item.time, observed_at));
+                }
+            }
+            return yield apply_timecodes ((owned) decoded.items, state, cancel, epoch);
+        }
+
         private async bool pull_timecodes (GLib.Cancellable? cancellable,
-                                           uint64 captured_epoch, int captured_uid) {
+                                           uint64 captured_epoch, int captured_uid, SyncCheckpoint checkpoint) {
             try {
-                var body = yield engine.client.get_timecodes (cancellable);
+                var body = yield reader.get_timecodes (cancellable);
                 if (engine.stale_pull (captured_epoch, captured_uid)) {
                     return false;
                 }
-                ServerTimecodeEntry[] items;
-                bool valid = parse_server_timecodes (body, out items);
-                var summary = engine.library.apply_server_timecodes (items);
-                return valid && summary.blocked == 0;
+                var decoded = new TimecodeBatch (body, captured_uid);
+                yield decoded.decode (cancellable);
+                if (stale (captured_epoch, captured_uid, cancellable)) {
+                    return false;
+                }
+                bool valid = decoded.valid;
+                var items = (owned) decoded.items;
+                return (yield apply_timecodes (items, checkpoint, cancellable, captured_epoch)) && valid;
             } catch (GLib.Error error) {
-                message ("Timecodes pull failed: %s", error.message);
+                message ("Timecodes pull failed (%s:%d)", error.domain.to_string (), error.code);
                 return false;
             }
         }
 
-        private static bool json_number (Json.Node node, out double value) {
-            value = 0.0;
-            if (node.get_node_type () != Json.NodeType.VALUE) {
-                return false;
-            }
-            if (node.get_value_type () == typeof (double)) {
-                value = node.get_double ();
-                return true;
-            }
-            if (node.get_value_type () == typeof (int64)) {
-                value = (double) node.get_int ();
-                return true;
-            }
-            return false;
-        }
-
-        // Numeric timestamps pass through; ISO-8601 strings are parsed;
-        // anything else degrades to 0.0 (local-wins) instead of throwing.
-        private static double coerce_timestamp (Json.Node node) {
-            double numeric;
-            if (json_number (node, out numeric)) {
-                return numeric;
-            }
-            if (node.get_node_type () == Json.NodeType.VALUE &&
-                node.get_value_type () == typeof (string)) {
-                GLib.DateTime? parsed = new GLib.DateTime.from_iso8601 (
-                    node.get_string ().replace ("Z", "+00:00"), null);
-                if (parsed != null) {
-                    return (double) parsed.to_unix () + parsed.get_microsecond () / 1000000.0;
-                }
-            }
-            return 0.0;
-        }
-
-        // Accepts [episode_id, time, is_watched, updated_at?] tuples and
-        // object aliases episode_id/release_episode_id/id. Malformed entries
-        // are reported (partial failure) without discarding the valid ones.
-        private static bool parse_server_timecodes (Json.Node body, out ServerTimecodeEntry[] items) {
-            ServerTimecodeEntry[] parsed = {};
-            items = parsed;
-            if (body.get_node_type () != Json.NodeType.ARRAY) {
-                return false;
-            }
-            bool valid = true;
-            foreach (var element in body.get_array ().get_elements ()) {
-                if (element.get_node_type () == Json.NodeType.ARRAY) {
-                    var array = element.get_array ();
-                    double time = 0.0;
-                    if (array.get_length () < 3 ||
-                        array.get_element (0).get_node_type () != Json.NodeType.VALUE ||
-                        array.get_element (0).get_value_type () != typeof (string) ||
-                        !json_number (array.get_element (1), out time) ||
-                        array.get_element (2).get_node_type () != Json.NodeType.VALUE ||
-                        array.get_element (2).get_value_type () != typeof (bool)) {
-                        valid = false;
-                        continue;
-                    }
-                    double updated = 0.0;
-                    if (array.get_length () >= 4 &&
-                        array.get_element (3).get_node_type () != Json.NodeType.NULL) {
-                        updated = coerce_timestamp (array.get_element (3));
-                    }
-                    parsed += new ServerTimecodeEntry (
-                        array.get_element (0).get_string (), time,
-                        array.get_element (2).get_boolean (), updated);
-                } else if (element.get_node_type () == Json.NodeType.OBJECT) {
-                    var object = element.get_object ();
-                    string episode_id = "";
-                    string[] aliases = {"episode_id", "release_episode_id", "id"};
-                    foreach (var alias in aliases) {
-                        if (object.has_member (alias) &&
-                            object.get_member (alias).get_node_type () == Json.NodeType.VALUE &&
-                            object.get_member (alias).get_value_type () == typeof (string) &&
-                            object.get_string_member (alias).length > 0) {
-                            episode_id = object.get_string_member (alias);
-                            break;
-                        }
-                    }
-                    if (episode_id.length == 0) {
-                        valid = false;
-                        continue;
-                    }
-                    double time = 0.0;
-                    if (object.has_member ("time")) {
-                        json_number (object.get_member ("time"), out time);
-                    }
-                    bool watched = object.has_member ("is_watched") &&
-                        object.get_member ("is_watched").get_node_type () == Json.NodeType.VALUE &&
-                        object.get_member ("is_watched").get_value_type () == typeof (bool) &&
-                        object.get_boolean_member ("is_watched");
-                    double updated = 0.0;
-                    if (object.has_member ("updated_at") &&
-                        object.get_member ("updated_at").get_node_type () != Json.NodeType.NULL) {
-                        updated = coerce_timestamp (object.get_member ("updated_at"));
-                    }
-                    parsed += new ServerTimecodeEntry (episode_id, time, watched, updated);
-                } else {
-                    valid = false;
-                }
-            }
-            items = parsed;
-            return valid;
-        }
-
-        // Sequentially fetch the unique favorite/collection releases into the
-        // raw cache (populating the episode index), then re-pull timecodes.
-        // The marker is written even on partial failures so a deleted/404
-        // release cannot re-trigger the full reindex on every start.
-        internal async bool run_reindex (GLib.Cancellable? cancellable) {
+        internal async bool run_reindex (Cancellable? cancellable, SyncCheckpoint checkpoint,
+                                         bool reuse_snapshot = false) {
             uint64 captured_epoch = engine.epoch;
             int captured_uid = engine.current_uid ();
-            var ids = new HashTable<int, bool> (GLib.direct_hash, GLib.direct_equal);
-            bool ok = true;
+            var ids = new HashTable<int, bool> (direct_hash, direct_equal);
             try {
-                foreach (var id in yield engine.client.get_favorite_ids (cancellable)) {
-                    ids[id] = true;
+                var favorites = reuse_snapshot ? checkpoint.favorites :
+                    MembershipPlan.favorite_map (yield reader.get_favorite_ids (cancellable));
+                if (stale (captured_epoch, captured_uid, cancellable)) {
+                    return false;
                 }
-            } catch (GLib.Error error) {
-                message ("Reindex favorites fetch failed: %s", error.message);
-                ok = false;
-            }
-            if (engine.stale_pull (captured_epoch, captured_uid)) {
+                var collections = reuse_snapshot ? checkpoint.collections :
+                    yield engine.read_collections (reader, cancellable);
+                if (stale (captured_epoch, captured_uid, cancellable) || favorites == null || collections == null) {
+                    return false;
+                }
+                foreach (var key in favorites.get_members ()) { ids[int.parse (key)] = true; }
+                foreach (var key in collections.get_members ()) { ids[int.parse (key)] = true; }
+                var importer = new ReleaseImporter (engine, reader, captured_epoch, captured_uid);
+                yield importer.fetch (ids, cancellable);
+                if (stale (captured_epoch, captured_uid, cancellable) || importer.retry_needed ||
+                    !(yield pull_timecodes (cancellable, captured_epoch, captured_uid, checkpoint)) ||
+                    stale (captured_epoch, captured_uid, cancellable)) {
+                    return false;
+                }
+                // A deleted title is a partial result, but never forces the
+                // same full reindex at every launch. Transient errors do.
+                mark_reindexed ();
+                checkpoint.new_titles = new Json.Object ();
+                return !importer.missing;
+            } catch (Error error) {
                 return false;
             }
-            try {
-                foreach (var entry in yield engine.client.get_collection_ids (cancellable)) {
-                    if (entry.release_id != 0) {
-                        ids[entry.release_id] = true;
-                    }
-                }
-            } catch (GLib.Error error) {
-                message ("Reindex collections fetch failed: %s", error.message);
-                ok = false;
-            }
-            if (engine.stale_pull (captured_epoch, captured_uid)) {
-                return false;
-            }
-            foreach (var id in ids.get_keys ()) {
-                try {
-                    var raw = yield engine.client.get_release_raw (id.to_string (), cancellable);
-                    if (engine.stale_pull (captured_epoch, captured_uid)) {
-                        return false;
-                    }
-                    engine.library.release_cache.save (id, raw);
-                } catch (GLib.Error error) {
-                    message ("Reindex release %d fetch failed: %s", id, error.message);
-                    ok = false;
-                }
-            }
-            if (!yield pull_timecodes (cancellable, captured_epoch, captured_uid)) {
-                ok = false;
-            }
-            if (engine.stale_pull (captured_epoch, captured_uid)) {
-                return false;
-            }
-            mark_reindexed ();
-            return ok;
         }
 
         private GLib.File reindex_flag () {
             return engine.library.paths.data_dir.get_child ("reindexed_user_id");
         }
 
-        private void mark_reindexed () {
+        private void mark_reindexed () throws Error {
             int uid = engine.current_uid ();
             if (uid == 0) {
                 return;
             }
-            try {
-                engine.library.file_writer.write_bytes (reindex_flag (), new GLib.Bytes ("%d".printf (uid).data));
-            } catch (GLib.Error error) {
-                message ("Could not persist reindex flag: %s", error.message);
-            }
+            engine.library.file_writer.write_bytes (reindex_flag (), new GLib.Bytes ("%d".printf (uid).data));
         }
     }
 }
