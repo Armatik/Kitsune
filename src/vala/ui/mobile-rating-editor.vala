@@ -50,7 +50,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
 
     private Release release;
     private int? selected_score;
-    private int programmatic_target = -1;
     private int? initial_score;
     private bool previewing;
     private bool initial_scroll_pending = true;
@@ -295,24 +294,21 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
 
     private void select_preview (int score) {
         previewing = true;
-        initial_scroll_pending = false;
         int target = score.clamp (0, 10);
-        programmatic_target = target;
         selected_score = target == 0 ? null : (int?) target;
         render_selection ();
-        carousel.scroll_to (score_buttons.get (target).get_parent (), true);
+        if (!initial_scroll_pending) {
+            carousel.scroll_to (score_buttons.get (target).get_parent (), true);
+        }
     }
 
     private void on_page_changed (uint index) {
         if (initial_scroll_pending) {
             return;
         }
-        if (programmatic_target >= 0) {
-            if ((int) index != programmatic_target) {
-                return;
-            }
-            programmatic_target = -1;
-        } else if ((int) index != (selected_score ?? 0)) {
+        // A swipe may interrupt a scroll started by a tap. The page that
+        // actually settles determines what the confirmation button sends.
+        if ((int) index != (selected_score ?? 0)) {
             previewing = true;
         }
         if (index == 0) {
@@ -326,18 +322,18 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     private static void connect_carousel (MobileRatingEditor editor, Adw.Carousel carousel) {
         var weak_editor = GLib.WeakRef (editor);
         // Opening a bottom sheet may reset the page during its first
-        // allocation. Restore it once the carousel has a size, unless the
-        // user has already chosen a different preview.
+        // allocation. Use the latest preview, including any click that came
+        // before the carousel had a size, and animate only explicit choices.
         carousel.add_tick_callback ((widget, clock) => {
             var target = weak_editor.get () as MobileRatingEditor;
             if (target == null || target.disposed || !target.initial_scroll_pending) {
                 return Source.REMOVE;
             }
-            if (widget.get_allocated_width () == 0) {
+            if (widget.get_width () == 0) {
                 return Source.CONTINUE;
             }
+            target.carousel.scroll_to (target.initial_focus ().get_parent (), target.previewing);
             target.initial_scroll_pending = false;
-            target.carousel.scroll_to (target.initial_focus ().get_parent (), false);
             return Source.REMOVE;
         });
         carousel.page_changed.connect ((index) => {

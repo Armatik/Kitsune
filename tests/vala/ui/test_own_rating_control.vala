@@ -709,6 +709,34 @@ private void test_narrow_placeholder_deletes_existing_rating () {
     window.destroy ();
 }
 
+private void test_narrow_interrupted_scroll_confirms_visible_score () {
+    try {
+        var endpoints = new OwnRatingControlEndpoints ();
+        endpoints.own_rating = """{"release_id":42,"score":9}""";
+        var control = own_control (endpoints);
+        control.set_narrow (true);
+        var window = own_show (control, 360);
+        assert (own_spin_until (() => own_has_label (control, "9")));
+        own_open_editor (control);
+        var dialog = own_editor_dialog ();
+        var carousel = own_find_descendant (dialog, typeof (Adw.Carousel)) as Adw.Carousel;
+        assert (carousel != null && own_spin_until (() => carousel.get_width () > 0 &&
+            Math.fabs (carousel.position - 9) < 0.01));
+        own_score_button (dialog, 8).clicked ();
+        own_spin_for (40);
+        var seven = own_score_button (dialog, 7);
+        carousel.scroll_to (seven.get_parent (), false);
+        assert (own_spin_until (() => Math.fabs (carousel.position - 7) < 0.01));
+        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+        own_labeled_button (dialog, "Set rating").clicked ();
+        assert (own_spin_until (() => endpoints.post_requests == 1));
+        assert (endpoints.request_body == "{\"score\":7}");
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 private void test_narrow_carousel_geometry_in_real_dialog () {
     var endpoints = new OwnRatingControlEndpoints ();
     var control = own_control (endpoints);
@@ -1047,6 +1075,7 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/slow-poster-dispose", test_pending_poster_does_not_keep_editor_alive);
     Test.add_func ("/own-rating/narrow-preview-confirm-delete", test_narrow_bottom_sheet_previews_then_confirms);
     Test.add_func ("/own-rating/narrow-placeholder-delete", test_narrow_placeholder_deletes_existing_rating);
+    Test.add_func ("/own-rating/interrupted-carousel", test_narrow_interrupted_scroll_confirms_visible_score);
     Test.add_func ("/own-rating/narrow-dialog-geometry", test_narrow_carousel_geometry_in_real_dialog);
     Test.add_func ("/own-rating/dismissal-reopen-mode-switch", test_dialog_dismissal_reopens_and_switches_presentation);
     Test.add_func ("/own-rating/aggregate-independent", test_personal_vote_does_not_mutate_aggregate);
