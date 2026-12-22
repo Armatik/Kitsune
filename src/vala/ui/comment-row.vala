@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 public class Kitsune.CommentRow : Gtk.Box {
+    private const string HEART = "net.armatik.Kitsune.heart-symbolic";
+    private const string HEART_OUTLINE = "net.armatik.Kitsune.heart-outline-symbolic";
+
     public signal void reply_requested (Kitsune.CommentRow row, string parent_id, string author);
 
     private Comment comment;
+    private string author;
     private ApiClient? client;
     private int release_id;
     private Cancellable avatar_cancellable = new Cancellable ();
@@ -14,6 +18,7 @@ public class Kitsune.CommentRow : Gtk.Box {
     private Gtk.Label? message_label;
     private Gtk.Button? reveal_button;
     private Gtk.Button? like_button;
+    private Adw.ButtonContent? like_content;
     private Gtk.Button? reply_button;
     private Gtk.Label? like_error;
     private bool disposed;
@@ -27,7 +32,7 @@ public class Kitsune.CommentRow : Gtk.Box {
         this.client = client;
         this.release_id = release_id;
         token_generation = client == null ? 0 : client.transport.token_generation;
-        string author = comment.author.nickname.strip () == "" ? _("Unknown author") : comment.author.nickname;
+        author = comment.author.nickname.strip () == "" ? _("Unknown author") : comment.author.nickname;
         var line = new Gtk.Box (Gtk.Orientation.HORIZONTAL, reply ? 8 : 12);
         var avatar = new Adw.Avatar (reply ? 28 : 36, author, true) {
             valign = Gtk.Align.START
@@ -72,9 +77,14 @@ public class Kitsune.CommentRow : Gtk.Box {
             if (current_session ()) {
                 build_actions ();
             } else if (comment.likes_count > 0) {
-                body.append (new Gtk.Label ("♡ %d".printf (comment.likes_count)) {
-                    xalign = 0, css_classes = { "dim-label", "numeric" }
-                });
+                var total = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) {
+                    halign = Gtk.Align.START, css_classes = { "dim-label", "numeric" },
+                    accessible_role = Gtk.AccessibleRole.LABEL
+                };
+                total.append (new Gtk.Image.from_icon_name (HEART_OUTLINE));
+                total.append (new Gtk.Label (comment.likes_count.to_string ()));
+                total.update_property (Gtk.AccessibleProperty.LABEL, like_total ());
+                body.append (total);
             }
         }
         if (!comment.is_tombstone && comment.author.avatar_thumbnail != null) {
@@ -116,8 +126,10 @@ public class Kitsune.CommentRow : Gtk.Box {
 
     private void build_actions () {
         var actions = new Adw.WrapBox () { child_spacing = 4 };
+        like_content = new Adw.ButtonContent ();
         like_button = new Gtk.Button () {
-            css_classes = { "flat", "numeric" }, accessible_role = Gtk.AccessibleRole.TOGGLE_BUTTON
+            child = like_content, css_classes = { "flat", "numeric" },
+            accessible_role = Gtk.AccessibleRole.TOGGLE_BUTTON
         };
         render_like ();
         like_button.clicked.connect (toggle_like);
@@ -176,7 +188,7 @@ public class Kitsune.CommentRow : Gtk.Box {
 
     private void request_reply () {
         if (current_session () && reply_button.visible && !client.transport.offline) {
-            reply_requested (this, comment.id, comment.author.nickname);
+            reply_requested (this, comment.id, author);
         }
     }
 
@@ -186,12 +198,17 @@ public class Kitsune.CommentRow : Gtk.Box {
         reply_button.sensitive = available;
     }
 
+    private string like_total () {
+        return ngettext ("%d like", "%d likes", comment.likes_count).printf (comment.likes_count);
+    }
+
     private void render_like () {
         bool liked = comment.is_liked;
-        like_button.label = "%s %d".printf (liked ? "♥" : "♡", comment.likes_count);
+        like_content.icon_name = liked ? HEART : HEART_OUTLINE;
+        like_content.label = comment.likes_count.to_string ();
         like_button.tooltip_text = liked ? _("Remove like") : _("Like");
         like_button.update_property (Gtk.AccessibleProperty.LABEL,
-            "%s, %d".printf (like_button.tooltip_text, comment.likes_count));
+            "%s, %s".printf (like_button.tooltip_text, like_total ()));
         like_button.update_state (Gtk.AccessibleState.PRESSED,
             liked ? Gtk.AccessibleTristate.TRUE : Gtk.AccessibleTristate.FALSE);
         if (liked) {

@@ -264,6 +264,23 @@ private Gtk.Button? find_button_widget (Gtk.Widget root, string text) {
     return null;
 }
 
+private Gtk.Button? find_reaction (Gtk.Widget root, int count, bool liked = false) {
+    var button = root as Gtk.Button;
+    var content = button == null ? null : button.child as Adw.ButtonContent;
+    if (content != null && content.label == count.to_string () &&
+        content.icon_name == (liked ? "net.armatik.Kitsune.heart-symbolic" : "net.armatik.Kitsune.heart-outline-symbolic")) {
+        assert (button.tooltip_text == (liked ? "Remove like" : "Like"));
+        return button;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = find_reaction (child, count, liked);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
 private Gtk.ListBox? comments_list (Gtk.Widget root) {
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var list = child as Gtk.ListBox;
@@ -690,7 +707,7 @@ private void test_reconcile_applies_order_and_returned_comment_data () {
     assert (has_text (section, "existing updated"));
     assert (!has_text (section, "existing old"));
     assert (has_text (section, "Updated author"));
-    assert (find_button_widget (section, "♡ 7") != null);
+    assert (find_reaction (section, 7) != null);
     assert (root_id_at (comments_list (section), 0) == "existing-root");
     assert (root_id_at (comments_list (section), 1) == "server-root");
     assert (text_occurrences (section, "server updated") == 1);
@@ -787,17 +804,17 @@ private void test_like_rollback_and_double_click () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    assert (spin_until (() => find_button_widget (section, "♡ 2") != null));
-    var like = find_button_widget (section, "♡ 2");
+    assert (spin_until (() => find_reaction (section, 2) != null));
+    var like = find_reaction (section, 2);
     like.clicked ();
     like.clicked ();
-    assert (find_button_widget (section, "♥ 3") != null);
+    assert (find_reaction (section, 3, true) != null);
     assert (spin_until (() => endpoints.like_pending));
     assert (endpoints.like_requests == 1);
     endpoints.release_like ();
     assert (spin_until (() => has_text (section, "Failed to update like")));
-    assert (find_button_widget (section, "♡ 2") != null);
-    assert (find_button_widget (section, "♡ 2").sensitive);
+    assert (find_reaction (section, 2) != null);
+    assert (find_reaction (section, 2).sensitive);
     section.dispose ();
 }
 
@@ -820,7 +837,7 @@ private void test_offline_disables_mutations_and_loading_but_not_spoilers () {
     var entry = comment_input (section);
     var spoiler = find_check_button (section, "Spoiler");
     var send = find_button_widget (section, "Send");
-    var like = find_button_widget (section, "♡ 2");
+    var like = find_reaction (section, 2);
     var reply = find_button_widget (section, "Reply");
     var more = find_button_widget (section, "Load more");
     var replies = find_button_widget (section, "1 more reply");
@@ -1006,7 +1023,7 @@ private void test_reconcile_retains_loaded_thread (bool collapsed) {
         find_button_widget (section, "Send").clicked ();
         assert (spin_until (() => count == 6 && has_text (section, "updated root")));
         assert (!has_text (section, "old text") && has_text (section, "edited reply"));
-        assert (find_button_widget (section, "♡ 17") != null);
+        assert (find_reaction (section, 17) != null);
         assert (!has_text (section, "deleted text") && has_text (section, "Comment deleted"));
         assert (!has_text (section, "moderated text") && has_text (section, "Hidden by moderator"));
         assert (text_occurrences (section, "fourth reply") == 1);
@@ -1061,7 +1078,7 @@ private void test_post_returns_focus_to_originating_thread () {
         assert (editor_key (draft, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
         assert (spin_until (() => has_text (section, "confirmed")));
         assert (window.get_focus () == reply && comment_input (section, true) == null);
-        assert (find_button_widget (row, "♡ 21") != null);
+        assert (find_reaction (row, 21) != null);
         assert (!has_text (section, "posted") && endpoints.create_requests == 1);
         window.destroy ();
     } catch (Error error) {
@@ -1122,7 +1139,7 @@ private void test_account_switch_drops_private_drafts_and_stale_actions () {
         var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
         assert (spin_until (() => find_button_widget (section, "Reply") != null));
         var old_send = find_button_widget (section, "Send");
-        var old_like = find_button_widget (section, "♡ 0");
+        var old_like = find_reaction (section, 0);
         comment_input (section).buffer.text = "old draft";
         find_button_widget (section, "Reply").clicked ();
         comment_input (section, true).buffer.text = "old reply";
@@ -1161,7 +1178,7 @@ private void test_pending_account_cancels_old_mutations () {
         assert (spin_until (() => find_button_widget (section, "Reply") != null));
         comment_input (section).buffer.text = "old draft";
         find_button_widget (section, "Send").clicked ();
-        find_button_widget (section, "♡ 0").clicked ();
+        find_reaction (section, 0).clicked ();
         assert (spin_until (() => endpoints.create_pending && endpoints.like_pending));
         transport.set ("account-pending", true);
         assert (spin_until (() => transport.scheduler.active == 0 && transport.scheduler.queued == 0));
@@ -1173,7 +1190,7 @@ private void test_pending_account_cancels_old_mutations () {
         endpoints.first_page = one_page ("root-uuid", "new page");
         transport.set ("account-pending", false);
         assert (spin_until (() => has_text (section, "new page")));
-        assert (find_button_widget (section, "♡ 0") != null);
+        assert (find_reaction (section, 0) != null);
         assert (comment_input (section).buffer.text == "");
         assert (!has_text (section, "old draft"));
         assert (endpoints.create_requests == 1 && endpoints.like_requests == 1);
@@ -1529,6 +1546,7 @@ public int main (string[] args) {
     GLib.Log.set_always_fatal (0);
     Gtk.init ();
     Adw.init ();
+    Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/comments/loading-empty-composer", test_loading_empty_and_composer);
     Test.add_func ("/comments/roots-replies-order-markup", test_roots_replies_order_and_markup);
     Test.add_func ("/comments/cursor-and-replies", test_cursor_in_flight_guard_and_reply_loading);

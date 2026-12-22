@@ -44,6 +44,8 @@ action_icons = [
   'user-trash-symbolic',
   'starred-symbolic',
   'non-starred-symbolic',
+  'heart-symbolic',
+  'heart-outline-symbolic',
   'audio-volume-high-symbolic',
   'window-close-symbolic',
 ]
