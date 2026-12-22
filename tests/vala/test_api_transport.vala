@@ -495,6 +495,43 @@ private void test_priority_and_close () {
     }
 }
 
+private void test_background_pacing () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url);
+        // No mandatory cooldown: only the scheduler's response to the
+        // observed 429 should space out the next two background reads.
+        install_limit (fixture, "0");
+        assert_error (run_request (transport, "GET", "/limited"), new Kitsune.ApiError.RATE_LIMIT ("expected"));
+        var start = get_monotonic_time ();
+        int done = 0;
+        for (int i = 0; i < 2; i++) {
+            transport.request_background.begin ("/echo?item=%d".printf (i), null, (obj, res) => {
+                try {
+                    assert (transport.request_background.end (res).status == 200);
+                } catch (Kitsune.ApiError error) {
+                    assert_not_reached ();
+                }
+                done++;
+            });
+        }
+        while (done == 0) {
+            MainContext.default ().iteration (true);
+        }
+        assert (transport.scheduler.active == 0 && transport.scheduler.queued == 1);
+        assert (run_request (transport, "GET", "/echo").response.status == 200);
+        assert (done == 1);
+        while (done < 2) {
+            MainContext.default ().iteration (true);
+        }
+        assert (get_monotonic_time () - start >= 450000);
+        assert (transport.scheduler.dispatched == 4);
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 private void test_rate_limit () {
     try {
         var fixture = new ApiTestServer ();
@@ -843,6 +880,7 @@ public int main (string[] args) {
     Test.add_func ("/api/limit-releases-transport", test_timer_releases_transport);
     Test.add_func ("/api/shared-cancel-session", test_shared_cancel_and_session);
     Test.add_func ("/api/priority-close", test_priority_and_close);
+    Test.add_func ("/api/background-pacing", test_background_pacing);
     Test.add_func ("/api/rate-limit", test_rate_limit);
     Test.add_func ("/api/token-generation", test_token_generation_increments_on_every_assignment);
     Test.add_func ("/api/methods-headers-body", test_methods_headers_and_body);

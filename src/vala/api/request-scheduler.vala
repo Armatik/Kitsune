@@ -9,6 +9,12 @@ namespace Kitsune {
         private unowned ApiTransport transport;
         private GenericArray<RequestState> jobs = new GenericArray<RequestState> ();
         private uint pump_source;
+        // Monotonic microseconds. Allow the initial pool to fill, then
+        // replenish one GET at a time even when responses are very fast.
+        private const int BASE_INTERVAL = 75000;
+        private int background_interval = BASE_INTERVAL;
+        private int64 background_due;
+        private uint background_timer;
         private bool closed;
         private uint64 revision;
         public uint active { get; private set; }
@@ -121,6 +127,32 @@ namespace Kitsune {
             return job.response;
         }
 
+        private bool wait_for_background (RequestState job) {
+            if (job.priority != RequestPriority.BACKGROUND || job.method != "GET" ||
+                job.child.is_cancelled () || job.generation != transport.token_generation ||
+                transport.retry_after_seconds > 0) {
+                // Ineligible jobs must still reach check_dispatch promptly.
+                return false;
+            }
+            int64 now = get_monotonic_time ();
+            int burst = background_interval == BASE_INTERVAL ? BACKGROUND_LIMIT - 1 : 0;
+            int64 wait = background_due - now - burst * background_interval;
+            if (wait <= 0) {
+                background_due = int64.max (now, background_due) + background_interval;
+                return false;
+            }
+            // Keep the idle pump available for foreground arrivals and
+            // interactive subscribers promoting an already queued GET.
+            if (background_timer == 0) {
+                background_timer = Timeout.add ((uint) ((wait + 999) / 1000), () => {
+                    background_timer = 0;
+                    schedule ();
+                    return Source.REMOVE;
+                });
+            }
+            return true;
+        }
+
         private void schedule () {
             if (pump_source != 0 || closed || queued == 0) {
                 return;
@@ -142,7 +174,7 @@ namespace Kitsune {
                             next = job;
                         }
                     }
-                    if (next == null) {
+                    if (next == null || wait_for_background (next)) {
                         break;
                     }
                     next.started = true;
@@ -178,7 +210,16 @@ namespace Kitsune {
                 // session or close the transport before credentials are read.
                 check_dispatch (owner, job);
                 job.response = yield owner.perform_request (job);
+                if (job.priority == RequestPriority.BACKGROUND && job.method == "GET" &&
+                    owner.retry_after_seconds == 0 && background_interval > BASE_INTERVAL) {
+                    background_interval = int.max (BASE_INTERVAL, background_interval * 95 / 100);
+                }
             } catch (ApiError error) {
+                // Only an actual server response increases the interval.
+                // Queued jobs rejected by the same cooldown do not count.
+                if (ApiErrors.has_status (error, 429)) {
+                    background_interval = (background_interval * 2).clamp (500000, 2000000);
+                }
                 job.error = (owned) error;
             }
             if (job.mutation) {
@@ -196,6 +237,10 @@ namespace Kitsune {
                 return;
             }
             closed = true;
+            if (background_timer != 0) {
+                Source.remove (background_timer);
+                background_timer = 0;
+            }
             if (pump_source != 0) {
                 Source.remove (pump_source);
                 pump_source = 0;

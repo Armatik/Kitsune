@@ -32,7 +32,8 @@ vala_sync_engine_tests = executable('vala-sync-engine-tests',
 test('vala_sync_engine', vala_sync_engine_tests,
   env: vala_test_env,
   depends: vala_test_schemas,
-  timeout: 60,
+  # Includes real scheduler pacing and Retry-After waits across loopback sessions.
+  timeout: 150,
 )
 
 vala_rating_sync_tests = executable('vala-rating-sync-tests',
