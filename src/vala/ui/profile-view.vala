@@ -362,23 +362,28 @@ public class Kitsune.ProfileView : Gtk.Box {
             "{n} operations waiting to sync", (ulong) count).replace ("{n}", count.to_string ());
     }
 
-    private static string format_time (double epoch) {
+    private static string format_time (double epoch, string pattern) {
         if (epoch <= 0 || !epoch.is_finite ()) {
             return "";
         }
         var date = new DateTime.from_unix_local ((int64) epoch);
-        return date == null ? "" : date.format ("%x %H:%M");
+        return date == null ? "" : date.format (pattern);
     }
 
     private void refresh_sync_times () {
-        var date = sync.last_sync <= 0 ? null : new DateTime.from_unix_local ((int64) sync.last_sync);
-        set_sync_time (date == null ? "" : date.format ("%H:%M"));
-        string[] lines = {};
-        if (sync.last_full > 0) {
-            lines += _("Full sync · %s").printf (format_time (sync.last_full));
+        set_sync_time (format_time (sync.last_sync,
+            ApplicationProfile.DEVELOPMENT ? "%H:%M:%S" : "%H:%M"));
+        if (!ApplicationProfile.DEVELOPMENT) {
+            return;
         }
-        if (sync.last_light > 0) {
-            lines += _("Quick sync · %s").printf (format_time (sync.last_light));
+        string[] lines = {};
+        string full = format_time (sync.last_full, "%x %H:%M:%S");
+        string light = format_time (sync.last_light, "%x %H:%M:%S");
+        if (full != "") {
+            lines += _("Full sync · %s").printf (full);
+        }
+        if (light != "") {
+            lines += _("Quick sync · %s").printf (light);
         }
         sync_detail_label.label = string.joinv ("\n", lines);
         sync_detail_label.visible = lines.length > 0;

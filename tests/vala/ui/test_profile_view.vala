@@ -669,8 +669,10 @@ private void capture_sync_profile (ProfileFixture fixture, bool narrow, string o
     window.title = "Kitsune";
     assert (spin_until (() => view.get_mapped () && view.get_allocated_width () >= width));
     var detail = view.get_template_child (typeof (Kitsune.ProfileView), "sync_detail_label") as Gtk.Label;
-    assert (detail != null && detail.visible && detail.label != "");
-    assert (spin_until (() => detail.get_allocated_height () > 0));
+    assert (detail != null && detail.visible == Kitsune.ApplicationProfile.DEVELOPMENT);
+    if (detail.visible) {
+        assert (spin_until (() => detail.get_allocated_height () > 0));
+    }
     int minimum;
     view.measure (Gtk.Orientation.HORIZONTAL, -1, out minimum, null, null, null);
     assert (minimum <= width);
@@ -734,14 +736,24 @@ private void test_sync_spinner_restores_on_success_and_failure () {
     assert (sync_button.get_icon_name () == "net.armatik.Kitsune.update-symbolic");
     var synced_label = find_label_containing (view, "Synced at ");
     assert (synced_label != null);
-    string first_sync_time = synced_label.label;
-    assert (find_label_containing (view, "Full sync") != null);
+    bool development = Kitsune.ApplicationProfile.DEVELOPMENT;
+    var last = new DateTime.from_unix_local ((int64) f.engine.last_sync);
+    assert (synced_label.label == "Synced at " + last.format (development ? "%H:%M:%S" : "%H:%M"));
+    var detail = view.get_template_child (typeof (Kitsune.ProfileView), "sync_detail_label") as Gtk.Label;
+    assert (detail.visible == development);
+    var full = new DateTime.from_unix_local ((int64) f.engine.last_full);
+    string full_line = "Full sync · " + full.format ("%x %H:%M:%S");
+    assert (detail.label == (development ? full_line : ""));
     bool light_done = false;
     f.engine.pull_from_server.begin ((obj, res) => {
         light_done = f.engine.pull_from_server.end (res);
     });
     assert (spin_until (() => light_done));
-    assert (find_label_containing (view, "Quick sync") != null);
+    var quick = new DateTime.from_unix_local ((int64) f.engine.last_light);
+    string quick_line = "Quick sync · " + quick.format ("%x %H:%M:%S");
+    assert (detail.visible == development);
+    assert (detail.label == (development ? full_line + "\n" + quick_line : ""));
+    string last_sync_time = synced_label.label;
     assert ((find_label_containing (view, "HTTP requests") != null) == Kitsune.ApplicationProfile.DEVELOPMENT);
     var toggle = view.get_template_child (typeof (Kitsune.ProfileView), "diagnostics_button") as Gtk.ToggleButton;
     assert (toggle.visible == Kitsune.ApplicationProfile.DEVELOPMENT && !toggle.active);
@@ -759,7 +771,7 @@ private void test_sync_spinner_restores_on_success_and_failure () {
     assert (spin_until (() => !(sync_button.child is Adw.Spinner)));
     assert (sync_button.sensitive);
     assert (sync_button.get_icon_name () == "net.armatik.Kitsune.update-symbolic");
-    assert (find_label_containing (view, "Synced at ").label == first_sync_time);
+    assert (find_label_containing (view, "Synced at ").label == last_sync_time);
     assert (critical_count == 0);
     window.destroy ();
 }
