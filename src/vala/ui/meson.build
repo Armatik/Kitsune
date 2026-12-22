@@ -49,3 +49,7 @@ kitsune_ui_sources = files(
   'watching-indicator.vala',
   'watching-page.vala',
 )
+
+if android
+  kitsune_ui_sources += files('android-dialogs.vala')
+endif

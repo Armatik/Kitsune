@@ -204,6 +204,20 @@ namespace Kitsune {
             apply_query (query);
         }
 
+#if ANDROID
+        internal void focus_on_open () {
+            set_focus (search_entry);
+            search_entry.add_tick_callback ((widget, clock) => {
+                var entry = (Gtk.SearchEntry) widget;
+                if (entry.get_mapped () && entry.grab_focus ()) {
+                    entry.set_position (-1);
+                    AndroidDialogs.show_keyboard (entry);
+                }
+                return Source.REMOVE;
+            });
+        }
+#endif
+
         public void focus_search_entry () {
             search_entry.grab_focus ();
             search_entry.set_position (-1);

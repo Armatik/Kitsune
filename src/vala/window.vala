@@ -276,6 +276,14 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             restorer.restored.connect (on_session_restored);
             restore_session ();
         }
+#if ANDROID
+        notify["visible-dialog"].connect (() => {
+            var dialog = get_visible_dialog ();
+            if (dialog != null) {
+                AndroidDialogs.configure (dialog);
+            }
+        });
+#endif
         close_handler = close_request.connect (() => {
 #if ANDROID
             // GDK maps Android Back to a window close request.
@@ -1953,7 +1961,11 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void present_search_dialog (SearchDialog dialog) {
         dialog.prepare_for_present ();
         dialog.present (this);
+#if ANDROID
+        dialog.focus_on_open ();
+#else
         dialog.focus_search_entry ();
+#endif
     }
 
     private void connect_search_dialog (SearchDialog dialog) {
