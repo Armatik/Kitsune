@@ -27,7 +27,10 @@ if ! command -v flatpak-builder >/dev/null; then
     builder=(flatpak run --command=flatpak-builder org.flatpak.Builder)
 fi
 "${builder[@]}" --force-clean --disable-rofiles-fuse --state-dir=.flatpak-builder \
-    --repo=repo builddir "$manifest"
+    --default-branch="$CHANNEL" --repo=repo builddir "$manifest"
 mkdir -p release-assets
-flatpak build-bundle repo "release-assets/$BUNDLE.flatpak" "$app"
+runtime=https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak build-bundle --runtime-repo="$runtime" repo "release-assets/$BUNDLE.flatpak" "$app" "$CHANNEL"
+flatpak build-bundle --oci --runtime-repo="$runtime" repo "$BUNDLE.oci" "$app" "$CHANNEL"
+tar -C "$BUNDLE.oci" -cf "release-assets/$BUNDLE.oci.tar" oci-layout index.json blobs
 test -s "release-assets/$BUNDLE.flatpak"

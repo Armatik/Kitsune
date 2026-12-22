@@ -55,3 +55,25 @@ apt-get install kitsune-devel
 The RPM conflicts with the native `kitsune` package because both own
 `/usr/bin/kitsune`, translations and action icons. It can coexist with
 the stable Flatpak. Check the proposed package changes before installing.
+
+## Downloads and Flatpak updates
+
+The [publisher](publish-packages.sh) uses the same package token for ALT,
+[Generic](https://forgejo.org/docs/latest/user/packages/generic/) and
+[Container](https://forgejo.org/docs/latest/user/packages/container/) uploads.
+It links each package to the repository. Open **Packages** and select the
+Generic entry to download the APK, Flatpak or SHA256SUMS.
+
+| Git ref | Generic package | Version | OCI tag |
+| --- | --- | --- | --- |
+| main | kitsune-devel | VERSION-devel.RUN_NUMBER | devel |
+| Release tag | kitsune-stable | VERSION | stable |
+
+Generic versions remain available. On a repeated upload the publisher
+compares existing files byte for byte and rejects a different build with
+the same version. The stable OCI channel tracks the highest numeric tag.
+As in [Matras](https://altlinux.space/toxblh/matras/src/branch/master/README.md),
+the Flatpak client reads the ALS-specific OCI index. The job checks the
+Flatpak ref and digest there after upload. The stock Forgejo container
+registry lacks this index. The client can cache it for about 30 minutes.
+See [installation commands](../../README.md#flatpak-and-android-on-als).

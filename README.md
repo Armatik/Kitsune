@@ -58,6 +58,30 @@ apt-get update
 apt-get install kitsune-adw
 ```
 
+### Flatpak and Android on ALS
+
+After the first publication, open [Kitsune Packages](https://altlinux.space/armatik/Kitsune/packages) and select the Generic package `kitsune-stable` or `kitsune-devel`. Each version contains an x86_64 Flatpak, a signed arm64 APK and checksums.
+
+For updates through Flatpak, add the desired channel. Both can coexist. Enable Flathub for the GNOME runtime. These remotes rely on HTTPS and the ALS registry without additional GPG verification.
+
+**Stable**
+
+```sh
+flatpak remote-add --user --if-not-exists --no-use-for-deps --no-gpg-verify kitsune-stable \
+  'oci+https://altlinux.space/api/packages/armatik/container#stable'
+flatpak install --user kitsune-stable net.armatik.Kitsune
+flatpak update --user net.armatik.Kitsune
+```
+
+**Devel**
+
+```sh
+flatpak remote-add --user --if-not-exists --no-use-for-deps --no-gpg-verify kitsune-devel \
+  'oci+https://altlinux.space/api/packages/armatik/container#devel'
+flatpak install --user kitsune-devel net.armatik.Kitsune.Devel
+flatpak update --user net.armatik.Kitsune.Devel
+```
+
 ### From ALS (ALT Linux Space)
 
 ```sh

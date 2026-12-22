@@ -10,10 +10,12 @@ case "${GITHUB_REF:?}" in
             echo "Release tag must match Meson version $version" >&2
             exit 1
         }
+        echo "CHANNEL=stable"
         echo "PROFILE=stable"
         echo "BUNDLE=Kitsune-$version"
         ;;
     *)
+        echo "CHANNEL=devel"
         echo "PROFILE=development"
         echo "BUNDLE=Kitsune-Devel"
         ;;
