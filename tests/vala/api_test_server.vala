@@ -137,9 +137,10 @@ internal class ApiTestServer : Object {
         }
         if (path == "/teams/users") {
             respond (message, 200, "application/json", """[
-                {"nickname":"Third","team":{"title":"Academy","sort_order":6}},
-                {"nickname":"Second","sort_order":2,"team":{"title":"I League","sort_order":1}},
-                {"nickname":"First","sort_order":1,"team":{"title":"I League","sort_order":1}},
+                {"nickname":"Third","roles":[null,{"title":"Designer"}],"team":{"title":"Academy","sort_order":6}},
+                {"nickname":"Second","sort_order":2,"team":{"title":"I League","description":"Council","sort_order":1}},
+                {"nickname":"First","sort_order":1,
+                 "roles":[{"title":"Lead","sort_order":22},{"title":"Actor","sort_order":3}],"team":{"title":"I League","description":"Council","sort_order":1}},
                 {"nickname":"Fake https://example.invalid","team":{"title":"Academy","sort_order":6}},
                 {"team":null}
             ]""".data);

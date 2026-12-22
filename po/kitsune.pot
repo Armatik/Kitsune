@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 23:04+0300\n"
+"POT-Creation-Date: 2026-12-22 23:32+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -847,25 +847,33 @@ msgid "Technical support"
 msgstr ""
 
 #: src/vala/application.vala:135
-msgid "AniLiberty content"
+msgid "AniLiberty team"
 msgstr ""
 
 #: src/vala/application.vala:136
+msgid "More about the team"
+msgstr ""
+
+#: src/vala/application.vala:138
+msgid "AniLiberty content"
+msgstr ""
+
+#: src/vala/application.vala:139
 msgid ""
 "Kitsune is an unofficial client. Its software license does not cover the "
 "videos, artwork or descriptions provided through AniLiberty. AniLiberty "
 "makes these materials available for private viewing at home only."
 msgstr ""
 
-#: src/vala/application.vala:244
+#: src/vala/application.vala:254
 msgid "Local account cleanup is incomplete. Check your storage."
 msgstr ""
 
-#: src/vala/application.vala:246
+#: src/vala/application.vala:256
 msgid "Could not unlock the saved session. Sign in again to sync."
 msgstr ""
 
-#: src/vala/application.vala:248
+#: src/vala/application.vala:258
 msgid "Sign in again to access your saved library."
 msgstr ""
 

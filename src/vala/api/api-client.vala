@@ -97,7 +97,7 @@ namespace Kitsune {
         }
 
         public async GLib.List<ProjectMember> get_project_members (GLib.Object? cancellable = null) throws ApiError {
-            var response = yield read_json ("/teams/users?include=nickname,sort_order,team",
+            var response = yield read_json ("/teams/users?include=nickname,sort_order,team,roles",
                 cancellable, RequestIdentity.ANONYMOUS);
             try {
                 return ProjectMember.from_json (require_body (response.body));

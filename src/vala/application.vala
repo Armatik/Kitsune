@@ -132,6 +132,9 @@ public class Kitsune.ValaApplication : Adw.Application {
             _("Technical support") + " https://t.me/Libria911Bot",
             "AniLiberty API https://aniliberty.top/api/docs/v1"
         });
+        dialog.add_acknowledgement_section (_("AniLiberty team"), {
+            _("More about the team") + " https://anilibria.tv/pages/team.php"
+        });
         dialog.add_legal_section (_("AniLiberty content"), null, Gtk.License.CUSTOM,
             _("Kitsune is an unofficial client. Its software license does not cover the videos, artwork or descriptions provided through AniLiberty. AniLiberty makes these materials available for private viewing at home only."));
         active_about_dialog = dialog;
@@ -165,14 +168,21 @@ public class Kitsune.ValaApplication : Adw.Application {
         foreach (var member in project_members) {
             // AdwAboutDialog interprets URLs and angle brackets as contact links.
             string name = member.nickname;
+            if (member.roles.length > 0) {
+                name += " — " + string.joinv (", ", member.roles);
+            }
             if (name.contains ("http://") || name.contains ("https://") || name.contains ("<")) {
                 continue;
             }
-            if (league != null && league != member.league) {
+            string heading = member.league;
+            if (member.description != "") {
+                heading += " — " + member.description;
+            }
+            if (league != null && league != heading) {
                 dialog.add_acknowledgement_section (league, names);
                 names = {};
             }
-            league = member.league;
+            league = heading;
             names += name;
         }
         if (league != null) {

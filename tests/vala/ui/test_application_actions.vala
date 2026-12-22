@@ -70,9 +70,11 @@ private string actions_roster (Gtk.Widget widget) {
     string result = "";
     var group = widget as Adw.PreferencesGroup;
     var row = widget as Adw.ActionRow;
-    if (group != null && (group.title == "I League" || group.title == "Academy")) {
+    if (group != null && (group.title == "AniLiberty team"
+        || group.title == "I League — Council" || group.title == "Academy")) {
         result = "/" + group.title;
-    } else if (row != null && (row.title == "First" || row.title == "Second" || row.title == "Third")) {
+    } else if (row != null && (row.title == "First — Actor, Lead"
+        || row.title == "Second" || row.title == "Third — Designer")) {
         result = "/" + row.title;
     }
     for (var child = widget.get_first_child (); child != null; child = child.get_next_sibling ()) {
@@ -235,9 +237,11 @@ private void exercise_application (Kitsune.ValaApplication app) {
     assert (actions_link (about, "AniLiberty Website", "https://aniliberty.top") != null);
     assert (actions_link (about, "Telegram", "https://t.me/aniliberty_tv") != null);
     assert (actions_link (about, "VK", "https://vk.com/aniliberty") != null);
+    assert (actions_link (about, "More about the team", "https://anilibria.tv/pages/team.php") != null);
     assert (actions_link (about, "Technical support", "https://t.me/Libria911Bot") != null);
     assert (actions_link (about, "Support AniLiberty", "https://aniliberty.top/support") != null);
-    assert (actions_spin_until (() => actions_roster (about) == "/I League/First/Second/Academy/Third"));
+    string expected_roster = "/AniLiberty team/I League — Council/First — Actor, Lead/Second/Academy/Third — Designer";
+    assert (actions_spin_until (() => actions_roster (about) == expected_roster));
     assert (actions_link (about, "Fake", "https://example.invalid") == null);
     about_navigation.pop ();
     assert (actions_open_about_page_in (about, "legal"));
@@ -246,7 +250,7 @@ private void exercise_application (Kitsune.ValaApplication app) {
     app.activate_action ("about", null);
     var reopened = actions_find (window, typeof (Adw.AboutDialog)) as Adw.AboutDialog;
     assert (reopened != null && reopened != about);
-    assert (actions_roster (reopened) == "/I League/First/Second/Academy/Third");
+    assert (actions_roster (reopened) == expected_roster);
     reopened.close ();
     assert (actions_spin_until (() => actions_find (window, typeof (Adw.AboutDialog)) == null));
 
