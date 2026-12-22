@@ -23,7 +23,7 @@ namespace Kitsune {
         }
 
         private static void enrich_from_tags (SearchResults target, SearchIndex? index, TagsSnapshot snapshot, string query) {
-            var words = new GLib.Regex ("\\s+").split (query.casefold ());
+            var words = GLib.Regex.split_simple ("\\s+", query.casefold ());
             GLib.HashTable<int, bool>[] matched_sets = {};
             foreach (var word in words) {
                 if (word.char_count () < 2) {
@@ -113,17 +113,24 @@ namespace Kitsune {
                 foreach (var genre in release.genres) {
                     genre_ids += genre.id;
                 }
-                if (genre_ids.length == 0) {
-                    var local_meta = local_by_id.lookup (release.id);
-                    if (local_meta == null && index != null) {
-                        local_meta = index.get_release_meta (release.id);
+                var local_meta = local_by_id.lookup (release.id);
+                if (local_meta == null && index != null) {
+                    local_meta = index.get_release_meta (release.id);
+                }
+                var merged_meta = meta_from_release (release, genre_ids);
+                if (local_meta != null) {
+                    if (genre_ids.length == 0) {
+                        merged_meta.genre_ids = local_meta.genre_ids;
                     }
-                    if (local_meta != null) {
-                        genre_ids = local_meta.genre_ids;
+                    // Search responses omit episode details. Keep local
+                    // progress and quick play on both cached and live rows.
+                    merged_meta.episodes = local_meta.episodes;
+                    if (merged_meta.episodes_total == null) {
+                        merged_meta.episodes_total = local_meta.episodes_total;
                     }
                 }
                 seen[release.id] = true;
-                merged += meta_from_release (release, genre_ids);
+                merged += merged_meta;
             }
             foreach (var meta in target.anime) {
                 if (!seen.contains (meta.id)) {

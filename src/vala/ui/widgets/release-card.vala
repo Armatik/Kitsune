@@ -12,7 +12,8 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
     [GtkChild] private unowned Gtk.Box tag_badges;
 
     public Kitsune.Release release { get; construct; }
-    private Kitsune.ImageLoader image_loader;
+    private Cancellable image_cancel = new Cancellable ();
+    private uint pending_images;
     private Kitsune.CardAmbilight card_ambilight;
     private Kitsune.Library? library = null;
     private ulong tags_handler = 0;
@@ -25,7 +26,6 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
                         Kitsune.AdultContentPolicy? adult_policy = null,
                         Kitsune.Library? library = null) {
         Object (release: release);
-        this.image_loader = image_loader;
         this.library = library;
         register_badge_css ();
         refresh_tag_badges ();
@@ -54,25 +54,27 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
         }
 
         if (release.poster != null) {
-            if (release.poster_preview != null) {
-                load_preview.begin (release.poster_preview);
+            if (release.poster_preview != null && release.poster_preview != release.poster) {
+                request_image (this, image_loader, release.poster_preview, true);
             }
-            load_poster.begin (release.poster);
+            request_image (this, image_loader, release.poster, false);
         } else if (release.poster_preview != null) {
-            load_poster.begin (release.poster_preview);
+            request_image (this, image_loader, release.poster_preview, false);
         } else {
             spinner.set_visible (false);
             placeholder.set_visible (true);
         }
         apply_adult_policy ();
-        realize.connect (() => {
-            if (adult_policy == null) {
-                var window = get_root () as Kitsune.Window;
-                if (window != null) {
-                    set_adult_policy (window.poster_policy);
-                }
+        realize.connect (on_realize);
+    }
+
+    private void on_realize () {
+        if (adult_policy == null) {
+            var window = get_root () as Kitsune.Window;
+            if (window != null) {
+                set_adult_policy (window.poster_policy);
             }
-        });
+        }
     }
 
     private static void register_badge_css () {
@@ -101,19 +103,18 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
     }
 
     public void refresh_tag_badges () {
+        var snapshot = library == null ? null : library.tags_snapshot ();
+        set_tag_badges (snapshot == null ? new Kitsune.Tag[0] : snapshot.tags_for_release (release.id));
+    }
+
+    // A view which already watches the library can share one snapshot across
+    // all its cards instead of reloading the tag file once per release.
+    internal void set_tag_badges (Kitsune.Tag[] tags) {
         for (var child = tag_badges.get_first_child (); child != null;
              child = tag_badges.get_first_child ()) {
             tag_badges.remove (child);
         }
         tag_badges.set_visible (false);
-        if (library == null) {
-            return;
-        }
-        var snapshot = library.tags_snapshot ();
-        if (snapshot == null) {
-            return;
-        }
-        var tags = snapshot.tags_for_release (release.id);
         if (tags.length == 0) {
             return;
         }
@@ -169,6 +170,7 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
     public override void dispose () {
         if (!disposed) {
             disposed = true;
+            image_cancel.cancel ();
             if (tags_handler != 0 && library != null) {
                 GLib.SignalHandler.disconnect (library, tags_handler);
                 tags_handler = 0;
@@ -181,20 +183,29 @@ public class Kitsune.ReleaseCard : Gtk.FlowBoxChild {
         base.dispose ();
     }
 
-    private async void load_preview (string url) {
-        var texture = yield image_loader.load (url);
-        if (texture != null) {
-            card_ambilight.set_paintable_if_empty (texture);
-        }
-    }
-
-    private async void load_poster (string url) {
-        var texture = yield image_loader.load (url);
-        spinner.set_visible (false);
-        if (texture != null) {
-            card_ambilight.set_paintable (texture);
-        } else if (picture.get_paintable () == null) {
-            placeholder.set_visible (true);
-        }
+    private static void request_image (ReleaseCard card, ImageLoader loader, string url, bool preview) {
+        var reference = WeakRef (card);
+        card.pending_images++;
+        loader.load_with.begin (url, card.image_cancel, (obj, result) => {
+            var texture = loader.load_with.end (result);
+            var target = reference.get () as ReleaseCard;
+            if (target == null || target.disposed) {
+                return;
+            }
+            target.pending_images--;
+            if (texture != null) {
+                if (preview) {
+                    target.card_ambilight.set_paintable_if_empty (texture);
+                } else {
+                    target.card_ambilight.set_paintable (texture);
+                    target.spinner.set_visible (false);
+                    target.image_cancel.cancel (); // The preview is no longer needed.
+                }
+            }
+            if (target.pending_images == 0) {
+                target.spinner.set_visible (false);
+                target.placeholder.set_visible (target.picture.get_paintable () == null);
+            }
+        });
     }
 }

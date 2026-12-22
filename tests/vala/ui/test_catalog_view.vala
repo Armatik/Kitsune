@@ -7,6 +7,7 @@ private class CatalogEndpoints : Object {
     internal int last_page = 1;
     internal int page_one_count = 2;
     internal int page_two_count = 2;
+    internal string? page_one_body;
     internal bool fail_next = false;
     internal int fail_page = 0;
     internal bool pause_next = false;
@@ -77,7 +78,8 @@ private class CatalogEndpoints : Object {
         } else if (page > 1) {
             count = 2;
         }
-        string body = response_body (page, last_page, count);
+        string body = page == 1 && page_one_body != null ? page_one_body
+            : response_body (page, last_page, count);
         message.set_status (200, null);
         message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
         message.unpause ();
@@ -167,7 +169,7 @@ private Kitsune.ReleaseCard? first_card (Kitsune.CatalogView view) {
 
 private Gtk.Label end_label_of (Kitsune.CatalogView view) {
     var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
-    return find_descendant (grid, typeof (Gtk.Label)) as Gtk.Label;
+    return grid.get_template_child (typeof (Kitsune.ContentGrid), "end_label") as Gtk.Label;
 }
 
 private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000) {
@@ -246,7 +248,9 @@ private void test_two_pages_viewport_limit_and_activation () {
     assert (endpoints.pages[0] == 1);
     assert (endpoints.pages[1] == 2);
     assert (endpoints.limits[0] == 12);
-    assert (endpoints.limits[1] == 24);
+    // The initial request precedes allocation. Changing its page size on
+    // page two would skip releases 13..24 on this wide viewport.
+    assert (endpoints.limits[1] == 12);
     assert (first_card (view).release.id == 1);
 
     Kitsune.Release? activated = null;
@@ -254,6 +258,11 @@ private void test_two_pages_viewport_limit_and_activation () {
     GLib.Signal.emit_by_name (flowbox_of (view), "child-activated", first_card (view));
     assert (activated != null);
     assert (activated.id == 1);
+
+    // A new query can use the allocated viewport and retain it across pages.
+    view.refresh ();
+    assert (spin_until (() => endpoints.pages.length == 4 && card_count (view) == 16));
+    assert (endpoints.limits[2] == 24 && endpoints.limits[3] == 24);
     window.destroy ();
 }
 
@@ -506,6 +515,316 @@ private void test_pull_refresh_rejected_for_mouse_and_loading () {
     window.destroy ();
 }
 
+private void test_narrow_viewport_keeps_cached_pagination_limit () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.last_page = 2;
+    var library = catalog_library ();
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view, 480, 200);
+    var grid = find_descendant (view, typeof (Kitsune.ContentGrid)) as Kitsune.ContentGrid;
+    assert (spin_until (() => card_count (view) >= 2));
+    grid.scroll_near_end ();
+    assert (spin_until (() => card_count (view) == 4));
+    assert (endpoints.limits.length == 2);
+    assert (endpoints.limits[0] == 12 && endpoints.limits[1] == 12);
+
+    // An allocated refresh requests six. It must not reuse twelve-item pages.
+    endpoints.fail_next = true;
+    view.refresh ();
+    assert (spin_until (() => find_button (view, "Retry") != null));
+    assert (card_count (view) == 0 && endpoints.limits[2] == 6);
+    window.destroy ();
+}
+
+private void test_abandoned_view_releases_pending_request () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.pause_next = true;
+    Kitsune.CatalogView? view = catalog_view (endpoints, catalog_library ());
+    var client = view.client;
+    var reference = WeakRef (view);
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+    view = null;
+    assert (spin_until (() => reference.get () == null && client.transport.scheduler.active == 0, 1000));
+    endpoints.release_delayed ();
+}
+
+private File[] catalog_cache_files (Kitsune.Library library) throws Error {
+    var directory = library.paths.cache_dir.resolve_relative_path ("public-v1/catalog");
+    var enumerator = directory.enumerate_children (FileAttribute.STANDARD_NAME,
+        FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
+    File[] files = {};
+    FileInfo? info;
+    while ((info = enumerator.next_file ()) != null) {
+        if (info.get_name ().has_suffix (".json")) {
+            files += directory.get_child (info.get_name ());
+        }
+    }
+    return files;
+}
+
+private void test_invalid_cache_and_bounded_retention () {
+    var endpoints = new CatalogEndpoints ();
+    var library = catalog_library ();
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+    window.destroy ();
+    try {
+        var entries = catalog_cache_files (library);
+        assert (entries.length == 1);
+        var file = entries[0];
+        uint8[] original;
+        file.load_contents (null, out original, null);
+        // A syntactically valid entry with changed public content must fail integrity checks.
+        string data = (string) original;
+        assert (data.contains ("Release 1"));
+        file.replace_contents (data.replace ("Release 1", "Tampered").data, null, false,
+            FileCreateFlags.REPLACE_DESTINATION, null);
+        endpoints.fail_next = true;
+        view = catalog_view (endpoints, library);
+        window = show_view (view);
+        assert (spin_until (() => find_button (view, "Retry") != null));
+        assert (card_count (view) == 0);
+        window.destroy ();
+
+        file.replace_contents (original, null, false,
+            FileCreateFlags.REPLACE_DESTINATION, null);
+        file.set_attribute_uint64 (FileAttribute.TIME_MODIFIED, 1, FileQueryInfoFlags.NONE);
+        endpoints.fail_next = true;
+        view = catalog_view (endpoints, library);
+        window = show_view (view);
+        assert (spin_until (() => find_button (view, "Retry") != null));
+        assert (card_count (view) == 0);
+        window.destroy ();
+
+        // Cleanup must never delete unrelated files, even if the name has
+        // the same length and suffix as an entry.
+        var unknown = file.get_parent ().get_child (string.nfill (64, 'x') + ".json");
+        unknown.replace_contents ("unrelated".data, null, false, FileCreateFlags.NONE, null);
+        unknown.set_attribute_uint64 (FileAttribute.TIME_MODIFIED, 1, FileQueryInfoFlags.NONE);
+        // Exercise the file cap without issuing 65 HTTP calls.
+        for (int i = 0; i < 65; i++) {
+            var name = Checksum.compute_for_string (ChecksumType.SHA256, i.to_string ()) + ".json";
+            var old = file.get_parent ().get_child (name);
+            old.replace_contents (original, null, false, FileCreateFlags.NONE, null);
+        }
+        view = catalog_view (endpoints, library);
+        window = show_view (view);
+        assert (spin_until (() => card_count (view) == 2));
+        assert (unknown.query_exists ());
+        assert (catalog_cache_files (library).length <= 65);
+        assert (file.query_exists ());
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("Cache validation: %s", error.message);
+    }
+}
+
+private void test_cache_clear_during_request () {
+    var endpoints = new CatalogEndpoints ();
+    var library = catalog_library ();
+    endpoints.pause_next = true;
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view);
+    try {
+        assert (spin_until (() => endpoints.delayed_request_arrived));
+        var directory = library.paths.cache_dir.resolve_relative_path ("public-v1/catalog");
+        library.release_cache.clear_all ();
+        endpoints.release_delayed ();
+        assert (spin_until (() => card_count (view) == 2));
+        // A late response can satisfy this view, never repopulate the disk.
+        assert (Kitsune.StorageUsage.file_count (directory) == 0);
+        window.destroy ();
+        view = catalog_view (endpoints, library);
+        window = show_view (view);
+        assert (spin_until (() => card_count (view) == 2));
+        assert (catalog_cache_files (library).length == 1);
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+    window.destroy ();
+}
+
+private void test_cache_first_revalidation_and_fallback () {
+    var endpoints = new CatalogEndpoints ();
+    var library = catalog_library ();
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+    window.destroy ();
+
+    uint64 hits = Kitsune.PublicReleaseCache.catalog_hits;
+    endpoints.page_one_count = 3;
+    endpoints.pause_next = true;
+    view = catalog_view (endpoints, library);
+    window = show_view (view);
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+    assert (card_count (view) == 2);
+    assert (Kitsune.PublicReleaseCache.catalog_hits == hits + 1);
+    endpoints.release_delayed ();
+    assert (spin_until (() => card_count (view) == 3));
+    assert (first_card (view).release.id == 1);
+    window.destroy ();
+
+    endpoints.fail_next = true;
+    view = catalog_view (endpoints, library);
+    window = show_view (view);
+    assert (spin_until (() => endpoints.pages.length == 3 &&
+        view.client.transport.scheduler.active == 0));
+    assert (card_count (view) == 3);
+    assert (find_button (view, "Retry") == null);
+    window.destroy ();
+}
+
+private void test_filtered_cache_key_and_generation () {
+    var endpoints = new CatalogEndpoints ();
+    var library = catalog_library ();
+    var filters = new Kitsune.CatalogFilters ();
+    filters.genre_ids = { 7, 42 };
+    filters.sorting = "RATING_DESC";
+    filters.from_year = 1985;
+    var view = catalog_view (endpoints, library);
+    view.apply_filters (filters);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+    window.destroy ();
+
+    endpoints.pause_next = true;
+    view = catalog_view (endpoints, library);
+    view.apply_filters (filters);
+    window = show_view (view);
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+    assert (card_count (view) == 2);
+    // A changed sort must neither hit the first cache nor subscribe to its delayed refresh.
+    filters.sorting = "YEAR_ASC";
+    endpoints.fail_next = true;
+    view.apply_filters (filters);
+    assert (spin_until (() => find_button (view, "Retry") != null));
+    endpoints.release_delayed ();
+    spin_for (50);
+    assert (card_count (view) == 0);
+    window.destroy ();
+
+    var other = new CatalogEndpoints ();
+    other.fail_next = true;
+    view = catalog_view (other, library);
+    filters.sorting = "RATING_DESC";
+    view.apply_filters (filters);
+    window = show_view (view);
+    assert (spin_until (() => find_button (view, "Retry") != null));
+    assert (card_count (view) == 0);
+    window.destroy ();
+}
+
+private void test_cached_second_page_replaced_once () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.last_page = 2;
+    var library = catalog_library ();
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 4));
+    window.destroy ();
+
+    endpoints.page_two_count = 3;
+    view = catalog_view (endpoints, library);
+    window = show_view (view);
+    assert (spin_until_stepped (() => endpoints.pages.length == 3));
+    endpoints.pause_next = true;
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+    assert (card_count (view) == 4);
+    endpoints.release_delayed ();
+    assert (spin_until (() => card_count (view) == 5));
+    int[] ids = { 1, 2, 101, 102, 103 };
+    var child = flowbox_of (view).get_first_child ();
+    foreach (int id in ids) {
+        assert (((Kitsune.ReleaseCard) child).release.id == id);
+        child = child.get_next_sibling ();
+    }
+    assert (endpoints.pages.length == 4);
+    window.destroy ();
+}
+
+private void test_fallback_after_page_boundary_moves () {
+    var endpoints = new CatalogEndpoints ();
+    endpoints.last_page = 2;
+    var library = catalog_library ();
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 4));
+    window.destroy ();
+
+    // A release moves from the second page onto the first. The revalidated
+    // first page must win over the older cached fallback for the second.
+    endpoints.page_one_body = """
+        {"data":[{"id":1,"name":{"main":"Release 1"}},
+                 {"id":101,"name":{"main":"New title"}}],
+         "meta":{"pagination":{"current_page":1,"total_pages":2,"total":3}}}
+    """;
+    endpoints.fail_page = 2;
+    view = catalog_view (endpoints, library);
+    window = show_view (view);
+    assert (spin_until (() => endpoints.pages.length == 4 && end_label_of (view).visible));
+    assert (card_count (view) == 3);
+    var flow = flowbox_of (view);
+    assert (((Kitsune.ReleaseCard) flow.get_child_at_index (1)).release.name.main == "New title");
+    assert (((Kitsune.ReleaseCard) flow.get_child_at_index (2)).release.id == 102);
+    window.destroy ();
+}
+
+private void test_invalid_revalidation_keeps_cached_page () {
+    var endpoints = new CatalogEndpoints ();
+    var library = catalog_library ();
+    var view = catalog_view (endpoints, library);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+    window.destroy ();
+
+    // An HTTP 200 without a catalog payload cannot confirm an empty page.
+    string[] invalid = {
+        """{"error":"unavailable"}""",
+        """{"data":null}""",
+        """{"data":[null]}""",
+        """{"data":[{"id":98,"name":{"main":"Wrong page"}}],
+            "meta":{"pagination":{"current_page":2,"total_pages":2}}}"""
+    };
+    foreach (var body in invalid) {
+        endpoints.page_one_body = body;
+        view = catalog_view (endpoints, library);
+        window = show_view (view);
+        assert (spin_until (() => end_label_of (view).visible));
+        assert (card_count (view) == 2 && first_card (view).release.id == 1);
+        window.destroy ();
+    }
+    endpoints.fail_next = true;
+    view = catalog_view (endpoints, library);
+    window = show_view (view);
+    assert (spin_until (() => end_label_of (view).visible));
+    assert (card_count (view) == 2);
+    window.destroy ();
+}
+
+private void test_session_change_drops_catalog_rows () {
+    var endpoints = new CatalogEndpoints ();
+    var library = catalog_library ();
+    var transport = new Kitsune.ApiTransport (endpoints.fixture.base_url);
+    transport.token = "account-A";
+    var view = new Kitsune.CatalogView (new Kitsune.ApiClient (transport), test_image_loader (), library);
+    var window = show_view (view);
+    assert (spin_until (() => card_count (view) == 2));
+    endpoints.pause_next = true;
+    transport.token = null;
+    assert (spin_until (() => endpoints.delayed_request_arrived));
+    assert (card_count (view) == 0);
+    endpoints.page_one_count = 3;
+    endpoints.release_delayed ();
+    assert (spin_until (() => card_count (view) == 3));
+    endpoints.fail_next = true;
+    transport.token = "account-B";
+    assert (spin_until (() => find_button (view, "Retry") != null));
+    assert (card_count (view) == 0);
+    window.destroy ();
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     GLib.Log.set_always_fatal (0);
@@ -513,6 +832,16 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
 
+    Test.add_func ("/catalog-view/cache-narrow-pagination", test_narrow_viewport_keeps_cached_pagination_limit);
+    Test.add_func ("/catalog-view/cache-abandoned", test_abandoned_view_releases_pending_request);
+    Test.add_func ("/catalog-view/cache-validation", test_invalid_cache_and_bounded_retention);
+    Test.add_func ("/catalog-view/cache-clear-delayed", test_cache_clear_during_request);
+    Test.add_func ("/catalog-view/cache-revalidation", test_cache_first_revalidation_and_fallback);
+    Test.add_func ("/catalog-view/cache-filters", test_filtered_cache_key_and_generation);
+    Test.add_func ("/catalog-view/cache-second-page", test_cached_second_page_replaced_once);
+    Test.add_func ("/catalog-view/cache-page-overlap", test_fallback_after_page_boundary_moves);
+    Test.add_func ("/catalog-view/cache-invalid-revalidation", test_invalid_revalidation_keeps_cached_page);
+    Test.add_func ("/catalog-view/cache-session", test_session_change_drops_catalog_rows);
     Test.add_func ("/catalog-view/two-pages-viewport-activation", test_two_pages_viewport_limit_and_activation);
     Test.add_func ("/catalog-view/error-retry", test_error_then_retry_requests_same_page);
     Test.add_func ("/catalog-view/retry-after-later-page-failure", test_retry_after_later_page_failure_reloads_failed_page);
