@@ -28,16 +28,30 @@ namespace Kitsune {
             return attempted;
         }
 
-        // Match against the status the user removed, the server source
-        // of a pending move and the bounded history of uncertain POSTs.
-        internal static bool matches_removal (PendingOperation op, string remote) {
+        internal static bool automatic (PendingOperation op) {
+            return op.operation == "add_collection" && JsonUtils.bool_member (op.read_payload ().get_object (), "automatic");
+        }
+
+        internal static bool requires_check (PendingOperation op) {
+            return op.operation == "remove_collection" || automatic (op);
+        }
+
+        // A DELETE targets the status that was removed. An automatic
+        // transition can only advance its original source. Both may follow
+        // a real POST whose result was lost.
+        internal static bool applies_to (PendingOperation op, string remote) {
             unowned var data = op.read_payload ().get_object ();
+            if (remote == "") {
+                return automatic (op) && !data.has_member ("from_collection");
+            }
             string? type = CollectionRegistry.type_for_tag (remote);
             if (type == null) {
                 return false;
             }
-            return type == known_status (JsonUtils.nullable_string_member (data, "collection_type")) ||
-                type == known_status (JsonUtils.nullable_string_member (data, "from_collection")) ||
+            if (type == known_status (JsonUtils.nullable_string_member (data, "collection_type"))) {
+                return op.operation == "remove_collection";
+            }
+            return type == known_status (JsonUtils.nullable_string_member (data, "from_collection")) ||
                 type in attempts (data);
         }
 

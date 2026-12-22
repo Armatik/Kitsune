@@ -82,6 +82,7 @@ private class SyncTestServer : Object {
     public uint[] timecode_statuses = {};
     public bool hold_timecodes = false;
     public bool stateful_favorites;
+    public bool stateful_collections;
     public bool hold_favorite_receipt;
     public bool drop_favorite_response;
     public string favorites_json = "[]";
@@ -199,6 +200,37 @@ private class SyncTestServer : Object {
                 timecode_statuses = timecode_statuses[1:timecode_statuses.length];
             }
             respond (message, status, null);
+            return;
+        }
+        if (stateful_collections && path == "/accounts/users/me/collections") {
+            try {
+                var current = Json.from_string (collections_json);
+                var edits = Json.from_string (body);
+                var list = current.get_array ();
+                foreach (var node in edits.get_array ().get_elements ()) {
+                    var edit = node.get_object ();
+                    int64 id = edit.get_int_member ("release_id");
+                    for (uint i = 0; i < list.get_length (); i++) {
+                        if (list.get_array_element (i).get_int_element (0) == id) {
+                            list.remove_element (i);
+                            break;
+                        }
+                    }
+                    if (method == "POST") {
+                        var pair = new Json.Array ();
+                        pair.add_int_element (id);
+                        pair.add_string_element (edit.get_string_member ("type_of_collection"));
+                        list.add_array_element (pair);
+                    } else {
+                        assert (method == "DELETE" && !edit.has_member ("type_of_collection"));
+                    }
+                }
+                collections_json = Json.to_string (current, false);
+                respond (message, 200, collections_json);
+            } catch (Error error) {
+                Test.fail_printf ("Collection fixture failed");
+                respond (message, 500, null);
+            }
             return;
         }
         if (stateful_favorites && path == "/accounts/users/me/favorites") {
@@ -1884,6 +1916,7 @@ public int main (string[] args) {
     register_reconciliation_cases ();
     register_recovery_cases ();
     register_membership_cases ();
+    register_auto_collection_cases ();
     register_history_cases ();
     register_rating_checkpoint_cases ();
     Test.add_func ("/sync-engine/drain-batches", () => { new DrainBatchesCase ().execute (); });

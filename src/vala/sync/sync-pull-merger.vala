@@ -18,7 +18,7 @@ namespace Kitsune {
             }
             // Read intent after the GET, including edits made during the request.
             var plan = new MembershipPlan (checkpoint, favorites, strategy, local, remote,
-                engine.queue.for_user (checkpoint.uid));
+                engine.queue.for_user (checkpoint.uid), engine.clock.now ());
             if (!persist_plan (plan.send, checkpoint.uid)) {
                 return false;
             }
@@ -47,6 +47,9 @@ namespace Kitsune {
                 if (changed || plan.changes.get_size () != 0) {
                     checkpoint.membership_repairs.set_object_member (leg, plan.changes);
                     checkpoint.save (engine.library);
+                    if (!favorites && strategy != MergeStrategy.RESET_TO_SERVER) {
+                        engine.collection_activity = checkpoint.collection_activity;
+                    }
                 }
             } catch (Error error) {
                 return false;
@@ -164,6 +167,7 @@ namespace Kitsune {
                         }
                         checkpoint.save (engine.library);
                         committed = true;
+                        engine.collection_activity = checkpoint.collection_activity;
                         engine.collections_paused = false;
                         return true;
                     } finally {

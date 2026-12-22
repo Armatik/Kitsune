@@ -31,11 +31,16 @@ namespace Kitsune {
         // Preflight also covers changes for which no episode UUID is known.
         // The writer rechecks this before persisting any queue intent.
         public virtual bool allows_synced_writes () { return true; }
+        public virtual double collection_changed_at (int release_id) { return 0; }
         public abstract bool favorite_added (int release_id);
         public abstract bool favorite_removed (int release_id);
         public abstract bool collection_added (int release_id, string api_type);
         public abstract bool collection_removed (int release_id, string api_type);
         public abstract bool collection_moved (int release_id, string from_api_type, string to_api_type);
+        public virtual bool automatic_collection (int release_id, string? from_api_type, string to_api_type) {
+            return from_api_type == null ? collection_added (release_id, to_api_type) :
+                collection_moved (release_id, from_api_type, to_api_type);
+        }
         public abstract bool timecode_saved (int release_id, string episode_id, double position, bool is_watched);
         public abstract bool timecodes_saved (TimecodeMutation[] items);
         public abstract bool memberships_changed (MembershipMutation[] items);
@@ -273,15 +278,15 @@ namespace Kitsune {
         }
 
         public bool move_collection (int release_id, string from_tag, string to_tag) {
-            return move_membership (release_id, from_tag, to_tag, false);
+            return move_membership (release_id, from_tag, to_tag, null);
         }
 
         internal bool apply_collection_action (CollectionAction action) {
-            return move_membership (action.release_id, action.from_tag, action.to_tag, true);
+            return move_membership (action.release_id, action.from_tag, action.to_tag, action.action_type);
         }
 
         private bool move_membership (int release_id, string? from_tag, string to_tag,
-                                      bool require_exact_status) {
+                                      CollectionActionType? action_type) {
             var state = tags_store.load_store ();
             if (!state.can_write || state.snapshot == null) {
                 warn_blocked (state.warning);
@@ -299,15 +304,29 @@ namespace Kitsune {
             TagsSnapshot working = removed != null ? removed : state.snapshot;
             // A suggestion may outlive its source status. Check the same snapshot
             // that will be saved, including actions that expected no status.
-            if (require_exact_status && AutoCollections.current_user_collection (release_id, working) != null) {
+            if (action_type != null && AutoCollections.current_user_collection (release_id, working) != null) {
                 return false;
+            }
+            if (to_definition != null && action_type == null) {
+                // A manual selection also resolves legacy files in which a
+                // release belonged to more than one built-in collection.
+                foreach (unowned var other in CollectionRegistry.all ()) {
+                    if (other.tag_id != to_tag && other.tag_id != from_tag) {
+                        var evicted = working.remove_release (other.tag_id, release_id);
+                        if (evicted != null) {
+                            working = evicted;
+                        }
+                    }
+                }
             }
             var added = working.add_release (to_tag, release_id);
             if (removed == null && added == null) {
                 return false;
             }
             bool accepted;
-            if (from_definition != null && to_definition != null) {
+            if (action_type == CollectionActionType.AUTO && to_definition != null) {
+                accepted = writer.automatic_collection (release_id, from_definition?.api_type, to_definition.api_type);
+            } else if (from_definition != null && to_definition != null) {
                 // Collection-to-collection enqueues only the destination ADD.
                 accepted = writer.collection_moved (release_id, from_definition.api_type, to_definition.api_type);
             } else {
@@ -524,7 +543,7 @@ namespace Kitsune {
             var tags_state = tags_store.load_store ();
             var snapshot = positions.snapshot ();
             if (tags_state.snapshot != null && snapshot != null) {
-                result = AutoCollections.scan_all (tags_state.snapshot, snapshot, now);
+                result = AutoCollections.scan_all (tags_state.snapshot, snapshot, now, writer.collection_changed_at);
                 apply_actions (result);
             }
             try {

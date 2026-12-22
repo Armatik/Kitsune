@@ -55,6 +55,7 @@ namespace Kitsune {
         private ulong offline_handler;
         private ulong limit_handler;
         internal bool reconcile_before_drain;
+        internal Json.Object collection_activity = new Json.Object ();
         public bool awaiting_import { get; private set; }
         public bool collections_paused { get; internal set; }
         public double last_full { get; private set; }
@@ -223,6 +224,16 @@ namespace Kitsune {
 
         public ApiTransport transport { get { return client.transport; } }
 
+        // Consult the current account's committed map without reading
+        // or reparsing a checkpoint for each release in a daily scan.
+        public double collection_changed_at (int release_id) {
+            if (logged_out_local ()) {
+                return 0;
+            }
+            double time = JsonUtils.double_member (collection_activity, release_id.to_string ());
+            return time.is_finite () && time > 0 ? time : 0;
+        }
+
         public bool allows_synced_writes () {
             if (transport.account_pending || (session != null && session.credentials_unavailable && current_uid () > 0)) {
                 return false;
@@ -291,8 +302,28 @@ namespace Kitsune {
             return enqueue_intent ({new PendingOperationInput ("remove_favorite", release_id, empty_payload ())});
         }
 
+        private bool enqueue_collection (int release_id, string? from_type, string to_type, bool automatic) {
+            // A heuristic must never displace a user's choice in the queue,
+            // even while its request is in flight.
+            if (automatic && !logged_out_local () && queue.has_manual_collection (current_uid (), release_id)) {
+                return false;
+            }
+            var payload = collection_payload (to_type);
+            if (from_type != null) {
+                payload.get_object ().set_string_member ("from_collection", from_type);
+            }
+            if (automatic) {
+                payload.get_object ().set_boolean_member ("automatic", true);
+            }
+            return enqueue_intent ({new PendingOperationInput ("add_collection", release_id, payload)});
+        }
+
+        public bool automatic_collection (int release_id, string? from_api_type, string to_api_type) {
+            return enqueue_collection (release_id, from_api_type, to_api_type, true);
+        }
+
         public bool collection_added (int release_id, string api_type) {
-            return enqueue_intent ({new PendingOperationInput ("add_collection", release_id, collection_payload (api_type))});
+            return enqueue_collection (release_id, null, api_type, false);
         }
 
         public bool collection_removed (int release_id, string api_type) {
@@ -302,9 +333,7 @@ namespace Kitsune {
         public bool collection_moved (int release_id, string from_api_type, string to_api_type) {
             // Send only the destination ADD. Remember the old server status
             // locally so removing the destination before dispatch still clears it.
-            var payload = collection_payload (to_api_type);
-            payload.get_object ().set_string_member ("from_collection", from_api_type);
-            return enqueue_intent ({new PendingOperationInput ("add_collection", release_id, payload)});
+            return enqueue_collection (release_id, from_api_type, to_api_type, false);
         }
 
         public bool timecode_saved (int release_id, string episode_id, double position, bool is_watched) {
@@ -380,6 +409,7 @@ namespace Kitsune {
             bool ok = library.clear_synced_local ();
             bool cleared = SyncCheckpoint.clear (library, current_uid ());
             if (!resetting) {
+                collection_activity = new Json.Object ();
                 awaiting_import = false;
                 last_full = last_light = last_sync = 0;
                 conflicts = 0;
@@ -405,6 +435,7 @@ namespace Kitsune {
                 cancel_background ();
                 epoch++;
                 this.user_id = user_id;
+                collection_activity = new Json.Object ();
                 collections_paused = false;
                 reconcile_before_drain = user_id > 0 && queue.resume_account (user_id);
                 awaiting_import = false;
@@ -418,6 +449,7 @@ namespace Kitsune {
                     }
                     try {
                         var state = SyncCheckpoint.load (library, user_id);
+                        collection_activity = state.collection_activity;
                         awaiting_import = state.awaiting_import;
                         last_full = state.last_full;
                         last_light = state.last_light;
@@ -435,8 +467,8 @@ namespace Kitsune {
         // A collection DELETE addresses the entire release. If the server
         // reports two statuses, hold all collection edits until a validated
         // pull reconciles them. Favorites and playback remain independent.
-        internal unowned string[] dispatchable_kinds () {
-            if (collections_paused) {
+        internal unowned string[] dispatchable_kinds (bool defer_collections = false) {
+            if (collections_paused || defer_collections) {
                 return independent_kinds;
             }
             return known_kinds;
@@ -629,6 +661,7 @@ namespace Kitsune {
                     state.awaiting_import = true;
                 }
                 state.save (library);
+                collection_activity = state.collection_activity;
             } catch (Error error) {
                 awaiting_import = true;
                 message ("Could not save guest import decision (%s:%d)", error.domain.to_string (), error.code);
@@ -779,9 +812,9 @@ namespace Kitsune {
             }
         }
 
-        // The DELETE endpoint has no conditional status or revision.
-        // A moved or already absent release retires its obsolete removal.
-        internal bool check_collection_removals (SyncCheckpoint checkpoint, Json.Object current,
+        // The endpoints have no conditional status or revision. Recheck
+        // removals and automatic transitions against the latest snapshot.
+        internal bool check_collection_changes (SyncCheckpoint checkpoint, Json.Object current,
                                                  GenericSet<string> candidates) {
             if (!can_dispatch || collections_paused || reconcile_before_drain) {
                 return false;
@@ -790,8 +823,8 @@ namespace Kitsune {
             if (snapshot == null) {
                 return false;
             }
-            var plan = new MembershipPlan.removal_check (checkpoint, snapshot, current,
-                queue.for_user (checkpoint.uid), candidates);
+            var plan = new MembershipPlan.collection_check (checkpoint, snapshot, current,
+                queue.for_user (checkpoint.uid), candidates, clock.now ());
             if (plan.confirmed.length == 0) {
                 return true;
             }
@@ -799,6 +832,7 @@ namespace Kitsune {
             // confirmed state and the local mirror have reached disk.
             try {
                 checkpoint.save (library);
+                collection_activity = checkpoint.collection_activity;
             } catch (Error error) {
                 return false;
             }

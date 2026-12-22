@@ -29,7 +29,8 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         uint64 generation = engine.transport.token_generation;
         int uid = engine.current_uid ();
         var uncertain = new HashTable<string, bool> (str_hash, str_equal);
-        var checked_removals = new GenericSet<string> (str_hash, str_equal);
+        var checked_collections = new GenericSet<string> (str_hash, str_equal);
+        bool defer_collections = false;
         engine.draining = true;
         persistence_failed = false;
         engine.sync_started ();
@@ -55,7 +56,7 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             Kitsune.PendingOperation? single = null;
             Kitsune.PendingOperation[] batch = {};
             foreach (var operation in ready) {
-                if (operation.user_id != uid || !(operation.operation in engine.dispatchable_kinds ())) {
+                if (operation.user_id != uid || !(operation.operation in engine.dispatchable_kinds (defer_collections))) {
                     continue;
                 }
                 if (uncertain.size () != 0) {
@@ -72,18 +73,18 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                     batch += operation;
                 }
             }
-            if (single != null && single.operation == "remove_collection" &&
-                !checked_removals.contains (single.id)) {
-                // A single GET covers all removals already ready in this
-                // drain. Edits arriving during the GET have different IDs.
+            if (single != null && CollectionIntent.requires_check (single) &&
+                !checked_collections.contains (single.id)) {
+                // One GET covers the ready removals and automatic moves.
+                // Edits arriving during the GET have different IDs.
                 foreach (var op in ready) {
-                    if (op.user_id == uid && op.operation == "remove_collection") {
-                        checked_removals.add (op.id);
+                    if (op.user_id == uid && CollectionIntent.requires_check (op)) {
+                        checked_collections.add (op.id);
                     }
                 }
                 try {
                     var current = yield engine.read_collections (engine.client, null);
-                    if (!engine.check_collection_removals (state, current, checked_removals)) {
+                    if (!engine.check_collection_changes (state, current, checked_collections)) {
                         success = false;
                         engine.start_retry_timer ();
                         break;
@@ -91,7 +92,13 @@ internal class Kitsune.SyncDrainDispatcher : Object {
                     dispatched_any = true;
                 } catch (ApiError error) {
                     success = false;
-                    if (!engine.collections_paused) {
+                    if (error is ApiError.HTTP_SERVER && !engine.reconcile_before_drain) {
+                        // Only the read of this resource failed. Keep its
+                        // writes pending until a fresh GET in a later pass.
+                        defer_collections = true;
+                        checked_collections.remove_all ();
+                        engine.start_retry_timer ();
+                    } else if (!engine.collections_paused || !(error is ApiError.DECODE || error is ApiError.SIZE)) {
                         engine.start_retry_timer ();
                         break;
                     }
@@ -103,7 +110,7 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             bool dispatched;
             if (single != null) {
                 dispatched_any = true;
-                dispatched = yield dispatch_single (single, state, checked_removals);
+                dispatched = yield dispatch_single (single, state, checked_collections);
             } else {
                 if (batch.length == 0) {
                     // Nothing dispatchable left (empty or unknown-only).
@@ -211,7 +218,7 @@ internal class Kitsune.SyncDrainDispatcher : Object {
     }
 
     private async bool dispatch_single (Kitsune.PendingOperation operation, SyncCheckpoint state,
-                                        GenericSet<string> checked_removals) {
+                                        GenericSet<string> checked_collections) {
         Json.Object? collection_receipt = null;
         engine.auth_failed = false;
         engine.queue.mark_in_flight (operation.id);
@@ -241,7 +248,7 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             bool uncertain_write = outcome_unknown (error);
             if (uncertain_write) {
                 engine.reconcile_before_drain = true;
-                checked_removals.remove_all ();
+                checked_collections.remove_all ();
             }
             bool permanent = error is Kitsune.ApiError.HTTP_CLIENT;
             bool authorization = error is Kitsune.ApiError.AUTHORIZATION;
@@ -272,6 +279,7 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             if (engine.late_completion (captured_epoch, captured_uid)) {
                 return false;
             }
+            engine.collection_activity = state.collection_activity;
             if (!mirror_receipt (operation)) {
                 throw new IOError.FAILED ("Could not mirror membership");
             }
@@ -289,14 +297,14 @@ internal class Kitsune.SyncDrainDispatcher : Object {
         }
         engine.last_sync = engine.clock.now ();
         engine.queue_changed (engine.queue_size);
-        checked_removals.remove (operation.id);
-        if (collection_receipt != null && checked_removals.length > 0 &&
+        checked_collections.remove (operation.id);
+        if (collection_receipt != null && checked_collections.length > 0 &&
             generation == engine.transport.token_generation &&
             !engine.late_completion (captured_epoch, captured_uid) &&
-            !engine.check_collection_removals (state, collection_receipt, checked_removals)) {
+            !engine.check_collection_changes (state, collection_receipt, checked_collections)) {
             // The first write is durable. A later one still needs a fresh
             // read, especially when persisting this newer observation failed.
-            checked_removals.remove_all ();
+            checked_collections.remove_all ();
             persistence_failed = true;
             engine.start_retry_timer ();
             return false;

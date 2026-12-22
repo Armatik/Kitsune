@@ -444,7 +444,209 @@ private class InterruptedMoveChainCase : EngineCase {
     }
 }
 
+private void assert_single_status (SyncFixture f, string? expected, int release_id = 42) {
+    var tags = f.library.tags_snapshot ();
+    foreach (var definition in Kitsune.CollectionRegistry.all ()) {
+        assert (tags.find (definition.tag_id).contains_release (release_id) == (expected == definition.tag_id));
+    }
+}
+
+// One endpoint shared by two clients with independent tags, checkpoints
+// and operation queues. Exercise both light and manual synchronization.
+private class SiteCollectionMoveCase : EngineCase {
+    public override async void run () throws Error {
+        var site = new SyncFixture (false);
+        var app = new SyncFixture (false, 10000, 2000, site.server);
+        var server = site.server;
+        server.stateful_collections = true;
+        server.collections_json = """[[42,"ABANDONED"]]""";
+        server.favorites_json = "[42]";
+        server.releases["42"] = """{"id":42,"episodes":[]}""";
+        foreach (var client in new SyncFixture[] {site, app}) {
+            yield client.login ();
+            client.mark_reindexed ();
+            assert (yield client.engine.sync_now ());
+            assert_single_status (client, "abandoned");
+        }
+        var custom = app.library.create_tag ("Local", "emoji", "x");
+        assert (app.library.set_membership (custom.id, 42, true));
+        assert (site.library.move_collection (42, "abandoned", "watched"));
+        assert (yield site.engine.drain_ready ());
+        assert (server.collections_json == """[[42,"WATCHED"]]""");
+        assert_single_status (app, "abandoned");
+        app.clock.time += 300;
+        assert (yield app.engine.pull_from_server ());
+        assert_single_status (app, "watched");
+        assert (app.engine.last_light == app.clock.time);
+        assert (site.library.move_collection (42, "watched", "watching"));
+        assert (yield site.engine.drain_ready ());
+        assert (yield app.engine.sync_now ());
+        assert_single_status (app, "watching");
+        assert (app.library.move_collection (42, "watching", "abandoned"));
+        assert (yield app.engine.drain_ready ());
+        assert (yield site.engine.sync_now ());
+        assert_single_status (site, "abandoned");
+        assert (site.library.set_membership ("abandoned", 42, false));
+        assert (yield site.engine.drain_ready ());
+        assert (server.collections_json == "[]");
+        app.recreate_engine ();
+        app.engine.set_user_id (7);
+        assert (yield app.engine.sync_now ());
+        assert (yield app.engine.pull_from_server ());
+        assert_single_status (app, null);
+        assert (app.library.is_favorited (42));
+        assert (app.library.tags_snapshot ().find (custom.id).contains_release (42));
+        assert (server.count_path ("POST", "/accounts/users/me/collections") == 3);
+        assert (server.count_path ("DELETE", "/accounts/users/me/collections") == 1);
+        assert (site.queue.size == 0 && app.queue.size == 0 && app.engine.conflicts == 0);
+        app.cleanup ();
+        site.cleanup ();
+    }
+}
+
+private class TwoCollectionChoicesCase : EngineCase {
+    public override async void run () throws Error {
+        foreach (var change in new string[] {"move", "remove", "remove-old"}) {
+            var site = new SyncFixture (false);
+            var app = new SyncFixture (false, 10000, 2000, site.server);
+            var server = site.server;
+            server.stateful_collections = true;
+            server.collections_json = """[[42,"ABANDONED"]]""";
+            server.releases["42"] = """{"id":42,"episodes":[]}""";
+            foreach (var client in new SyncFixture[] {site, app}) {
+                yield client.login ();
+                client.mark_reindexed ();
+                assert (yield client.engine.sync_now ());
+            }
+            app.engine.pause ();
+            if (change == "remove-old") {
+                assert (app.library.set_membership ("abandoned", 42, false));
+            } else {
+                assert (app.library.move_collection (42, "abandoned", "watching"));
+            }
+            if (change == "remove") {
+                assert (site.library.set_membership ("abandoned", 42, false));
+            } else {
+                assert (site.library.move_collection (42, "abandoned", "watched"));
+            }
+            assert (yield site.engine.drain_ready ());
+            assert (yield app.engine.pull_from_server ());
+            string winner = change == "remove-old" ? "watched" : "watching";
+            assert_single_status (app, winner);
+            assert (app.engine.conflicts == 1);
+            app.engine.resume ();
+            if (change != "remove-old") {
+                assert (yield app.engine.drain_ready ());
+            }
+            assert (yield site.engine.sync_now ());
+            assert (yield app.engine.sync_now ());
+            assert_single_status (site, winner);
+            assert_single_status (app, winner);
+            assert (app.queue.size == 0 && site.queue.size == 0);
+            assert (server.count_path ("DELETE", "/accounts/users/me/collections") == (change == "remove" ? 1 : 0));
+            app.cleanup ();
+            site.cleanup ();
+        }
+    }
+}
+
+private class FirstCollectionMergeCase : EngineCase {
+    public override async void run () throws Error {
+        foreach (var remote in new string[] {"WATCHED", "WATCHING", ""}) {
+            var f = new SyncFixture (false);
+            assert (f.library.set_membership ("abandoned", 42, true));
+            f.server.collections_json = remote == "" ? "[]" : """[[42,"%s"]]""".printf (remote);
+            yield f.login ();
+            f.engine.pause ();
+            f.mark_reindexed ();
+            assert (f.engine.awaiting_import);
+            assert (yield f.engine.initial_sync (Kitsune.MergeStrategy.MERGE));
+            assert_single_status (f, remote == "" ? "abandoned" : Kitsune.CollectionRegistry.tag_for_type (remote));
+            assert (f.queue.size == (remote == "" ? 1 : 0));
+            f.cleanup ();
+        }
+    }
+}
+
+// Old clients can leave two local tags for a single release. Never
+// mistake registry order for the user's most recent choice.
+private class LegacyDuplicateCollectionCase : EngineCase {
+    public override async void run () throws Error {
+        foreach (var remote in new string[] {"WATCHING", "ABANDONED"}) {
+            var f = new SyncFixture (false);
+            yield f.login ();
+            f.engine.pause ();
+            f.mark_reindexed ();
+            f.server.collections_json = """[[42,"%s"]]""".printf (remote);
+            assert (yield f.engine.sync_now ());
+            string extra = remote == "WATCHING" ? "abandoned" : "watching";
+            f.library.tags_store.save (f.library.tags_snapshot ().add_release (extra, 42));
+            assert (yield f.engine.sync_now ());
+            assert_single_status (f, Kitsune.CollectionRegistry.tag_for_type (remote));
+            assert (f.queue.size == 0 && f.engine.conflicts == 1);
+            // A deliberate local choice also resolves both stale tags.
+            f.library.tags_store.save (f.library.tags_snapshot ().add_release (extra, 42));
+            assert (f.library.move_collection (42, "watching", "watched"));
+            assert_single_status (f, "watched");
+            assert (yield f.engine.pull_from_server ());
+            assert_single_status (f, "watched");
+            assert (f.queue.size == 1);
+            f.cleanup ();
+        }
+    }
+}
+
+// Cover all five statuses and absence in either direction in one pull.
+// A later full sync must not echo any of these site-only edits.
+private class CollectionMatrixCase : EngineCase {
+    public override async void run () throws Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        f.mark_reindexed ();
+        f.engine.pause ();
+        string[] statuses = {""};
+        foreach (var item in Kitsune.CollectionRegistry.all ()) {
+            statuses += item.api_type;
+        }
+        int id = 100;
+        string[] before = {};
+        string[] after = {};
+        foreach (string from in statuses) {
+            foreach (string to in statuses) {
+                if (from != "") { before += """[%d,"%s"]""".printf (id, from); }
+                if (to != "") { after += """[%d,"%s"]""".printf (id, to); }
+                f.server.releases[id.to_string ()] = """{"id":%d,"episodes":[]}""".printf (id);
+                id++;
+            }
+        }
+        f.server.collections_json = "[" + string.joinv (",", before) + "]";
+        assert (yield f.engine.sync_now ());
+        f.server.collections_json = "[" + string.joinv (",", after) + "]";
+        f.clock.time += 300;
+        assert (yield f.engine.pull_from_server ());
+        assert (yield f.engine.sync_now ());
+        id = 100;
+        foreach (string from in statuses) {
+            foreach (string to in statuses) {
+                assert_single_status (f, Kitsune.CollectionRegistry.tag_for_type (to), id++);
+            }
+        }
+        assert (id == 136);
+        assert (f.queue.size == 0 && f.engine.conflicts == 0);
+        f.engine.resume ();
+        assert (!yield f.engine.drain_ready ());
+        assert (f.server.count_path ("DELETE", "/accounts/users/me/collections") == 0);
+        assert (f.server.count_path ("POST", "/accounts/users/me/collections") == 0);
+        f.cleanup ();
+    }
+}
+
 internal void register_membership_cases () {
+    Test.add_func ("/net/membership/site-matrix", () => { new CollectionMatrixCase ().execute (); });
+    Test.add_func ("/net/membership/site-move", () => { new SiteCollectionMoveCase ().execute (); });
+    Test.add_func ("/net/membership/two-choices", () => { new TwoCollectionChoicesCase ().execute (); });
+    Test.add_func ("/net/membership/first-merge", () => { new FirstCollectionMergeCase ().execute (); });
+    Test.add_func ("/net/membership/legacy-duplicate", () => { new LegacyDuplicateCollectionCase ().execute (); });
     Test.add_func ("/net/membership/multi-move", () => { new MoreThanOneMoveCase ().execute (); });
     Test.add_func ("/net/membership/rejected-move", () => { new RejectedMoveThenRemovalCase ().execute (); });
     Test.add_func ("/net/membership/interrupted-move-chain", () => { new InterruptedMoveChainCase ().execute (); });

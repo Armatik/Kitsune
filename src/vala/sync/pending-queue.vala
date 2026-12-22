@@ -443,6 +443,17 @@ namespace Kitsune {
             return ids;
         }
 
+        internal bool has_manual_collection (int uid, int release_id) {
+            foreach (var op in operations) {
+                if (op.user_id == uid && op.release_id == release_id &&
+                    (op.operation == "remove_collection" ||
+                     (op.operation == "add_collection" && !CollectionIntent.automatic (op)))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         internal PendingOperation[] for_user (int uid) {
             PendingOperation[] result = {};
             foreach (var op in operations) {

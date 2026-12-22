@@ -16,15 +16,20 @@ namespace Kitsune {
             return map;
         }
 
-        internal static Json.Object local_map (TagsSnapshot snapshot, bool favorites) {
+        internal static Json.Object local_map (TagsSnapshot snapshot, bool favorites,
+                                               Json.Object? duplicates = null) {
             if (favorites) {
                 return favorite_map (snapshot.release_ids_for_tag ("favorites"));
             }
             var map = new Json.Object ();
             foreach (unowned var definition in CollectionRegistry.all ()) {
                 foreach (int id in snapshot.release_ids_for_tag (definition.tag_id)) {
-                    if (!map.has_member (id.to_string ())) {
-                        map.set_string_member (id.to_string (), definition.tag_id);
+                    string key = id.to_string ();
+                    if (!map.has_member (key)) {
+                        map.set_string_member (key, definition.tag_id);
+                    } else if (duplicates != null && map.get_string_member (key) != definition.tag_id) {
+                        string previous = JsonUtils.string_member (duplicates, key, map.get_string_member (key));
+                        duplicates.set_string_member (key, previous + "," + definition.tag_id);
                     }
                 }
             }
@@ -45,34 +50,37 @@ namespace Kitsune {
             return null;
         }
 
-        // An online removal check is deliberately narrower than a pull.
-        // Other titles and pending additions may be ahead of this GET.
-        internal MembershipPlan.removal_check (SyncCheckpoint checkpoint, TagsSnapshot snapshot,
+        // A preflight check is deliberately narrower than a pull.
+        // Other titles and manual additions may be ahead of this GET.
+        internal MembershipPlan.collection_check (SyncCheckpoint checkpoint, TagsSnapshot snapshot,
                                                 Json.Object remote, PendingOperation[] pending,
-                                                GenericSet<string> candidates) {
-            var local = local_map (snapshot, false);
+                                                GenericSet<string> candidates, double now) {
+            var duplicates = new Json.Object ();
+            var local = local_map (snapshot, false, duplicates);
             var baseline = checkpoint.collections;
             foreach (var op in pending) {
-                if (op.operation != "remove_collection" || !candidates.contains (op.id)) {
+                if (!candidates.contains (op.id) || !CollectionIntent.requires_check (op)) {
                     continue;
                 }
                 string key = op.release_id.to_string ();
                 string there = JsonUtils.string_member (remote, key);
-                if (there != "" && CollectionIntent.matches_removal (op, there)) {
+                if (CollectionIntent.applies_to (op, there)) {
                     continue;
                 }
                 if (baseline != null) {
                     string prior = JsonUtils.string_member (baseline, key);
+                    string intent = target (op, false) ?? "";
+                    checkpoint.observe_collection (key, prior, there, now, intent == there && CollectionIntent.automatic (op));
+                    if (prior != there && intent != there) {
+                        checkpoint.conflict ("collection:" + key, prior, intent, there);
+                    }
                     if (there != "") {
-                        if (prior != there) {
-                            checkpoint.conflict ("collection:" + key, prior, "", there);
-                        }
                         baseline.set_string_member (key, there);
                     } else if (baseline.has_member (key)) {
                         baseline.remove_member (key);
                     }
                 }
-                if (JsonUtils.string_member (local, key) != there) {
+                if (duplicates.has_member (key) || JsonUtils.string_member (local, key) != there) {
                     changes.set_string_member (key, there);
                 }
                 confirmed += op.id;
@@ -80,14 +88,15 @@ namespace Kitsune {
         }
 
         internal MembershipPlan (SyncCheckpoint checkpoint, bool favorites, MergeStrategy strategy,
-                                 TagsSnapshot snapshot, Json.Object remote, PendingOperation[] pending) {
-            var local = local_map (snapshot, favorites);
+                                 TagsSnapshot snapshot, Json.Object remote, PendingOperation[] pending, double now) {
+            var duplicates = new Json.Object ();
+            var local = local_map (snapshot, favorites, duplicates);
             var before = favorites ? checkpoint.favorites : checkpoint.collections;
             var repairing = JsonUtils.object_member (checkpoint.membership_repairs,
                 favorites ? "favorites" : "collections");
             var keys = new Json.Object ();
             var intents = new HashTable<string, string> (str_hash, str_equal);
-            var removals = new HashTable<string, PendingOperation> (str_hash, str_equal);
+            var guarded = new HashTable<string, PendingOperation> (str_hash, str_equal);
             foreach (var key in local.get_members ()) { keys.set_boolean_member (key, true); }
             foreach (var key in remote.get_members ()) { keys.set_boolean_member (key, true); }
             foreach (var op in pending) {
@@ -95,8 +104,10 @@ namespace Kitsune {
                 if (value != null) {
                     string key = op.release_id.to_string ();
                     intents[key] = value;
-                    if (op.operation == "remove_collection") {
-                        removals[key] = op;
+                    if (CollectionIntent.requires_check (op)) {
+                        guarded[key] = op;
+                    } else {
+                        guarded.remove (key);
                     }
                     keys.set_boolean_member (key, true);
                 }
@@ -107,12 +118,17 @@ namespace Kitsune {
                 string prior = before == null ? "" : JsonUtils.string_member (before, key);
                 string desired = here;
                 bool explicit_intent = intents.contains (key);
+                bool ambiguous = duplicates.has_member (key);
                 if (explicit_intent) {
                     desired = intents[key];
                 } else if (repairing != null && repairing.has_member (key)) {
                     desired = there;
                 } else if (strategy == MergeStrategy.MERGE && before == null) {
                     desired = there != "" ? there : here;
+                } else if (ambiguous && strategy != MergeStrategy.PREFER_LOCAL) {
+                    // A legacy duplicate is not evidence that the first
+                    // tag in registry order was an intentional local move.
+                    desired = there;
                 } else if (strategy != MergeStrategy.PREFER_LOCAL) {
                     // Without a baseline only an explicit first import may
                     // upload local-only records. Preserve both sides of a
@@ -121,21 +137,25 @@ namespace Kitsune {
                         desired = there;
                     }
                 }
+                if (!favorites && before != null && prior != there) {
+                    bool automatic = guarded.contains (key) && CollectionIntent.automatic (guarded[key]) && desired == there;
+                    checkpoint.observe_collection (key, prior, there, now, automatic);
+                }
                 string intent = explicit_intent ? desired : here;
-                if (before != null && intent != prior && there != prior && intent != there) {
+                if (ambiguous) {
+                    checkpoint.conflict ("collection:" + key, prior, duplicates.get_string_member (key), there);
+                } else if (before != null && intent != prior && there != prior && intent != there) {
                     checkpoint.conflict ((favorites ? "favorite:" : "collection:") + key, prior, intent, there);
                 }
-                // A removal targets the status that the user saw. If that
-                // status is already gone, DELETE by release ID would erase
-                // a concurrent move. Accept that move and retire the removal.
-                // Use the original intent even if a failed local write
-                // already advanced the baseline to the remote status.
-                if (explicit_intent && desired == "" && there != "" && removals.contains (key) &&
-                    !CollectionIntent.matches_removal (removals[key], there) && strategy != MergeStrategy.PREFER_LOCAL) {
+                // A newer remote choice supersedes stale removals and
+                // automatic transitions, even after a failed local mirror
+                // advanced the baseline to the new server value.
+                if (guarded.contains (key) && !CollectionIntent.applies_to (guarded[key], there) &&
+                    strategy != MergeStrategy.PREFER_LOCAL) {
                     desired = there;
                     intents[key] = there;
                 }
-                if (desired != here) {
+                if (ambiguous || desired != here) {
                     changes.set_string_member (key, desired);
                 }
                 if (desired != there && !explicit_intent) {

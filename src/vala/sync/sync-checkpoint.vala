@@ -8,6 +8,8 @@ namespace Kitsune {
         internal int uid;
         internal Json.Object? favorites;
         internal Json.Object? collections;
+        // Observation times are local idle-scan hints, never server revisions.
+        internal Json.Object collection_activity = new Json.Object ();
         // IDs whose new baseline was published before mirroring it to tags.
         // A crash between those writes must never turn the old local copy
         // into an apparent edit. Explicit queued intent still wins.
@@ -82,7 +84,7 @@ namespace Kitsune {
             if (root.get_int_member ("uid") != uid) {
                 return;
             }
-            foreach (string key in new string[] { "favorites", "collections", "progress", "conflicts",
+            foreach (string key in new string[] { "favorites", "collections", "collection_activity", "progress", "conflicts",
                                                    "unverified", "progress_dates", "recent_sends",
                                                    "history_progress", "new_titles", "titles", "membership_repairs" }) {
                 if (root.has_member (key) && JsonUtils.object_member (root, key) == null) {
@@ -93,6 +95,7 @@ namespace Kitsune {
             collections = JsonUtils.object_member (root, "collections");
             validate_map (favorites, true);
             validate_map (collections, false);
+            collection_activity = JsonUtils.object_member (root, "collection_activity") ?? new Json.Object ();
             membership_repairs = JsonUtils.object_member (root, "membership_repairs") ?? new Json.Object ();
             progress = JsonUtils.object_member (root, "progress") ?? new Json.Object ();
             progress_dates = JsonUtils.object_member (root, "progress_dates") ?? new Json.Object ();
@@ -236,6 +239,21 @@ namespace Kitsune {
             record_timecode (op, now, false);
         }
 
+        internal void observe_collection (string key, string previous, string current, double now, bool automatic) {
+            if (previous == current) {
+                return;
+            }
+            if (current != "watching" && current != "postponed") {
+                if (collection_activity.has_member (key)) {
+                    collection_activity.remove_member (key);
+                }
+            } else if (!automatic) {
+                // In particular, automatic WATCHING -> POSTPONED at day 30
+                // keeps the original anchor for abandonment at day 180.
+                collection_activity.set_double_member (key, now);
+            }
+        }
+
         // Persist the acknowledgement before removing the pending operation.
         // Otherwise a deletion by a second device can look like an unsent ADD.
         internal void acknowledge (PendingOperation op, double now) {
@@ -248,6 +266,10 @@ namespace Kitsune {
             var target = MembershipPlan.target (op, favorite);
             if (map != null && target != null) {
                 string key = op.release_id.to_string ();
+                if (!favorite) {
+                    observe_collection (key, JsonUtils.string_member (map, key), target, now,
+                        CollectionIntent.automatic (op));
+                }
                 if (target.length > 0) {
                     map.set_string_member (key, target);
                 } else if (map.has_member (key)) {
@@ -265,6 +287,9 @@ namespace Kitsune {
             }
             if (collections != null) {
                 root.set_object_member ("collections", collections);
+            }
+            if (collection_activity.get_size () != 0) {
+                root.set_object_member ("collection_activity", collection_activity);
             }
             if (membership_repairs.get_size () != 0) {
                 root.set_object_member ("membership_repairs", membership_repairs);
