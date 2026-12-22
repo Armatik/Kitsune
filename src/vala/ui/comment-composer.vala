@@ -14,6 +14,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private static bool css_registered;
     private Gtk.ScrolledWindow scroll;
     private uint resize_idle;
+    private bool input_ready;
     private Gtk.Adjustment? outer_scroll;
     private uint reveal_tick;
     private int revealed_height;
@@ -231,12 +232,24 @@ public class Kitsune.CommentComposer : Gtk.Box {
             dismiss ();
             return true;
         }
-        if (get_root ()?.get_focus () == editor && modifiers == Gdk.ModifierType.CONTROL_MASK &&
-            (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter)) {
-            submit ();
-            return true;
+        if (get_root ()?.get_focus () == editor) {
+            if (modifiers == Gdk.ModifierType.CONTROL_MASK &&
+                (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter)) {
+                submit ();
+                return true;
+            }
+            enable_input ();
         }
         return false;
+    }
+
+    // First focus can be followed by immediate dismissal before the input
+    // method is ready. Start editing on layout or the first forwarded key.
+    private void enable_input () {
+        if (!input_ready) {
+            input_ready = true;
+            update_sensitivity ();
+        }
     }
 
     // A TextView in a ScrolledWindow reports a natural height independent
@@ -250,6 +263,9 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private bool resize_text () {
         resize_idle = 0;
         if (!disposed && editor.get_mapped ()) {
+            if (editor.get_height () > 0) {
+                enable_input ();
+            }
             Gtk.TextIter end;
             Gdk.Rectangle rect;
             editor.buffer.get_end_iter (out end);
@@ -330,7 +346,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
         // Keep keyboard focus in the text view if the request fails.
         editor.sensitive = current_session () && !closed && !client.transport.offline;
         bool available = editor.sensitive && request_cancellable == null;
-        editor.editable = available;
+        editor.editable = input_ready && available;
         spoiler.sensitive = available;
         send_button.sensitive = available && editor.buffer.text.strip ().length > 0;
         sending.visible = request_cancellable != null;

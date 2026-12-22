@@ -1338,7 +1338,7 @@ private bool editor_key (Gtk.Widget widget, uint key, Gdk.ModifierType state = 0
     assert_not_reached ();
 }
 
-private void test_first_reply_immediate_dismissal () {
+private void test_first_reply_immediate_dismissal (bool just_opened) {
     try {
         var endpoints = new CommentsEndpoints ();
         endpoints.first_page = one_page ("root-uuid", "First");
@@ -1347,15 +1347,19 @@ private void test_first_reply_immediate_dismissal () {
         var page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         var tab = new Gtk.Button.with_label ("Comments");
         page.append (tab);
+        section.visible = !just_opened;
         page.append (section);
         var window = new Gtk.Window () { default_width = 390, default_height = 660, child = page };
-        // The first input method on a release belongs to the reply, not
-        // necessarily the permanent comment field above the list.
+        // On a fresh window the first text input can be an inline reply.
         window.set_focus (tab);
         window.present ();
         assert (spin_until (() => find_button_widget (section, "Reply") != null && page.get_mapped ()));
         var button = find_button_widget (section, "Reply");
-        assert (spin_until (() => button.get_height () > 0 && window.get_focus () == tab));
+        if (just_opened) {
+            section.visible = true;
+        } else {
+            assert (spin_until (() => button.get_height () > 0 && window.get_focus () == tab));
+        }
         button.clicked ();
         var reply = comment_input (section, true);
         assert (reply != null && reply.get_mapped () && window.get_focus () == reply);
@@ -1365,6 +1369,10 @@ private void test_first_reply_immediate_dismissal () {
         spin_for (120);
         assert (comment_input (section, true) == null && window.get_focus () == button);
         assert (endpoints.create_requests == 0);
+        button.clicked ();
+        var next = comment_input (section, true);
+        assert (!editor_key (next, Gdk.Key.a) && next.editable);
+        assert (spin_until (() => next.get_height () > 0 && next.editable));
         window.destroy ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
@@ -1614,7 +1622,8 @@ public int main (string[] args) {
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
-    Test.add_func ("/comments/first-reply-immediate-dismissal", test_first_reply_immediate_dismissal);
+    Test.add_func ("/comments/first-reply-before-layout", () => { test_first_reply_immediate_dismissal (true); });
+    Test.add_func ("/comments/first-reply-immediate-dismissal", () => { test_first_reply_immediate_dismissal (false); });
     Test.add_func ("/comments/loading-empty-composer", test_loading_empty_and_composer);
     Test.add_func ("/comments/roots-replies-order-markup", test_roots_replies_order_and_markup);
     Test.add_func ("/comments/cursor-and-replies", test_cursor_in_flight_guard_and_reply_loading);
