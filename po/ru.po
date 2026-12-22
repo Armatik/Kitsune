@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 07:14+0300\n"
+"POT-Creation-Date: 2026-12-22 07:35+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -555,7 +555,7 @@ msgstr ""
 "Нет подключения к интернету. Приложение работает в ограниченном режиме."
 
 #: src/kitsune/ui/window.blp:272 src/vala/ui/comment-thread.vala:191
-#: src/vala/ui/comments-section.vala:81 src/vala/ui/comments-section.vala:397
+#: src/vala/ui/comments-section.vala:81 src/vala/ui/comments-section.vala:408
 #: src/vala/ui/release-view.vala:1424 src/vala/ui/release-view.vala:1445
 #: src/vala/ui/search-dialog.vala:267 src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
@@ -1138,16 +1138,16 @@ msgstr "Осталось: <span font_family=\"monospace\">%d:%02d</span>"
 msgid "Nothing matches the current filters"
 msgstr "По текущим фильтрам ничего не найдено"
 
-#: src/vala/ui/comment-composer.vala:56 src/vala/ui/comment-composer.vala:83
+#: src/vala/ui/comment-composer.vala:57 src/vala/ui/comment-composer.vala:83
 msgid "Write a comment"
 msgstr "Написать комментарий"
 
-#: src/vala/ui/comment-composer.vala:56
+#: src/vala/ui/comment-composer.vala:57
 #, c-format
 msgid "Reply to %s"
 msgstr "Ответ · %s"
 
-#: src/vala/ui/comment-composer.vala:64
+#: src/vala/ui/comment-composer.vala:65
 msgid "Cancel reply"
 msgstr "Отменить ответ"
 
@@ -1155,11 +1155,11 @@ msgstr "Отменить ответ"
 msgid "Spoiler"
 msgstr "Спойлер"
 
-#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:133
+#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:140
 msgid "Send"
 msgstr "Отправить"
 
-#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:133
+#: src/vala/ui/comment-composer.vala:103 src/vala/ui/comment-composer.vala:140
 msgid "Send reply"
 msgstr "Отправить ответ"
 
@@ -1167,11 +1167,11 @@ msgstr "Отправить ответ"
 msgid "Send with Ctrl+Enter"
 msgstr "Отправить (Ctrl+Enter)"
 
-#: src/vala/ui/comment-composer.vala:280
+#: src/vala/ui/comment-composer.vala:302
 msgid "Comment cannot be empty"
 msgstr "Комментарий не может быть пустым"
 
-#: src/vala/ui/comment-composer.vala:312
+#: src/vala/ui/comment-composer.vala:334
 msgid "Failed to post comment"
 msgstr "Не удалось отправить комментарий"
 
@@ -1187,15 +1187,15 @@ msgstr "Комментарий удалён"
 msgid "Hidden by moderator"
 msgstr "Скрыто модератором"
 
-#: src/vala/ui/comment-row.vala:67 src/vala/ui/comment-row.vala:279
+#: src/vala/ui/comment-row.vala:67 src/vala/ui/comment-row.vala:287
 msgid "Show spoiler"
 msgstr "Показать спойлер"
 
-#: src/vala/ui/comment-row.vala:148
+#: src/vala/ui/comment-row.vala:156
 msgid "Reply"
 msgstr "Ответить"
 
-#: src/vala/ui/comment-row.vala:213
+#: src/vala/ui/comment-row.vala:221
 #, c-format
 msgid "%d like"
 msgid_plural "%d likes"
@@ -1203,19 +1203,19 @@ msgstr[0] "%d отметка «Нравится»"
 msgstr[1] "%d отметки «Нравится»"
 msgstr[2] "%d отметок «Нравится»"
 
-#: src/vala/ui/comment-row.vala:220
+#: src/vala/ui/comment-row.vala:228
 msgid "Remove like"
 msgstr "Убрать отметку «Нравится»"
 
-#: src/vala/ui/comment-row.vala:220
+#: src/vala/ui/comment-row.vala:228
 msgid "Like"
 msgstr "Нравится"
 
-#: src/vala/ui/comment-row.vala:264
+#: src/vala/ui/comment-row.vala:272
 msgid "Failed to update like"
 msgstr "Не удалось обновить отметку «Нравится»"
 
-#: src/vala/ui/comment-row.vala:290
+#: src/vala/ui/comment-row.vala:298
 msgid "Hide spoiler"
 msgstr "Скрыть спойлер"
 
@@ -1247,16 +1247,16 @@ msgstr "Войти, чтобы комментировать"
 msgid "Comments are closed"
 msgstr "Комментарии закрыты"
 
-#: src/vala/ui/comments-section.vala:90 src/vala/ui/comments-section.vala:177
-#: src/vala/ui/comments-section.vala:348
+#: src/vala/ui/comments-section.vala:90 src/vala/ui/comments-section.vala:188
+#: src/vala/ui/comments-section.vala:359
 msgid "Load more"
 msgstr "Загрузить ещё"
 
-#: src/vala/ui/comments-section.vala:378
+#: src/vala/ui/comments-section.vala:389
 msgid "No comments yet"
 msgstr "Комментариев пока нет"
 
-#: src/vala/ui/comments-section.vala:399
+#: src/vala/ui/comments-section.vala:410
 msgid "Failed to load comments"
 msgstr "Не удалось загрузить комментарии"
 

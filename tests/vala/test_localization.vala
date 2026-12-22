@@ -481,6 +481,30 @@ private void test_player_view_static_template_label_is_localized () {
     var view = new Kitsune.PlayerView (release, release.episodes[0], null, null,
         localization_memory_settings (), new LocalizationPlayerBackend ());
     assert (find_localization_label (view, russian ? "Пропустить опенинг" : "Skip Intro") != null);
+    assert (find_localization_label (view, russian ? "Сейчас смотрят" : "Watching now") != null);
+}
+
+private void test_episode_viewer_plurals () {
+    const string id = "436d35b1-7163-42b9-b20c-4dbccec62e51";
+    var badge = new Kitsune.WatchingIndicator (id);
+    int[] counts = { 1, 2, 5, 11, 21 };
+    string[] russian_labels = {
+        "Сейчас эту серию смотрит 1 человек", "Сейчас эту серию смотрят 2 человека",
+        "Сейчас эту серию смотрят 5 человек", "Сейчас эту серию смотрят 11 человек",
+        "Сейчас эту серию смотрит 21 человек"
+    };
+    try {
+        for (int i = 0; i < counts.length; i++) {
+            var parser = new Json.Parser ();
+            parser.load_from_data ("""{"page":72,"watching":45,"episodes":{"%s":%d}}""".printf (id, counts[i]));
+            badge.update (new Kitsune.WatchingCounts.from_json (parser.get_root ()));
+            string english = counts[i] == 1 ? "1 person is watching this episode"
+                : "%d people are watching this episode".printf (counts[i]);
+            assert (badge.tooltip_text == (russian ? russian_labels[i] : english));
+        }
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
 }
 
 private void test_auth_dialog_api_error_toast_is_localized () {
@@ -527,6 +551,7 @@ public int main (string[] args) {
     Adw.init ();
     ValaApplication.register_resources ();
     Test.add_func ("/localization/domain-and-plurals", test_domain_and_plurals);
+    Test.add_func ("/localization/episode-viewer-plurals", test_episode_viewer_plurals);
     Test.add_func ("/localization/builtin-display-only", test_builtin_display_does_not_mutate_identity);
     Test.add_func ("/localization/secret-label", test_secret_label_is_localized);
     Test.add_func ("/localization/storage-warning", test_storage_warning_is_localized);
