@@ -12,6 +12,7 @@ private class CommentsEndpoints : Object {
     internal bool fail_next_once = false;
     internal bool fail_replies_next_once = false;
     internal bool delay_page = false;
+    internal bool delay_next = false;
     internal bool delay_avatar = false;
     internal bool delay_replies = false;
     internal bool reply_disconnected = false;
@@ -49,10 +50,10 @@ private class CommentsEndpoints : Object {
         base_url = "http://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
     }
 
-    internal void release_page () {
+    internal void release_page (bool next = false) {
         if (delayed_page != null) {
             delayed_page.set_status (200, null);
-            delayed_page.set_response ("application/json", Soup.MemoryUse.COPY, first_page.data);
+            delayed_page.set_response ("application/json", Soup.MemoryUse.COPY, (next ? next_page : first_page).data);
             delayed_page.unpause ();
             delayed_page = null;
         }
@@ -150,6 +151,12 @@ private class CommentsEndpoints : Object {
             page_requests++;
             if (query != null && query.lookup ("cursor") == "next-cursor") {
                 next_requests++;
+                if (delay_next) {
+                    delay_next = false;
+                    delayed_page = message;
+                    message.pause ();
+                    return;
+                }
                 if (fail_next_once) {
                     fail_next_once = false;
                     message.set_status (500, null);
@@ -434,6 +441,52 @@ private void test_roots_replies_order_and_markup () {
     section.dispose ();
 }
 
+private Gtk.Window show_comments (Kitsune.CommentsSection section, int height = 600) {
+    var scroll = new Gtk.ScrolledWindow () { child = section, hscrollbar_policy = Gtk.PolicyType.NEVER };
+    var window = new Gtk.Window () { default_width = 390, default_height = height, child = scroll };
+    window.present ();
+    return window;
+}
+
+private void test_scroll_near_end_and_remap () {
+    var endpoints = new CommentsEndpoints ();
+    endpoints.first_page = one_page ("first", string.nfill (2200, 'x')).replace (
+        "\"next\":null,\"has_more\":false", "\"next\":\"next-cursor\",\"has_more\":true");
+    endpoints.next_page = one_page ("second", string.nfill (2000, 'y')).replace (
+        "\"next\":null,\"has_more\":false", "\"next\":\"third-cursor\",\"has_more\":true");
+    endpoints.third_page = one_page ("third", "last comment");
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+    var window = show_comments (section, 420);
+    var adjustment = ((Gtk.ScrolledWindow) window.child).vadjustment;
+    assert (spin_until (() => adjustment.page_size > 0 && adjustment.upper > adjustment.page_size * 2));
+    double bottom = adjustment.upper - adjustment.page_size;
+    adjustment.value = bottom / 2;
+    spin_for (80);
+    assert (endpoints.next_requests == 0);
+    endpoints.delay_next = true;
+    adjustment.value = bottom - 30;
+    assert (spin_until (() => endpoints.page_pending));
+    // A flick to the end should show the spinner without another gesture.
+    adjustment.value = bottom;
+    var footer = comments_list (section).get_parent ().get_last_child ();
+    assert (spin_until (() => footer.get_mapped () && footer.get_height () > 0));
+    spin_for (60);
+    assert (inside_comments_viewport (footer, (Gtk.ScrolledWindow) window.child));
+    endpoints.release_page (true);
+    assert (spin_until (() => endpoints.next_requests == 1 && adjustment.upper > bottom + adjustment.page_size * 1.5));
+    spin_for (80);
+    assert (endpoints.third_requests == 0);
+    assert (Math.fabs (adjustment.value - bottom) < 1);
+    adjustment.value = adjustment.upper - adjustment.page_size;
+    window.visible = false;
+    spin_for (80);
+    assert (endpoints.third_requests == 0);
+    window.present ();
+    assert (spin_until (() => endpoints.third_requests == 1 && has_text (section, "last comment")));
+    window.destroy ();
+}
+
 private void test_cursor_in_flight_guard_and_reply_loading () {
     var endpoints = new CommentsEndpoints ();
     endpoints.first_page = """
@@ -453,20 +506,28 @@ private void test_cursor_in_flight_guard_and_reply_loading () {
 """;
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    assert (spin_until (() => {
-        var button = find_button_widget (section, "Load more");
-        return button != null && button.visible;
-    }));
-    var more = find_button_widget (section, "Load more");
-    more.clicked ();
-    more.clicked ();
+    endpoints.delay_next = true;
+    assert (spin_until (() => has_text (section, "root")));
+    assert (endpoints.next_requests == 0);
+    var window = show_comments (section);
+    assert (spin_until (() => endpoints.page_pending));
+    assert (find_button_widget (section, "Load more") == null);
+    var footer = comments_list (section).get_parent ().get_last_child ();
+    var spinner = find_type (footer, typeof (Adw.Spinner)) as Adw.Spinner;
+    assert (spinner != null && spinner.get_mapped ());
+    var adjustment = ((Gtk.ScrolledWindow) window.child).vadjustment;
+    adjustment.changed ();
+    spin_for (60);
+    assert (endpoints.next_requests == 1);
+    endpoints.release_page (true);
     assert (spin_until (() => endpoints.next_requests == 1 && has_text (section, "second root")));
     spin_for (20);
     assert (endpoints.next_requests == 1);
     assert (text_occurrences (section, "root") == 1);
     assert (text_occurrences (section, "second root") == 1);
     assert (comment_count (comments_list (section)) == 3);
-    more.clicked ();
+    assert (!spinner.visible);
+    adjustment.changed ();
     spin_for (20);
     assert (endpoints.next_requests == 1);
     assert (comment_count (comments_list (section)) == 3);
@@ -477,7 +538,7 @@ private void test_cursor_in_flight_guard_and_reply_loading () {
     assert (text_occurrences (section, "embedded reply") == 1);
     assert (text_occurrences (section, "loaded reply") == 1);
     assert (comment_count (comments_list (section)) == 4);
-    section.dispose ();
+    window.destroy ();
 }
 
 private void test_error_retry () {
@@ -833,16 +894,14 @@ private void test_offline_disables_mutations_and_loading_but_not_spoilers () {
     var client = new Kitsune.ApiClient (transport);
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => {
-        var more = find_button_widget (section, "Load more");
         var replies = find_button_widget (section, "1 more reply");
-        return more != null && more.sensitive && replies != null && replies.sensitive;
+        return replies != null && replies.sensitive;
     }));
     var entry = comment_input (section);
     var spoiler = find_check_button (section, "Spoiler");
     var send = find_button_widget (section, "Send");
     var like = find_reaction (section, 2);
     var reply = find_button_widget (section, "Reply");
-    var more = find_button_widget (section, "Load more");
     var replies = find_button_widget (section, "1 more reply");
     entry.buffer.text = "keep this draft";
     spoiler.active = true;
@@ -850,11 +909,11 @@ private void test_offline_disables_mutations_and_loading_but_not_spoilers () {
     comments_set_offline (endpoints, transport, true);
     assert (!entry.sensitive && !spoiler.sensitive && !send.sensitive);
     assert (!like.sensitive && !reply.sensitive);
-    assert (!more.sensitive && !replies.sensitive);
+    var window = show_comments (section);
+    assert (!replies.sensitive);
     send.clicked ();
     like.clicked ();
     reply.clicked ();
-    more.clicked ();
     replies.clicked ();
     spin_for (30);
     assert (endpoints.create_requests == 0 && endpoints.like_requests == 0);
@@ -872,9 +931,10 @@ private void test_offline_disables_mutations_and_loading_but_not_spoilers () {
     comments_set_offline (endpoints, transport, false);
     assert (entry.sensitive && spoiler.sensitive && send.sensitive);
     assert (like.sensitive && reply.sensitive);
-    assert (more.sensitive && replies.sensitive);
+    assert (replies.sensitive);
+    assert (spin_until (() => endpoints.next_requests == 1));
     hidden.dispose ();
-    section.dispose ();
+    window.destroy ();
 }
 
 private void test_dispose_cancels_delayed_create () {
@@ -928,17 +988,15 @@ private void test_failed_load_more_can_retry_same_cursor () {
     endpoints.fail_next_once = true;
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    assert (spin_until (() => {
-        var button = find_button_widget (section, "Load more");
-        return button != null && button.visible;
-    }));
-    var more = find_button_widget (section, "Load more");
-    more.clicked ();
+    var window = show_comments (section);
     assert (spin_until (() => endpoints.next_requests == 1 && has_text (section, "Failed to load comments")));
-    assert (more.visible && more.sensitive);
-    more.clicked ();
+    spin_for (100);
+    assert (endpoints.next_requests == 1);
+    var retry = find_button_widget (section, "Retry");
+    assert (retry != null && retry.visible && retry.sensitive);
+    retry.clicked ();
     assert (spin_until (() => endpoints.next_requests == 2 && has_text (section, "second root")));
-    section.dispose ();
+    window.destroy ();
 }
 
 private void test_reconcile_retains_later_roots_and_next_cursor () {
@@ -958,11 +1016,11 @@ private void test_reconcile_retains_later_roots_and_next_cursor () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    assert (spin_until (() => {
-        var button = find_button_widget (section, "Load more");
-        return button != null && button.visible;
-    }));
-    find_button_widget (section, "Load more").clicked ();
+    endpoints.delay_next = true;
+    var window = show_comments (section);
+    assert (spin_until (() => endpoints.page_pending));
+    section.visible = false;
+    endpoints.release_page (true);
     assert (spin_until (() => endpoints.next_requests == 1 && has_text (section, "second root")));
     comment_input (section).buffer.text = "new root";
     find_button_widget (section, "Send").clicked ();
@@ -971,14 +1029,13 @@ private void test_reconcile_retains_later_roots_and_next_cursor () {
     assert (has_text (section, "second root"));
     assert (root_id_at (comments_list (section), 2) == "displaced");
     assert (root_id_at (comments_list (section), 3) == "second");
-    var more = find_button_widget (section, "Load more");
-    assert (more != null && more.visible && more.sensitive);
-    more.clicked ();
+    assert (endpoints.third_requests == 0);
+    section.visible = true;
     assert (spin_until (() => endpoints.third_requests == 1 && has_text (section, "third root")));
     assert (text_occurrences (section, "first root") == 1);
     assert (text_occurrences (section, "second root") == 1);
     assert (text_occurrences (section, "created root") == 1);
-    section.dispose ();
+    window.destroy ();
 }
 
 private void test_reconcile_retains_loaded_thread (bool collapsed) {
@@ -1310,7 +1367,7 @@ private void test_guest_login_and_initial_load () {
         endpoints.release_page ();
         assert (spin_until (() => !section.initial_load_pending && has_text (section, "first")));
         assert (notifications == 1);
-        find_button_widget (section, "Load more").clicked ();
+        var window = show_comments (section);
         assert (spin_until (() => has_text (section, "second")));
         assert (notifications == 1 && !section.initial_load_pending);
         endpoints.fail_first = true;
@@ -1321,7 +1378,7 @@ private void test_guest_login_and_initial_load () {
         assert (section.initial_load_pending);
         transport.set ("account-pending", true);
         assert (!section.initial_load_pending && !login.visible && comment_input (section) == null);
-        section.dispose ();
+        window.destroy ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
     }
@@ -1668,6 +1725,7 @@ public int main (string[] args) {
     Test.add_func ("/comments/first-reply-immediate-dismissal", () => { test_first_reply_immediate_dismissal (false); });
     Test.add_func ("/comments/loading-empty-composer", test_loading_empty_and_composer);
     Test.add_func ("/comments/roots-replies-order-markup", test_roots_replies_order_and_markup);
+    Test.add_func ("/comments/scroll-near-end", test_scroll_near_end_and_remap);
     Test.add_func ("/comments/cursor-and-replies", test_cursor_in_flight_guard_and_reply_loading);
     Test.add_func ("/comments/error-retry", test_error_retry);
     Test.add_func ("/comments/tombstone-avatar", test_tombstone_deleted_author_and_no_avatar_fallback);

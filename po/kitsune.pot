@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 11:30+0300\n"
+"POT-Creation-Date: 2026-12-22 11:31+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -548,9 +548,9 @@ msgid "No internet connection. App is working in limited mode."
 msgstr ""
 
 #: src/kitsune/ui/window.blp:272 src/vala/ui/comment-thread.vala:191
-#: src/vala/ui/comments-section.vala:81 src/vala/ui/comments-section.vala:413
-#: src/vala/ui/release-view.vala:1413 src/vala/ui/release-view.vala:1435
-#: src/vala/ui/search-dialog.vala:267 src/vala/ui/widgets/content-grid.vala:117
+#: src/vala/ui/comments-section.vala:84 src/vala/ui/release-view.vala:1413
+#: src/vala/ui/release-view.vala:1435 src/vala/ui/search-dialog.vala:267
+#: src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
 msgstr ""
 
@@ -1216,24 +1216,19 @@ msgstr[1] ""
 msgid "Failed to load replies"
 msgstr ""
 
-#: src/vala/ui/comments-section.vala:53
+#: src/vala/ui/comments-section.vala:56
 msgid "Sign in to comment"
 msgstr ""
 
-#: src/vala/ui/comments-section.vala:59
+#: src/vala/ui/comments-section.vala:62
 msgid "Comments are closed"
 msgstr ""
 
-#: src/vala/ui/comments-section.vala:90 src/vala/ui/comments-section.vala:189
-#: src/vala/ui/comments-section.vala:364
-msgid "Load more"
-msgstr ""
-
-#: src/vala/ui/comments-section.vala:394
+#: src/vala/ui/comments-section.vala:461
 msgid "No comments yet"
 msgstr ""
 
-#: src/vala/ui/comments-section.vala:415
+#: src/vala/ui/comments-section.vala:480
 msgid "Failed to load comments"
 msgstr ""
 

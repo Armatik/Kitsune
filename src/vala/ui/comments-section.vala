@@ -15,7 +15,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private Gtk.Image status_icon;
     private Gtk.Label status_label;
     private Gtk.Button retry_button;
-    private Gtk.Button more_button;
+    private Gtk.Adjustment? scroll;
+    private Gdk.FrameClock? pending_frame;
+    private bool retry_append;
+    private Adw.Bin page_footer;
     private Adw.Spinner more_spinner;
     private CommentComposer? composer;
     private Gtk.Label closed_label;
@@ -86,12 +89,14 @@ public class Kitsune.CommentsSection : Gtk.Box {
         more_spinner = new Adw.Spinner () {
             halign = Gtk.Align.CENTER, width_request = 24, height_request = 24, visible = false
         };
-        content.append (more_spinner);
-        more_button = new Gtk.Button.with_label (_("Load more")) {
-            halign = Gtk.Align.CENTER, visible = false, css_classes = { "pill" }
+        // Reserve the spinner's space before reaching the bottom. Adding
+        // height on demand would put it just below the visible viewport.
+        page_footer = new Adw.Bin () {
+            child = more_spinner, height_request = more_spinner.height_request, visible = false
         };
-        more_button.clicked.connect (load_more);
-        content.append (more_button);
+        content.append (page_footer);
+        map.connect (watch_scroll);
+        unmap.connect (unwatch_scroll);
         token_handler = client.transport.notify["token"].connect (on_session_changed);
         account_handler = client.transport.notify["account-pending"].connect (on_session_changed);
         offline_handler = client.transport.notify["offline"].connect (update_offline_state);
@@ -139,10 +144,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
     }
 
     private void retry () {
-        if (client.transport.offline) {
+        if (disposed || request_cancellable != null || client.transport.offline) {
             return;
         }
-        if (list.visible) {
+        if (retry_append) {
+            load_more ();
+        } else if (list.visible) {
             reconcile_first_page ();
         } else {
             refresh ();
@@ -153,7 +160,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
         bool online = !client.transport.offline;
         sign_in.sensitive = online;
         retry_button.sensitive = online;
-        more_button.sensitive = online && has_more && !loading_more && !reconciling;
+        queue_page_check ();
         foreach (var thread in threads.get_values ()) {
             thread.set_offline (!online);
         }
@@ -183,10 +190,10 @@ public class Kitsune.CommentsSection : Gtk.Box {
         clear_list ();
         next_cursor = null;
         has_more = false;
+        page_footer.visible = false;
         loading_more = false;
         more_spinner.visible = false;
-        more_button.visible = false;
-        more_button.label = _("Load more");
+        retry_append = false;
         hide_status ();
         list.visible = false;
         initial_load_pending = !signed_in () || !client.transport.account_pending;
@@ -204,7 +211,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
         loading_more = false;
         reconciling = true;
         more_spinner.visible = false;
-        more_button.sensitive = false;
+        retry_append = false;
         hide_status ();
         spinner.visible = true;
         request_page (this, null);
@@ -320,13 +327,74 @@ public class Kitsune.CommentsSection : Gtk.Box {
         thread.add_reply (comment.id, reply, true);
     }
 
+    private void watch_scroll () {
+        var viewport = get_ancestor (typeof (Gtk.Viewport)) as Gtk.Viewport;
+        if (viewport == null || disposed) {
+            return;
+        }
+        scroll = viewport.vadjustment;
+        scroll.changed.connect (queue_page_check);
+        scroll.value_changed.connect (queue_page_check);
+        queue_page_check ();
+    }
+
+    private void unwatch_scroll () {
+        if (scroll != null) {
+            scroll.changed.disconnect (queue_page_check);
+            scroll.value_changed.disconnect (queue_page_check);
+            scroll = null;
+        }
+        cancel_page_check ();
+    }
+
+    private void cancel_page_check () {
+        if (pending_frame != null) {
+            pending_frame.after_paint.disconnect (check_page);
+            pending_frame = null;
+        }
+    }
+
+    // Check once after layout, when the new rows have changed the scroll
+    // extent. Short pages may need another request even without a scroll.
+    private void queue_page_check () {
+        if (scroll == null || pending_frame != null || disposed || !has_more ||
+            request_cancellable != null || client.transport.offline || status_box.visible) {
+            return;
+        }
+        pending_frame = get_frame_clock ();
+        if (pending_frame != null) {
+            pending_frame.after_paint.connect (check_page);
+            pending_frame.request_phase (Gdk.FrameClockPhase.AFTER_PAINT);
+        }
+    }
+
+    private void check_page () {
+        cancel_page_check ();
+        if (scroll == null || !get_mapped () || status_box.visible || scroll.page_size <= 0) {
+            return;
+        }
+        // A Gtk.Stack can keep its outgoing page mapped during a transition.
+        var stack = get_ancestor (typeof (Gtk.Stack)) as Gtk.Stack;
+        if (stack != null) {
+            var active = stack.visible_child;
+            if (active == null || (active != this && !is_ancestor (active))) {
+                return;
+            }
+        }
+        double remaining = scroll.upper - scroll.value - scroll.page_size;
+        if (remaining <= double.min (160, scroll.page_size / 4)) {
+            load_more ();
+        }
+    }
+
     private void load_more () {
         if (disposed || client.transport.offline || reconciling || loading_more || !has_more || next_cursor == null ||
             consumed_cursors.contains (next_cursor)) {
             return;
         }
         loading_more = true;
-        more_button.sensitive = false;
+        retry_append = false;
+        page_footer.visible = true;
         more_spinner.visible = true;
         hide_status ();
         request_page (this, next_cursor);
@@ -361,7 +429,6 @@ public class Kitsune.CommentsSection : Gtk.Box {
             request_cancellable = null;
             spinner.visible = false;
             more_spinner.visible = false;
-            more_button.label = _("Load more");
             bool appending = loading_more;
             bool preserve_pagination = reconciling && has_loaded_later_pages && page.has_more;
             loading_more = false;
@@ -385,12 +452,12 @@ public class Kitsune.CommentsSection : Gtk.Box {
             }
             if (!preserve_pagination) {
                 next_cursor = page.next_cursor;
-                has_more = page.has_more && next_cursor != null && !consumed_cursors.contains (next_cursor);
+                has_more = page.has_more && next_cursor != null && next_cursor.length > 0 &&
+                    !consumed_cursors.contains (next_cursor);
             }
-            more_button.visible = has_more;
-            more_button.sensitive = has_more && !client.transport.offline;
             list.visible = roots.length > 0;
-            if (roots.length == 0) {
+            page_footer.visible = has_more;
+            if (roots.length == 0 && !has_more) {
                 show_status (_("No comments yet"), false);
             } else {
                 hide_status ();
@@ -398,21 +465,19 @@ public class Kitsune.CommentsSection : Gtk.Box {
             if (initial_load_pending) {
                 initial_load_pending = false;
             }
+            queue_page_check ();
         } catch (GLib.Error error) {
             if (disposed || request_id != generation) {
                 return;
             }
             request_cancellable = null;
-            bool failed_next = loading_more;
+            retry_append = loading_more;
             loading_more = false;
             reconciling = false;
             spinner.visible = false;
             more_spinner.visible = false;
-            more_button.sensitive = has_more && !client.transport.offline;
-            if (failed_next) {
-                more_button.label = _("Retry");
-            }
-            show_status (_("Failed to load comments"), !failed_next);
+            page_footer.visible = false;
+            show_status (_("Failed to load comments"), true);
             if (initial_load_pending) {
                 initial_load_pending = false;
             }
@@ -616,6 +681,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private void cancel_request () {
         // A refresh replaces the request synchronously. Only its final
         // result may tell the release page that loading is complete.
+        cancel_page_check ();
         generation++;
         if (request_cancellable != null) {
             request_cancellable.cancel ();
@@ -628,6 +694,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             return;
         }
         disposed = true;
+        unwatch_scroll ();
         SignalHandler.disconnect (client.transport, token_handler);
         SignalHandler.disconnect (client.transport, account_handler);
         SignalHandler.disconnect (client.transport, offline_handler);

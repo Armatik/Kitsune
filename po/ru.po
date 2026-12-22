@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 11:30+0300\n"
+"POT-Creation-Date: 2026-12-22 11:31+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -555,9 +555,9 @@ msgstr ""
 "Нет подключения к интернету. Приложение работает в ограниченном режиме."
 
 #: src/kitsune/ui/window.blp:272 src/vala/ui/comment-thread.vala:191
-#: src/vala/ui/comments-section.vala:81 src/vala/ui/comments-section.vala:413
-#: src/vala/ui/release-view.vala:1413 src/vala/ui/release-view.vala:1435
-#: src/vala/ui/search-dialog.vala:267 src/vala/ui/widgets/content-grid.vala:117
+#: src/vala/ui/comments-section.vala:84 src/vala/ui/release-view.vala:1413
+#: src/vala/ui/release-view.vala:1435 src/vala/ui/search-dialog.vala:267
+#: src/vala/ui/widgets/content-grid.vala:117
 msgid "Retry"
 msgstr "Повторить"
 
@@ -1245,24 +1245,19 @@ msgstr[2] "Ещё %d ответов"
 msgid "Failed to load replies"
 msgstr "Не удалось загрузить ответы"
 
-#: src/vala/ui/comments-section.vala:53
+#: src/vala/ui/comments-section.vala:56
 msgid "Sign in to comment"
 msgstr "Войти, чтобы комментировать"
 
-#: src/vala/ui/comments-section.vala:59
+#: src/vala/ui/comments-section.vala:62
 msgid "Comments are closed"
 msgstr "Комментарии закрыты"
 
-#: src/vala/ui/comments-section.vala:90 src/vala/ui/comments-section.vala:189
-#: src/vala/ui/comments-section.vala:364
-msgid "Load more"
-msgstr "Загрузить ещё"
-
-#: src/vala/ui/comments-section.vala:394
+#: src/vala/ui/comments-section.vala:461
 msgid "No comments yet"
 msgstr "Комментариев пока нет"
 
-#: src/vala/ui/comments-section.vala:415
+#: src/vala/ui/comments-section.vala:480
 msgid "Failed to load comments"
 msgstr "Не удалось загрузить комментарии"
 
@@ -2008,6 +2003,9 @@ msgstr "Страница профиля на мобильном"
 #: data/net.armatik.Kitsune.metainfo.xml.in:115
 msgid "Navigation sheet on mobile"
 msgstr "Панель навигации на мобильном"
+
+#~ msgid "Load more"
+#~ msgstr "Загрузить ещё"
 
 #~ msgid "Terrible"
 #~ msgstr "Ужасно"
