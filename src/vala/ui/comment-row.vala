@@ -3,111 +3,145 @@
 public class Kitsune.CommentRow : Gtk.Box {
     public signal void reply_requested (Kitsune.CommentRow row, string parent_id, string author);
 
-    private Kitsune.Comment comment;
-    private Kitsune.ApiClient? client;
+    private Comment comment;
+    private ApiClient? client;
     private int release_id;
-    private GLib.Cancellable avatar_cancellable = new GLib.Cancellable ();
-    private GLib.Cancellable? like_cancellable = null;
-    private Gtk.Label? message_label = null;
-    private Gtk.Label? spoiler_label = null;
-    private Gtk.Button? reveal_button = null;
-    private Gtk.Button? like_button = null;
-    private Gtk.Button? reply_button = null;
-    private Gtk.Label? like_error = null;
-    private bool like_in_flight = false;
-    private bool disposed = false;
+    private Cancellable avatar_cancellable = new Cancellable ();
+    private Cancellable? like_cancellable;
+    private Gtk.Box body;
+    private Gtk.Label? timestamp;
+    private DateTime? published;
+    private Gtk.Label? message_label;
+    private Gtk.Button? reveal_button;
+    private Gtk.Button? like_button;
+    private Gtk.Button? reply_button;
+    private Gtk.Label? like_error;
+    private bool disposed;
     private ulong offline_handler;
     private uint64 token_generation;
 
-    public CommentRow (Kitsune.Comment comment, Kitsune.ImageLoader images,
-                       Kitsune.ApiClient? client = null, int release_id = 0) {
+    public CommentRow (Comment comment, ImageLoader images, ApiClient? client = null,
+                       int release_id = 0, bool reply = false) {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 6);
         this.comment = comment;
         this.client = client;
-        token_generation = client == null ? 0 : client.transport.token_generation;
         this.release_id = release_id;
-        margin_top = 12;
-        margin_bottom = 12;
-        margin_start = 12;
-        margin_end = 12;
-
-        var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
-        var avatar = new Adw.Avatar (40, comment.author.nickname, false) {
+        token_generation = client == null ? 0 : client.transport.token_generation;
+        string author = comment.author.nickname.strip () == "" ? _("Unknown author") : comment.author.nickname;
+        var line = new Gtk.Box (Gtk.Orientation.HORIZONTAL, reply ? 8 : 12);
+        var avatar = new Adw.Avatar (reply ? 28 : 36, author, true) {
             valign = Gtk.Align.START
         };
-        header.append (avatar);
-        var author = new Gtk.Label (comment.author.nickname) {
-            halign = Gtk.Align.START,
-            hexpand = true,
-            use_markup = false,
-            css_classes = { "heading" }
-        };
-        header.append (author);
-        append (header);
+        line.append (avatar);
+        body = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) { hexpand = true };
+        line.append (body);
+        append (line);
 
-        if (comment.is_tombstone) {
-            append (new Gtk.Label (_("Comment deleted")) {
-                halign = Gtk.Align.START,
-                use_markup = false,
-                wrap = true,
-                css_classes = { "dim-label" }
+        var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+        header.append (new Gtk.Label (author) {
+            hexpand = true, xalign = 0, ellipsize = Pango.EllipsizeMode.END,
+            tooltip_text = author, css_classes = { "heading" }
+        });
+        if (comment.created_at.length > 0) {
+            var date = new DateTime.from_iso8601 (comment.created_at, null);
+            if (date != null) {
+                published = date.to_local ();
+                timestamp = new Gtk.Label (published.format ("%x %H:%M")) {
+                    tooltip_text = published.format ("%c"), css_classes = { "dim-label", "caption" }
+                };
+                header.append (timestamp);
+            }
+        }
+        body.append (header);
+
+        if (comment.is_tombstone || comment.is_spoiler_by_moderator) {
+            body.append (new Gtk.Label (comment.is_tombstone ? _("Comment deleted") : _("Hidden by moderator")) {
+                xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, css_classes = { "dim-label" }
             });
         } else if (comment.is_spoiler) {
-            spoiler_label = new Gtk.Label (comment.is_spoiler_by_moderator
-                ? _("Hidden by moderator") : _("Spoiler")) {
-                halign = Gtk.Align.START,
-                use_markup = false,
-                css_classes = { "dim-label" }
+            reveal_button = new Gtk.Button.with_label (_("Show spoiler")) {
+                halign = Gtk.Align.START, css_classes = { "flat", "accent" }
             };
-            append (spoiler_label);
-            if (!comment.is_spoiler_by_moderator) {
-                reveal_button = new Gtk.Button.with_label (_("Show spoiler")) {
-                    halign = Gtk.Align.START,
-                    css_classes = { "flat" }
-                };
-                reveal_button.clicked.connect (reveal_spoiler);
-                append (reveal_button);
-            }
+            reveal_button.clicked.connect (toggle_spoiler);
+            body.append (reveal_button);
         } else {
-            message_label = new Gtk.Label (comment.message) {
-                halign = Gtk.Align.START,
-                xalign = 0,
-                use_markup = false,
-                wrap = true,
-                selectable = true
-            };
-            append (message_label);
+            message_label = message_widget ();
+            body.append (message_label);
         }
-
-        if (!comment.is_tombstone && current_session ()) {
-            var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            like_button = new Gtk.Button.with_label (like_text ()) {
-                halign = Gtk.Align.START,
-                css_classes = { "flat" }
-            };
-            like_button.clicked.connect (toggle_like);
-            actions.append (like_button);
-            reply_button = new Gtk.Button.with_label (_("Reply")) {
-                css_classes = { "flat" }
-            };
-            reply_button.clicked.connect (request_reply);
-            actions.append (reply_button);
-            append (actions);
-            like_error = new Gtk.Label ("") {
-                visible = false,
-                use_markup = false,
-                css_classes = { "dim-label" }
-            };
-            append (like_error);
+        if (!comment.is_tombstone && !comment.is_spoiler_by_moderator) {
+            if (current_session ()) {
+                build_actions ();
+            } else if (comment.likes_count > 0) {
+                body.append (new Gtk.Label ("♡ %d".printf (comment.likes_count)) {
+                    xalign = 0, css_classes = { "dim-label", "numeric" }
+                });
+            }
         }
-
         if (!comment.is_tombstone && comment.author.avatar_thumbnail != null) {
             load_avatar.begin (images, comment.author.avatar_thumbnail, avatar, avatar_cancellable);
         }
-        if (client != null) {
-            offline_handler = client.transport.notify["offline"].connect (update_action_sensitivity);
-        }
+    }
+
+    private Gtk.Label message_widget () {
+        // Let Pango break long URLs without displaying inserted hyphens
+        // or modifying the selectable text.
+        var attrs = new Pango.AttrList ();
+        attrs.insert (Pango.attr_insert_hyphens_new (false));
+        return new Gtk.Label (comment.message) {
+            attributes = attrs, xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
+            selectable = true, use_markup = false
+        };
+    }
+
+    private void build_actions () {
+        var actions = new Adw.WrapBox () { child_spacing = 4 };
+        like_button = new Gtk.Button () {
+            css_classes = { "flat", "numeric" }, accessible_role = Gtk.AccessibleRole.TOGGLE_BUTTON
+        };
+        render_like ();
+        like_button.clicked.connect (toggle_like);
+        actions.append (like_button);
+        reply_button = new Gtk.Button.with_label (_("Reply")) { css_classes = { "flat" } };
+        reply_button.clicked.connect (request_reply);
+        actions.append (reply_button);
+        body.append (actions);
+        like_error = new Gtk.Label ("") {
+            visible = false, xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
+            css_classes = { "error" }
+        };
+        body.append (like_error);
+        offline_handler = client.transport.notify["offline"].connect (update_action_sensitivity);
         update_action_sensitivity ();
+    }
+
+    internal void set_narrow (bool narrow) {
+        if (timestamp == null) {
+            return;
+        }
+        if (!narrow) {
+            timestamp.label = published.format ("%x %H:%M");
+            return;
+        }
+        var now = new DateTime.now_local ();
+        if (published.get_year () != now.get_year ()) {
+            timestamp.label = published.format ("%x");
+        } else if (published.get_day_of_year () == now.get_day_of_year ()) {
+            timestamp.label = published.format ("%H:%M");
+        } else {
+            timestamp.label = published.format ("%e %b").strip ();
+        }
+    }
+
+    internal void set_closed (bool closed) {
+        if (reply_button != null) {
+            reply_button.visible = !closed;
+        }
+    }
+
+    internal void focus_reply () {
+        if (reply_button != null) {
+            reply_button.grab_focus ();
+        }
     }
 
     private bool current_session () {
@@ -120,39 +154,44 @@ public class Kitsune.CommentRow : Gtk.Box {
     }
 
     private void request_reply () {
-        if (current_session () && !client.transport.offline) {
+        if (current_session () && reply_button.visible && !client.transport.offline) {
             reply_requested (this, comment.id, comment.author.nickname);
         }
     }
 
     private void update_action_sensitivity () {
         bool available = current_session () && !client.transport.offline;
-        if (like_button != null) {
-            like_button.sensitive = available && !like_in_flight;
-        }
-        if (reply_button != null) {
-            reply_button.sensitive = available;
-        }
+        like_button.sensitive = available && like_cancellable == null;
+        reply_button.sensitive = available;
     }
 
-    private string like_text () {
-        return "%s %d".printf (comment.is_liked ? "♥" : "♡", comment.likes_count);
+    private void render_like () {
+        bool liked = comment.is_liked;
+        like_button.label = "%s %d".printf (liked ? "♥" : "♡", comment.likes_count);
+        like_button.tooltip_text = liked ? _("Remove like") : _("Like");
+        like_button.update_property (Gtk.AccessibleProperty.LABEL,
+            "%s, %d".printf (like_button.tooltip_text, comment.likes_count));
+        like_button.update_state (Gtk.AccessibleState.PRESSED,
+            liked ? Gtk.AccessibleTristate.TRUE : Gtk.AccessibleTristate.FALSE);
+        if (liked) {
+            like_button.add_css_class ("accent");
+        } else {
+            like_button.remove_css_class ("accent");
+        }
     }
 
     private void toggle_like () {
-        if (!current_session () || like_in_flight || client.transport.offline) {
+        if (!current_session () || like_cancellable != null || client.transport.offline) {
             return;
         }
         bool old_liked = comment.is_liked;
         int old_count = comment.likes_count;
-        bool liked = !old_liked;
-        comment.is_liked = liked;
-        comment.likes_count = int.max (0, old_count + (liked ? 1 : -1));
-        like_button.label = like_text ();
+        comment.is_liked = !old_liked;
+        comment.likes_count = (int) ((int64) old_count + (old_liked ? -1 : 1)).clamp (0, int.MAX);
+        render_like ();
         like_button.sensitive = false;
         like_error.visible = false;
-        like_in_flight = true;
-        var cancellable = new GLib.Cancellable ();
+        var cancellable = new Cancellable ();
         like_cancellable = cancellable;
         send_like (this, cancellable, old_liked, old_count);
     }
@@ -168,48 +207,43 @@ public class Kitsune.CommentRow : Gtk.Box {
             row.like_cancellable = null;
             try {
                 row.client.set_comment_liked.end (result);
-                row.like_in_flight = false;
-                row.update_action_sensitivity ();
-            } catch (Kitsune.ApiError error) {
+            } catch (ApiError error) {
                 row.comment.is_liked = old_liked;
                 row.comment.likes_count = old_count;
-                row.like_button.label = row.like_text ();
-                row.like_in_flight = false;
-                row.update_action_sensitivity ();
-                if (error.code != Kitsune.ApiError.CANCELLED) {
+                row.render_like ();
+                if (error.code != ApiError.CANCELLED) {
                     row.like_error.label = _("Failed to update like");
                     row.like_error.visible = true;
+                    row.like_error.announce (row.like_error.label, Gtk.AccessibleAnnouncementPriority.MEDIUM);
                 }
             }
+            row.update_action_sensitivity ();
         });
     }
 
-    public void reveal_spoiler () {
-        if (disposed || !comment.is_spoiler || comment.is_spoiler_by_moderator ||
-            message_label != null) {
-            return;
+    private void toggle_spoiler () {
+        if (message_label == null) {
+            reveal_spoiler ();
+        } else {
+            body.remove (message_label);
+            message_label = null;
+            reveal_button.label = _("Show spoiler");
         }
-        if (spoiler_label != null) {
-            remove (spoiler_label);
-            spoiler_label = null;
-        }
-        if (reveal_button != null) {
-            remove (reveal_button);
-            reveal_button = null;
-        }
-        message_label = new Gtk.Label (comment.message) {
-            halign = Gtk.Align.START,
-            xalign = 0,
-            use_markup = false,
-            wrap = true,
-            selectable = true
-        };
-        append (message_label);
     }
 
-    private static async void load_avatar (Kitsune.ImageLoader images, string url,
-                                            Adw.Avatar avatar, GLib.Cancellable cancellable) {
-        var avatar_ref = GLib.WeakRef (avatar);
+    public void reveal_spoiler () {
+        if (disposed || reveal_button == null || message_label != null) {
+            return;
+        }
+        // Keep the content before the actions. Hidden text is absent from the accessible tree.
+        message_label = message_widget ();
+        body.insert_child_after (message_label, reveal_button.get_prev_sibling ());
+        reveal_button.label = _("Hide spoiler");
+    }
+
+    private static async void load_avatar (ImageLoader images, string url,
+                                            Adw.Avatar avatar, Cancellable cancellable) {
+        var avatar_ref = WeakRef (avatar);
         var texture = yield images.load_with (url, cancellable);
         var target = avatar_ref.get () as Adw.Avatar;
         if (target != null && texture != null && !cancellable.is_cancelled ()) {
@@ -218,6 +252,7 @@ public class Kitsune.CommentRow : Gtk.Box {
     }
 
     public void cancel_pending () {
+        avatar_cancellable.cancel ();
         if (like_cancellable != null) {
             like_cancellable.cancel ();
             like_cancellable = null;
@@ -230,10 +265,9 @@ public class Kitsune.CommentRow : Gtk.Box {
         }
         disposed = true;
         if (offline_handler != 0) {
-            GLib.SignalHandler.disconnect (client.transport, offline_handler);
+            SignalHandler.disconnect (client.transport, offline_handler);
             offline_handler = 0;
         }
-        avatar_cancellable.cancel ();
         cancel_pending ();
         base.dispose ();
     }

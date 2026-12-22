@@ -180,6 +180,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         comments_page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         comments_section = new Kitsune.CommentsSection (client, release.id, image_loader);
         comments_section.comments_count_changed.connect (on_comments_count_changed);
+        comments_section.login_requested.connect (forward_login_request);
         comments_section.set_closed (release.is_comments_closed);
         comments_page.append (comments_section);
         tabs_stack.add_titled (comments_page, "comments", _("Comments"));
@@ -200,7 +201,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         own_rating_control = new OwnRatingControl (client, release, image_loader,
             library == null ? null : library.rating_history);
         connect_own_rating_toast (own_rating_control, this);
-        connect_own_rating_login (own_rating_control, this);
+        own_rating_control.login_requested.connect (forward_login_request);
         connect_own_rating_release (own_rating_control, this);
         rating_summary.append (rating_section);
         rating_summary.append (own_rating_control);
@@ -596,14 +597,10 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         });
     }
 
-    private static void connect_own_rating_login (OwnRatingControl control, ReleaseView view) {
-        var weak_view = GLib.WeakRef (view);
-        control.login_requested.connect (() => {
-            var target = weak_view.get () as ReleaseView;
-            if (target != null && !target.disposed) {
-                target.login_requested ();
-            }
-        });
+    private void forward_login_request () {
+        if (!disposed) {
+            login_requested ();
+        }
     }
 
     private static void connect_own_rating_release (OwnRatingControl control, ReleaseView view) {

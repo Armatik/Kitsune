@@ -631,6 +631,29 @@ private void test_comments_tab_count_order_and_closed_state () {
     window.destroy ();
 }
 
+private void test_guest_can_sign_in_from_comments () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.fail_release = true;
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view, 390);
+    int requests = 0;
+    view.login_requested.connect (() => { requests++; });
+    var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    tabs.active_name = "comments";
+    var section = find_descendant (view, typeof (Kitsune.CommentsSection)) as Kitsune.CommentsSection;
+    var label = find_label (section, "Sign in to comment");
+    var button = label.get_ancestor (typeof (Gtk.Button)) as Gtk.Button;
+    assert (spin_until (() => button.get_mapped () && button.sensitive));
+    button.clicked ();
+    assert (requests == 1);
+    section.set_closed (true);
+    assert (!button.visible);
+    button.clicked ();
+    assert (requests == 1);
+    window.destroy ();
+}
+
 private void test_comments_tab_refreshes_positive_and_zero_counts () {
     var endpoints = new ReleaseEndpoints ();
     endpoints.fail_release = true;
@@ -1720,6 +1743,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);
     Test.add_func ("/release-view/comments-tab", test_comments_tab_count_order_and_closed_state);
+    Test.add_func ("/release-view/guest-comment-login", test_guest_can_sign_in_from_comments);
     Test.add_func ("/release-view/comments-tab-refresh-count", test_comments_tab_refreshes_positive_and_zero_counts);
     Test.add_func ("/release-view/comments-tab-preserve", test_comments_tab_survives_late_release_sections);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);

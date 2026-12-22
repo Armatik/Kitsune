@@ -10,6 +10,7 @@ private class CommentsEndpoints : Object {
     internal string replies_next_page = "";
     internal bool fail_first = false;
     internal bool fail_next_once = false;
+    internal bool fail_replies_next_once = false;
     internal bool delay_page = false;
     internal bool delay_avatar = false;
     internal bool delay_replies = false;
@@ -182,6 +183,11 @@ private class CommentsEndpoints : Object {
         if (path == "/anime/releases/42/comments/root-uuid/replies") {
             if (query != null && query.lookup ("cursor") == "replies-cursor") {
                 replies_next_requests++;
+                if (fail_replies_next_once) {
+                    fail_replies_next_once = false;
+                    message.set_status (500, null);
+                    return;
+                }
                 message.set_status (200, null);
                 message.set_response ("application/json", Soup.MemoryUse.COPY, replies_next_page.data);
                 return;
@@ -272,10 +278,10 @@ private Gtk.ListBox? comments_list (Gtk.Widget root) {
     return null;
 }
 
-private int list_length (Gtk.ListBox list) {
-    int count = 0;
-    for (var row = list.get_first_child (); row != null; row = row.get_next_sibling ()) {
-        count++;
+private int comment_count (Gtk.Widget widget) {
+    int count = (widget is Kitsune.CommentRow) ? 1 : 0;
+    for (var child = widget.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        count += comment_count (child);
     }
     return count;
 }
@@ -366,7 +372,7 @@ private void test_loading_empty_and_composer () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (find_type (section, typeof (Adw.Spinner)) != null);
-    assert (find_type (section, typeof (Adw.EntryRow)) == null);
+    assert (comment_input (section) == null);
     assert (has_text (section, "Sign in to comment"));
     assert (comments_list (section) != null);
     assert (comments_list (section).show_separators);
@@ -395,7 +401,7 @@ private void test_roots_replies_order_and_markup () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => has_text (section, "second root")));
-    assert (list_length (comments_list (section)) == 5);
+    assert (comment_count (comments_list (section)) == 5);
     assert (has_text (section, "<b>first & root</b>"));
     assert (!has_text (section, "must stay hidden"));
     var first = find_label_widget (section, "<b>first & root</b>");
@@ -442,18 +448,18 @@ private void test_cursor_in_flight_guard_and_reply_loading () {
     assert (endpoints.next_requests == 1);
     assert (text_occurrences (section, "root") == 1);
     assert (text_occurrences (section, "second root") == 1);
-    assert (list_length (comments_list (section)) == 3);
+    assert (comment_count (comments_list (section)) == 3);
     more.clicked ();
     spin_for (20);
     assert (endpoints.next_requests == 1);
-    assert (list_length (comments_list (section)) == 3);
-    var replies = find_button_widget (section, "Show replies");
+    assert (comment_count (comments_list (section)) == 3);
+    var replies = find_button_widget (section, "4 more replies");
     assert (replies != null);
     replies.clicked ();
     assert (spin_until (() => endpoints.replies_requests == 1 && has_text (section, "loaded reply")));
     assert (text_occurrences (section, "embedded reply") == 1);
     assert (text_occurrences (section, "loaded reply") == 1);
-    assert (list_length (comments_list (section)) == 4);
+    assert (comment_count (comments_list (section)) == 4);
     section.dispose ();
 }
 
@@ -489,14 +495,16 @@ private void test_spoilers () {
     var images = test_images (new CommentsEndpoints ());
     var ordinary = comment_from_json ("{\"id\":\"spoiler\",\"message\":\"ordinary secret\",\"is_spoiler\":true,\"is_spoiler_by_moderator\":false,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]}");
     var row = new Kitsune.CommentRow (ordinary, images);
-    assert (has_text (row, "Spoiler"));
     assert (!has_text (row, "ordinary secret"));
     var reveal = find_button_widget (row, "Show spoiler");
     assert (reveal != null);
     reveal.clicked ();
     assert (has_text (row, "ordinary secret"));
-    assert (!has_text (row, "Spoiler"));
+    assert (reveal.label == "Hide spoiler");
     row.reveal_spoiler ();
+    assert (text_occurrences (row, "ordinary secret") == 1);
+    reveal.clicked ();
+    assert (reveal.label == "Show spoiler" && !has_text (row, "ordinary secret"));
 
     var moderated = comment_from_json ("{\"id\":\"moderated\",\"message\":\"moderated secret\",\"is_spoiler\":true,\"is_spoiler_by_moderator\":true,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]}");
     var hidden = new Kitsune.CommentRow (moderated, images);
@@ -504,6 +512,12 @@ private void test_spoilers () {
     assert (find_button_widget (hidden, "Show spoiler") == null);
     hidden.reveal_spoiler ();
     assert (!has_text (hidden, "moderated secret"));
+    moderated.is_spoiler = false;
+    var restricted = new Kitsune.CommentRow (moderated, images);
+    assert (!has_text (restricted, "moderated secret"));
+    restricted.reveal_spoiler ();
+    assert (!has_text (restricted, "moderated secret"));
+    restricted.dispose ();
     row.dispose ();
     hidden.dispose ();
 }
@@ -516,8 +530,8 @@ private void test_closed_state () {
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     section.set_closed (true);
     assert (spin_until (() => has_text (section, "Comments are closed")));
-    var composer = find_type (section, typeof (Adw.EntryRow)) as Adw.EntryRow;
-    assert (!composer.sensitive);
+    var composer = find_type (section, typeof (Kitsune.CommentComposer));
+    assert (!composer.visible && !comment_input (section).sensitive);
     section.dispose ();
 }
 
@@ -546,10 +560,10 @@ private void test_dispose_cancels_delayed_replies () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     Kitsune.CommentsSection? section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => {
-        var button = find_button_widget (section, "Show replies");
+        var button = find_button_widget (section, "1 more reply");
         return button != null && button.sensitive;
     }));
-    find_button_widget (section, "Show replies").clicked ();
+    find_button_widget (section, "1 more reply").clicked ();
     assert (spin_until (() => endpoints.replies_pending));
     var weak = GLib.WeakRef (section);
     section.dispose ();
@@ -589,13 +603,12 @@ private Gtk.CheckButton? find_check_button (Gtk.Widget root, string text) {
     return null;
 }
 
-private Adw.EntryRow? find_entry_row (Gtk.Widget root, string title) {
-    var entry = root as Adw.EntryRow;
-    if (entry != null && entry.title == title) {
-        return entry;
+private Gtk.TextView? comment_input (Gtk.Widget root, bool reply = false) {
+    if (root is Gtk.TextView && (root.get_ancestor (typeof (Kitsune.CommentRow)) != null) == reply) {
+        return (Gtk.TextView) root;
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
-        var found = find_entry_row (child, title);
+        var found = comment_input (child, reply);
         if (found != null) {
             return found;
         }
@@ -617,9 +630,9 @@ private void test_authenticated_submit_spoiler_double_click_and_reconcile () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    var entry = find_entry_row (section, "Write a comment");
+    var entry = comment_input (section);
     assert (entry != null);
-    entry.text = "  original text  ";
+    entry.buffer.text = "  original text  ";
     var spoiler = find_check_button (section, "Spoiler");
     assert (spoiler != null);
     spoiler.active = true;
@@ -670,7 +683,7 @@ private void test_reconcile_applies_order_and_returned_comment_data () {
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => has_text (section, "existing old")));
-    find_entry_row (section, "Write a comment").text = "new comment";
+    comment_input (section).buffer.text = "new comment";
     find_button_widget (section, "Send").clicked ();
     assert (spin_until (() => endpoints.page_requests == 2 && has_text (section, "server updated")));
     assert (!has_text (section, "optimistic message"));
@@ -692,7 +705,7 @@ private void test_reconcile_retains_absent_optimistic_root () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    find_entry_row (section, "Write a comment").text = "new comment";
+    comment_input (section).buffer.text = "new comment";
     find_button_widget (section, "Send").clicked ();
     assert (spin_until (() => endpoints.page_requests == 2 && has_text (section, "from server")));
     assert (has_text (section, "still pending"));
@@ -707,8 +720,8 @@ private void test_empty_comment_is_local () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    var entry = find_entry_row (section, "Write a comment");
-    entry.text = " \n\t ";
+    var entry = comment_input (section);
+    entry.buffer.text = " \n\t ";
     find_button_widget (section, "Send").clicked ();
     spin_for (20);
     assert (endpoints.create_requests == 0);
@@ -726,9 +739,9 @@ private void test_reply_uses_parent_and_deduplicates_reconcile () {
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => find_button_widget (section, "Reply") != null));
     find_button_widget (section, "Reply").clicked ();
-    var reply = find_entry_row (section, "Reply to Alice");
-    assert (reply != null);
-    reply.text = "reply text";
+    var reply = comment_input (section, true);
+    assert (reply != null && has_text (section, "Reply to Alice"));
+    reply.buffer.text = "reply text";
     find_button_widget (section, "Send reply").clicked ();
     assert (spin_until (() => endpoints.create_requests == 1 && has_text (section, "server reply updated")));
     assert (spin_until (() => endpoints.page_requests == 2));
@@ -751,11 +764,11 @@ private void assert_submit_error (uint status) {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    var entry = find_entry_row (section, "Write a comment");
-    entry.text = "keep me";
+    var entry = comment_input (section);
+    entry.buffer.text = "keep me";
     find_button_widget (section, "Send").clicked ();
     assert (spin_until (() => has_text (section, "Failed to post comment")));
-    assert (entry.text == "keep me");
+    assert (entry.buffer.text == "keep me");
     assert (find_button_widget (section, "Send").sensitive);
     section.dispose ();
 }
@@ -801,17 +814,17 @@ private void test_offline_disables_mutations_and_loading_but_not_spoilers () {
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => {
         var more = find_button_widget (section, "Load more");
-        var replies = find_button_widget (section, "Show replies");
+        var replies = find_button_widget (section, "1 more reply");
         return more != null && more.sensitive && replies != null && replies.sensitive;
     }));
-    var entry = find_entry_row (section, "Write a comment");
+    var entry = comment_input (section);
     var spoiler = find_check_button (section, "Spoiler");
     var send = find_button_widget (section, "Send");
     var like = find_button_widget (section, "♡ 2");
     var reply = find_button_widget (section, "Reply");
     var more = find_button_widget (section, "Load more");
-    var replies = find_button_widget (section, "Show replies");
-    entry.text = "keep this draft";
+    var replies = find_button_widget (section, "1 more reply");
+    entry.buffer.text = "keep this draft";
     spoiler.active = true;
 
     comments_set_offline (endpoints, transport, true);
@@ -826,8 +839,8 @@ private void test_offline_disables_mutations_and_loading_but_not_spoilers () {
     spin_for (30);
     assert (endpoints.create_requests == 0 && endpoints.like_requests == 0);
     assert (endpoints.next_requests == 0 && endpoints.replies_requests == 0);
-    assert (find_entry_row (section, "Reply to Alice") == null);
-    assert (entry.text == "keep this draft" && spoiler.active);
+    assert (comment_input (section, true) == null);
+    assert (entry.buffer.text == "keep this draft" && spoiler.active);
 
     var hidden_comment = comment_from_json ("{\"id\":\"spoiler\",\"message\":\"local secret\",\"is_spoiler\":true,\"is_spoiler_by_moderator\":false,\"author\":{\"nickname\":\"Alice\"},\"replies\":[]}");
     var hidden = new Kitsune.CommentRow (hidden_comment, test_images (endpoints), client, 42);
@@ -852,7 +865,7 @@ private void test_dispose_cancels_delayed_create () {
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     client.transport.token = "fixture-token";
     Kitsune.CommentsSection? section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    find_entry_row (section, "Write a comment").text = "message";
+    comment_input (section).buffer.text = "message";
     find_button_widget (section, "Send").clicked ();
     assert (spin_until (() => endpoints.create_pending));
     var weak = GLib.WeakRef (section);
@@ -877,8 +890,8 @@ private void test_replies_automatically_load_cursor_pages_with_dedup () {
 """;
     var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
-    assert (spin_until (() => find_button_widget (section, "Show replies") != null));
-    find_button_widget (section, "Show replies").clicked ();
+    assert (spin_until (() => find_button_widget (section, "3 more replies") != null));
+    find_button_widget (section, "3 more replies").clicked ();
     assert (spin_until (() => endpoints.replies_next_requests == 1 && has_text (section, "reply two")));
     assert (endpoints.replies_requests == 1);
     assert (text_occurrences (section, "embedded") == 1);
@@ -929,7 +942,7 @@ private void test_reconcile_retains_later_roots_and_next_cursor () {
     }));
     find_button_widget (section, "Load more").clicked ();
     assert (spin_until (() => endpoints.next_requests == 1 && has_text (section, "second root")));
-    find_entry_row (section, "Write a comment").text = "new root";
+    comment_input (section).buffer.text = "new root";
     find_button_widget (section, "Send").clicked ();
     assert (spin_until (() => endpoints.page_requests == 3 && has_text (section, "created root")));
     assert (has_text (section, "first root"));
@@ -956,24 +969,24 @@ private void test_account_switch_drops_private_drafts_and_stale_actions () {
         assert (spin_until (() => find_button_widget (section, "Reply") != null));
         var old_send = find_button_widget (section, "Send");
         var old_like = find_button_widget (section, "♡ 0");
-        find_entry_row (section, "Write a comment").text = "old draft";
+        comment_input (section).buffer.text = "old draft";
         find_button_widget (section, "Reply").clicked ();
-        find_entry_row (section, "Reply to Alice").text = "old reply";
+        comment_input (section, true).buffer.text = "old reply";
         var old_reply = find_button_widget (section, "Send reply");
 
         transport.token = null;
         bool guest = has_text (section, "Sign in to comment") &&
-            find_entry_row (section, "Write a comment") == null &&
-            find_entry_row (section, "Reply to Alice") == null;
+            comment_input (section) == null &&
+            comment_input (section, true) == null;
         transport.token = "second";
         old_send.clicked ();
         old_reply.clicked ();
         old_like.clicked ();
         assert (spin_until (() => transport.scheduler.active == 0 && transport.scheduler.queued == 0));
-        var current = find_entry_row (section, "Write a comment");
+        var current = comment_input (section);
         assert (endpoints.create_requests == 0 && endpoints.like_requests == 0);
-        assert (guest && current != null && current.text == "");
-        assert (find_entry_row (section, "Reply to Alice") == null);
+        assert (guest && current != null && current.buffer.text == "");
+        assert (comment_input (section, true) == null);
         section.dispose ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
@@ -992,22 +1005,22 @@ private void test_pending_account_cancels_old_mutations () {
         var client = new Kitsune.ApiClient (transport);
         var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
         assert (spin_until (() => find_button_widget (section, "Reply") != null));
-        find_entry_row (section, "Write a comment").text = "old draft";
+        comment_input (section).buffer.text = "old draft";
         find_button_widget (section, "Send").clicked ();
         find_button_widget (section, "♡ 0").clicked ();
         assert (spin_until (() => endpoints.create_pending && endpoints.like_pending));
         transport.set ("account-pending", true);
         assert (spin_until (() => transport.scheduler.active == 0 && transport.scheduler.queued == 0));
-        assert (find_entry_row (section, "Write a comment") == null);
+        assert (comment_input (section) == null);
         endpoints.release_create ();
         endpoints.release_like ();
         transport.token = "second";
-        assert (find_entry_row (section, "Write a comment") == null);
+        assert (comment_input (section) == null);
         endpoints.first_page = one_page ("root-uuid", "new page");
         transport.set ("account-pending", false);
         assert (spin_until (() => has_text (section, "new page")));
         assert (find_button_widget (section, "♡ 0") != null);
-        assert (find_entry_row (section, "Write a comment").text == "");
+        assert (comment_input (section).buffer.text == "");
         assert (!has_text (section, "old draft"));
         assert (endpoints.create_requests == 1 && endpoints.like_requests == 1);
         section.dispose ();
@@ -1026,8 +1039,8 @@ private void test_reconnect_does_not_enable_pending_replies () {
         endpoints.delay_replies = true;
         var transport = new Kitsune.ApiTransport (endpoints.base_url);
         var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
-        assert (spin_until (() => find_button_widget (section, "Show replies") != null));
-        var replies = find_button_widget (section, "Show replies");
+        assert (spin_until (() => find_button_widget (section, "1 more reply") != null));
+        var replies = find_button_widget (section, "1 more reply");
         replies.clicked ();
         assert (spin_until (() => endpoints.replies_pending));
         assert (!replies.sensitive);
@@ -1052,9 +1065,9 @@ private void test_authenticated_rows_and_section_are_released () {
         var transport = new Kitsune.ApiTransport (endpoints.base_url);
         transport.token = "fixture";
         var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
-        assert (spin_until (() => find_button_widget (section, "Show replies") != null));
+        assert (spin_until (() => find_button_widget (section, "1 more reply") != null));
         var row_ref = WeakRef (find_type (section, typeof (Kitsune.CommentRow)));
-        var button_ref = WeakRef (find_button_widget (section, "Show replies"));
+        var button_ref = WeakRef (find_button_widget (section, "1 more reply"));
         var section_ref = WeakRef (section);
         endpoints.first_page = empty_page ();
         section.refresh ();
@@ -1062,6 +1075,206 @@ private void test_authenticated_rows_and_section_are_released () {
         section = null;
         assert (spin_until (() => row_ref.get () == null && button_ref.get () == null &&
             section_ref.get () == null));
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_nested_reply_stays_in_its_thread () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = """
+        {"data":[{"id":"root-uuid","message":"original","replies_count":3,"author":{"nickname":"Alice"},
+            "replies":[{"id":"first","message":"one"},{"id":"second","message":"two"},
+            {"id":"third","message":"third reply","author":{"nickname":"Bob"}}]}],
+            "meta":{"next":null,"has_more":false,"comments_count":4}}
+        """;
+        endpoints.returned_comment = returned_comment ("new", "fourth reply", "third");
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        assert (spin_until (() => has_text (section, "third reply")));
+        var row = find_label_widget (section, "third reply").get_ancestor (typeof (Kitsune.CommentRow));
+        find_button_widget (row, "Reply").clicked ();
+        assert (has_text (row, "Reply to Bob"));
+        comment_input (row, true).buffer.text = "fourth reply";
+        find_button_widget (row, "Send reply").clicked ();
+        // The list GET still returns only the previous three embedded replies.
+        assert (spin_until (() => endpoints.page_requests == 2 && transport.scheduler.active == 0));
+        assert (text_occurrences (section, "fourth reply") == 1 && comment_input (section, true) == null);
+        var root = find_label_widget (section, "original").get_ancestor (typeof (Gtk.ListBoxRow));
+        assert (find_label_widget (section, "fourth reply").is_ancestor (root));
+        var parser = new Json.Parser ();
+        parser.load_from_data (endpoints.request_body, -1);
+        assert (parser.get_root ().get_object ().get_string_member ("parent_id") == "third");
+        section.dispose ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_guest_login_and_initial_load () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "first").replace (
+            "\"next\":null,\"has_more\":false", "\"next\":\"next-cursor\",\"has_more\":true");
+        endpoints.next_page = one_page ("second", "second");
+        endpoints.delay_page = true;
+        var transport = new Kitsune.ApiTransport (endpoints.base_url);
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        int logins = 0;
+        int notifications = 0;
+        section.login_requested.connect (() => { logins++; });
+        section.notify["initial-load-pending"].connect (() => { notifications++; });
+        assert (section.initial_load_pending && spin_until (() => endpoints.page_pending));
+        var login = find_label_widget (section, "Sign in to comment").get_ancestor (typeof (Gtk.Button)) as Gtk.Button;
+        assert (login != null && login.visible);
+        login.clicked ();
+        section.set_closed (true);
+        login.clicked ();
+        assert (!login.visible && logins == 1 && endpoints.create_requests == 0);
+        section.set_closed (false);
+        endpoints.release_page ();
+        assert (spin_until (() => !section.initial_load_pending && has_text (section, "first")));
+        assert (notifications == 1);
+        find_button_widget (section, "Load more").clicked ();
+        assert (spin_until (() => has_text (section, "second")));
+        assert (notifications == 1 && !section.initial_load_pending);
+        endpoints.fail_first = true;
+        section.refresh ();
+        assert (section.initial_load_pending);
+        assert (spin_until (() => !section.initial_load_pending && has_text (section, "Failed to load comments")));
+        transport.token = "fixture-token";
+        assert (section.initial_load_pending);
+        transport.set ("account-pending", true);
+        assert (!section.initial_load_pending && !login.visible && comment_input (section) == null);
+        section.dispose ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private bool editor_key (Gtk.Widget widget, uint key, Gdk.ModifierType state = 0) {
+    var controllers = widget.observe_controllers ();
+    for (uint index = 0; index < controllers.get_n_items (); index++) {
+        var keys = controllers.get_item (index) as Gtk.EventControllerKey;
+        if (keys != null && keys.propagation_phase == Gtk.PropagationPhase.CAPTURE) {
+            bool handled;
+            Signal.emit_by_name (keys, "key-pressed", key, 0, state, out handled);
+            return handled;
+        }
+    }
+    assert_not_reached ();
+}
+
+private void test_multiline_draft_and_reply_dismissal () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "first version");
+        endpoints.returned_comment = returned_comment ("created", "sent");
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        var window = new Gtk.Window () {
+            default_width = 360, default_height = 660, child = new Gtk.ScrolledWindow () { child = section }
+        };
+        section.set_narrow (true);
+        window.present ();
+        assert (spin_until (() => section.get_mapped () && has_text (section, "first version")));
+        var main = comment_input (section);
+        var send = find_button_widget (section, "Send");
+        assert (!send.sensitive && !main.accepts_tab);
+        string text = "  First line\nSecond line\nThird line\nFourth line  ";
+        main.buffer.text = text;
+        var area = main.get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+        assert (spin_until (() => area.get_height () > 56 && send.sensitive));
+        assert (!editor_key (main, Gdk.Key.Return));
+        find_button_widget (section, "Reply").clicked ();
+        var reply = comment_input (section, true);
+        assert (reply != null && spin_until (() => window.get_focus () == reply));
+        reply.buffer.text = "private\nreply";
+        var reply_box = reply.get_ancestor (typeof (Kitsune.CommentComposer));
+        var spoiler = find_check_button (reply_box, "Spoiler");
+        spoiler.active = true;
+        endpoints.first_page = one_page ("root-uuid", "fresh text");
+        section.refresh ();
+        assert (spin_until (() => has_text (section, "fresh text")));
+        assert (main.buffer.text == text && comment_input (section, true) == reply);
+        assert (reply.buffer.text == "private\nreply" && spoiler.active);
+        var cancel = find_type (reply_box, typeof (Gtk.Button)) as Gtk.Button;
+        assert (cancel != null && cancel.tooltip_text == "Cancel reply");
+        cancel.clicked ();
+        assert (comment_input (section, true) == null);
+        var button = find_button_widget (section, "Reply");
+        assert (window.get_focus () == button);
+        button.clicked ();
+        reply = comment_input (section, true);
+        assert (reply != null && reply.buffer.text == "");
+        assert (editor_key (reply, Gdk.Key.Escape));
+        assert (comment_input (section, true) == null && endpoints.create_requests == 0);
+        assert (editor_key (main, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
+        assert (spin_until (() => endpoints.create_requests == 1 && main.buffer.text == ""));
+        var parser = new Json.Parser ();
+        parser.load_from_data (endpoints.request_body, -1);
+        assert (parser.get_root ().get_object ().get_string_member ("message") == text);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_long_spoiler_and_nickname_fit_phone () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        string url = "https://example.invalid/" + string.nfill (120, 'a');
+        var item = new Kitsune.Comment () {
+            id = "spoiler", is_spoiler = true, message = url, created_at = "2024-01-02T03:04:05Z"
+        };
+        item.author.nickname = string.nfill (96, 'B');
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" });
+        var row = new Kitsune.CommentRow (item, test_images (endpoints), client, 42);
+        var window = new Gtk.Window () { default_width = 320, default_height = 480, child = row };
+        window.present ();
+        assert (spin_until (() => row.get_width () > 0));
+        assert (!has_text (row, url));
+        var reveal = find_button_widget (row, "Show spoiler");
+        reveal.clicked ();
+        var label = find_label_widget (row, url);
+        assert (label != null && label.selectable && label.get_next_sibling () == reveal);
+        assert (spin_until (() => label.get_width () > 0 && label.get_layout ().get_line_count () > 1));
+        assert (label.get_layout ().get_text () == url && label.get_text () == url);
+        assert (window.get_width () == 320 && row.get_width () == 320);
+        assert (find_label_widget (row, item.author.nickname).get_layout ().is_ellipsized ());
+        reveal.clicked ();
+        assert (!has_text (row, url));
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_reply_failure_continues_at_failed_cursor () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "root").replace ("\"replies\":[]", "\"replies_count\":3");
+        endpoints.replies_page = one_page ("one", "first reply").replace (
+            "\"next\":null,\"has_more\":false", "\"next\":\"replies-cursor\",\"has_more\":true");
+        endpoints.replies_next_page = one_page ("two", "second reply");
+        endpoints.fail_replies_next_once = true;
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
+        assert (spin_until (() => find_button_widget (section, "3 more replies") != null));
+        var load = find_button_widget (section, "3 more replies");
+        load.clicked ();
+        assert (spin_until (() => has_text (section, "Failed to load replies")));
+        assert (load.sensitive && load.label == "Retry" && has_text (section, "first reply"));
+        load.clicked ();
+        assert (spin_until (() => has_text (section, "second reply")));
+        assert (endpoints.replies_requests == 1 && endpoints.replies_next_requests == 2);
+        assert (text_occurrences (section, "first reply") == 1 && load.label == "Hide replies");
+        load.clicked ();
+        assert (load.label == "Show replies");
+        load.clicked ();
+        assert (load.label == "Hide replies" && endpoints.replies_requests == 1);
+        section.dispose ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
     }
@@ -1098,5 +1311,10 @@ public int main (string[] args) {
     Test.add_func ("/comments/reconnect-pending-replies", test_reconnect_does_not_enable_pending_replies);
     Test.add_func ("/comments/release-rows-section", test_authenticated_rows_and_section_are_released);
     Test.add_func ("/comments/pending-account", test_pending_account_cancels_old_mutations);
+    Test.add_func ("/comments/login-and-initial-load", test_guest_login_and_initial_load);
+    Test.add_func ("/comments/multiline-and-reply-drafts", test_multiline_draft_and_reply_dismissal);
+    Test.add_func ("/comments/long-spoiler-phone", test_long_spoiler_and_nickname_fit_phone);
+    Test.add_func ("/comments/replies-retry-cursor", test_reply_failure_continues_at_failed_cursor);
+    Test.add_func ("/comments/nested-reply", test_nested_reply_stays_in_its_thread);
     return Test.run ();
 }

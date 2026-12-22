@@ -1,57 +1,118 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 public class Kitsune.CommentComposer : Gtk.Box {
-    public signal void comment_created (Kitsune.Comment comment);
+    public signal void comment_created (Comment comment);
+    internal signal void dismissed ();
 
-    private Kitsune.ApiClient client;
+    private const int MIN_HEIGHT = 42;
+    private const int MAX_HEIGHT = 156;
+    private const string CSS = """
+        .comment-composer textview, .comment-composer textview text { background: transparent; }
+        .comment-composer:focus-within { outline: 2px solid @accent_color; outline-offset: -2px; }
+        .comment-reply-composer { background: alpha(currentColor, 0.06); border-radius: 10px; }
+    """;
+    private static bool css_registered;
+    private Gtk.ScrolledWindow scroll;
+    private uint resize_idle;
+    private ApiClient client;
     private int release_id;
-    private string? parent_id;
-    private Adw.EntryRow entry;
+    internal string? parent_id { get; private set; }
+    private Gtk.TextView editor;
+    private Gtk.Label placeholder;
     private Gtk.CheckButton spoiler;
     private Gtk.Button send_button;
+    private Gtk.Button? cancel_button;
+    private Adw.Spinner sending;
     private Gtk.Label status_label;
-    private GLib.Cancellable? request_cancellable = null;
-    private bool in_flight = false;
-    private bool closed = false;
-    private bool disposed = false;
+    private Cancellable? request_cancellable;
+    private bool closed;
+    private bool disposed;
     private ulong offline_handler;
     private uint64 token_generation;
 
-    public CommentComposer (Kitsune.ApiClient client, int release_id,
+    public CommentComposer (ApiClient client, int release_id,
                             string? parent_id = null, string author = "") {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 6);
         this.client = client;
         token_generation = client.transport.token_generation;
         this.release_id = release_id;
         this.parent_id = parent_id;
-        entry = new Adw.EntryRow () {
-            title = parent_id == null ? _("Write a comment") : _("Reply to %s").printf (author)
+        if (!css_registered) {
+            var provider = new Gtk.CssProvider ();
+            provider.load_from_string (CSS);
+            Gtk.StyleContext.add_provider_for_display (
+                get_display (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+            css_registered = true;
+        }
+        add_css_class ("comment-composer");
+        add_css_class (parent_id == null ? "card" : "comment-reply-composer");
+        var content = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) {
+            margin_top = 10, margin_bottom = 10, margin_start = 12, margin_end = 12
         };
-        var entry_list = new Gtk.ListBox () {
-            selection_mode = Gtk.SelectionMode.NONE
+        append (content);
+        string title = parent_id == null ? _("Write a comment") : _("Reply to %s").printf (author);
+        if (parent_id != null) {
+            var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            header.append (new Gtk.Label (title) {
+                hexpand = true, xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
+                lines = 2, ellipsize = Pango.EllipsizeMode.END, tooltip_text = title, css_classes = { "heading" }
+            });
+            cancel_button = new Gtk.Button.from_icon_name ("window-close-symbolic") {
+                tooltip_text = _("Cancel reply"), css_classes = { "flat", "circular" }
+            };
+            cancel_button.clicked.connect (dismiss);
+            header.append (cancel_button);
+            content.append (header);
+        }
+
+        editor = new Gtk.TextView () {
+            wrap_mode = Gtk.WrapMode.WORD_CHAR,
+            accepts_tab = false,
+            input_hints = Gtk.InputHints.SPELLCHECK | Gtk.InputHints.WORD_COMPLETION,
+            top_margin = 4, bottom_margin = 4, left_margin = 2, right_margin = 2
         };
-        entry_list.append (entry);
-        append (entry_list);
-        var controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+        editor.update_property (Gtk.AccessibleProperty.LABEL, title);
+        scroll = new Gtk.ScrolledWindow () {
+            child = editor, hscrollbar_policy = Gtk.PolicyType.NEVER,
+            min_content_height = MIN_HEIGHT
+        };
+        var field = new Gtk.Overlay () { child = scroll };
+        placeholder = new Gtk.Label (_("Write a comment")) {
+            can_target = false, xalign = 0, valign = Gtk.Align.START, margin_top = 4,
+            margin_start = 2, ellipsize = Pango.EllipsizeMode.END, css_classes = { "dim-label" }
+        };
+        field.add_overlay (placeholder);
+        content.append (field);
+
+        status_label = new Gtk.Label ("") {
+            visible = false, wrap = true, xalign = 0, wrap_mode = Pango.WrapMode.WORD_CHAR,
+            css_classes = { "error" }
+        };
+        content.append (status_label);
+        var controls = new Adw.WrapBox () { child_spacing = 8, line_spacing = 4 };
         spoiler = new Gtk.CheckButton.with_label (_("Spoiler"));
         controls.append (spoiler);
+        var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { hexpand = true, halign = Gtk.Align.END };
+        sending = new Adw.Spinner () {
+            visible = false, width_request = 20, height_request = 20, valign = Gtk.Align.CENTER
+        };
+        actions.append (sending);
         send_button = new Gtk.Button.with_label (parent_id == null ? _("Send") : _("Send reply")) {
-            halign = Gtk.Align.END,
-            hexpand = true,
-            css_classes = { "suggested-action", "pill" }
+            css_classes = { "suggested-action" }, tooltip_text = _("Send with Ctrl+Enter")
         };
         send_button.clicked.connect (submit);
-        controls.append (send_button);
-        append (controls);
-        status_label = new Gtk.Label ("") {
-            visible = false,
-            use_markup = false,
-            wrap = true,
-            css_classes = { "dim-label" }
-        };
-        append (status_label);
+        actions.append (send_button);
+        controls.append (actions);
+        content.append (controls);
+
+        var keys = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
+        keys.key_pressed.connect (on_key_pressed);
+        editor.add_controller (keys);
+        editor.buffer.changed.connect (on_changed);
+        scroll.vadjustment.changed.connect (queue_text_resize);
+        editor.map.connect (queue_text_resize);
         offline_handler = client.transport.notify["offline"].connect (update_sensitivity);
-        update_sensitivity ();
+        on_changed ();
     }
 
     private bool current_session () {
@@ -61,29 +122,82 @@ public class Kitsune.CommentComposer : Gtk.Box {
     }
 
     public void set_narrow (bool narrow) {
-        margin_start = narrow ? 0 : 12;
-        margin_end = narrow ? 0 : 12;
+        if (parent_id != null) {
+            send_button.label = narrow ? _("Send") : _("Send reply");
+        }
     }
 
     public void set_closed (bool value) {
         closed = value;
+        visible = !closed;
+        update_sensitivity ();
+    }
+
+    internal void focus_editor () {
+        editor.grab_focus ();
+    }
+
+    private void dismiss () {
+        if (request_cancellable == null && current_session ()) {
+            dismissed ();
+        }
+    }
+
+    private bool on_key_pressed (uint keyval, uint keycode, Gdk.ModifierType state) {
+        var modifiers = state & Gtk.accelerator_get_default_mod_mask ();
+        if (modifiers == 0 && keyval == Gdk.Key.Escape && parent_id != null) {
+            dismiss ();
+            return true;
+        }
+        if (modifiers == Gdk.ModifierType.CONTROL_MASK &&
+            (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter)) {
+            submit ();
+            return true;
+        }
+        return false;
+    }
+
+    // A TextView in a ScrolledWindow reports a natural height independent
+    // of soft line breaks. Measure the final wrapped line after allocation.
+    private void queue_text_resize () {
+        if (!disposed && resize_idle == 0 && editor.get_mapped ()) {
+            resize_idle = Idle.add (resize_text);
+        }
+    }
+
+    private bool resize_text () {
+        resize_idle = 0;
+        if (!disposed && editor.get_mapped ()) {
+            Gtk.TextIter end;
+            Gdk.Rectangle rect;
+            editor.buffer.get_end_iter (out end);
+            editor.get_iter_location (end, out rect);
+            scroll.min_content_height = (rect.y + rect.height + editor.top_margin +
+                editor.bottom_margin).clamp (MIN_HEIGHT, MAX_HEIGHT);
+        }
+        return Source.REMOVE;
+    }
+
+    private void on_changed () {
+        queue_text_resize ();
+        placeholder.visible = editor.buffer.get_char_count () == 0;
+        status_label.visible = false;
         update_sensitivity ();
     }
 
     private void submit () {
-        if (!current_session () || closed || in_flight || client.transport.offline) {
+        if (!current_session () || closed || request_cancellable != null || client.transport.offline) {
             return;
         }
-        string message = entry.text;
+        string message = editor.buffer.text;
         if (message.strip ().length == 0) {
             show_error (_("Comment cannot be empty"));
             return;
         }
         status_label.visible = false;
-        in_flight = true;
-        update_sensitivity ();
-        var cancellable = new GLib.Cancellable ();
+        var cancellable = new Cancellable ();
         request_cancellable = cancellable;
+        update_sensitivity ();
         send (this, message, cancellable);
     }
 
@@ -98,25 +212,17 @@ public class Kitsune.CommentComposer : Gtk.Box {
             });
     }
 
-    private void finish_submit (GLib.AsyncResult result) {
-        if (disposed) {
-            return;
-        }
+    private void finish_submit (AsyncResult result) {
         request_cancellable = null;
         try {
             var comment = client.create_comment.end (result);
-            if (disposed) {
-                return;
-            }
-            in_flight = false;
-            update_sensitivity ();
-            entry.text = "";
+            editor.buffer.text = "";
             spoiler.active = false;
-            comment_created (comment);
-        } catch (Kitsune.ApiError error) {
-            in_flight = false;
             update_sensitivity ();
-            if (error.code != Kitsune.ApiError.CANCELLED) {
+            comment_created (comment);
+        } catch (ApiError error) {
+            update_sensitivity ();
+            if (error.code != ApiError.CANCELLED) {
                 show_error (_("Failed to post comment"));
             }
         }
@@ -125,20 +231,24 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private void show_error (string message) {
         status_label.label = message;
         status_label.visible = true;
+        status_label.announce (message, Gtk.AccessibleAnnouncementPriority.MEDIUM);
     }
 
     private void update_sensitivity () {
-        bool available = current_session () && !closed && !in_flight && !client.transport.offline;
-        entry.sensitive = available;
+        bool available = current_session () && !closed && request_cancellable == null && !client.transport.offline;
+        editor.sensitive = available;
         spoiler.sensitive = available;
-        send_button.sensitive = available;
+        send_button.sensitive = available && editor.buffer.text.strip ().length > 0;
+        sending.visible = request_cancellable != null;
+        if (cancel_button != null) {
+            cancel_button.sensitive = request_cancellable == null;
+        }
     }
 
     public void cancel_pending () {
         if (request_cancellable != null) {
             request_cancellable.cancel ();
             request_cancellable = null;
-            in_flight = false;
             if (!disposed) {
                 update_sensitivity ();
             }
@@ -150,8 +260,12 @@ public class Kitsune.CommentComposer : Gtk.Box {
             return;
         }
         disposed = true;
+        if (resize_idle != 0) {
+            Source.remove (resize_idle);
+            resize_idle = 0;
+        }
         if (offline_handler != 0) {
-            GLib.SignalHandler.disconnect (client.transport, offline_handler);
+            SignalHandler.disconnect (client.transport, offline_handler);
             offline_handler = 0;
         }
         cancel_pending ();
