@@ -4,6 +4,12 @@
 
 - [ ] Once the Kitsune site is live, set the About dialog website and support URL to its homepage and support page. Keep the community chat available in Details.
 
+## AniLiberty team
+
+- [ ] When AniLiberty publishes its team roster on `aniliberty.top`, update the
+  “More about the team” link in the About dialog and its test to replace
+  the [archived team page](https://anilibria.tv/pages/team.php).
+
 ## Android phone
 
 - [ ] Review the [phone test results and proposals](build-aux/android/phone-review.md) before changing shared styles or player controls.
