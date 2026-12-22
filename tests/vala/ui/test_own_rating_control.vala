@@ -257,10 +257,9 @@ private void own_save_screenshot (Gtk.Widget widget, string path) {
     renderer.unrealize ();
 }
 
-private Adw.ApplicationWindow own_show (Kitsune.OwnRatingControl control, int width = 600) {
+private Adw.ApplicationWindow own_show (Kitsune.OwnRatingControl control, int width = 600, int height = 650) {
     var window = new Adw.ApplicationWindow (null);
-    window.default_width = width;
-    window.default_height = 650;
+    window.set_default_size (width, height);
     window.set_content (control);
     window.present ();
     return window;
@@ -347,7 +346,7 @@ private void test_desktop_delete_requires_explicit_action () {
     own_spin_for (50);
     assert (endpoints.delete_requests == 0);
     assert (endpoints.post_requests == 0);
-    var remove = own_labeled_button (dialog, "Do not rate");
+    var remove = own_labeled_button (dialog, "Remove rating");
     assert (remove != null && remove.visible);
     assert (!remove.has_css_class ("pill"));
     assert (remove.has_css_class ("desktop-rating-remove"));
@@ -416,7 +415,7 @@ private void test_changed_history_aborts_untracked_write () {
             release.name.main = "Another title";
             other.record (release, 6);
             var snapshot = file.load_bytes (null, null);
-            own_labeled_button (dialog, remove ? "Do not rate" : "Set rating").clicked ();
+            own_labeled_button (dialog, remove ? "Remove rating" : "Set rating").clicked ();
             assert (own_spin_until (() => !dialog.get_mapped ()));
             own_spin_for (50);
             assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
@@ -429,6 +428,287 @@ private void test_changed_history_aborts_untracked_write () {
         } finally {
             StoreTest.remove_tree (File.new_for_path (directory));
         }
+    }
+}
+
+private bool own_press_key (Gtk.Widget widget, uint key, Gdk.ModifierType state = 0) {
+    var controllers = widget.observe_controllers ();
+    for (uint i = 0; i < controllers.get_n_items (); i++) {
+        var keys = controllers.get_item (i) as Gtk.EventControllerKey;
+        if (keys != null && keys.propagation_phase == Gtk.PropagationPhase.CAPTURE) {
+            bool handled;
+            Signal.emit_by_name (keys, "key-pressed", key, 0, state, out handled);
+            return handled;
+        }
+    }
+    assert_not_reached ();
+}
+
+private void test_desktop_grid_keyboard () {
+    try {
+        var endpoints = new OwnRatingControlEndpoints ();
+        var control = own_control (endpoints);
+        var window = own_show (control, 1000);
+        assert (own_spin_until (() => own_has_label (control, "7")));
+        own_open_editor (control);
+        var dialog = own_editor_dialog ();
+        var current = own_find_named (dialog, "desktop-rating-current") as Gtk.Label;
+        var grid = own_score_button (dialog, 7).get_parent () as Gtk.Grid;
+        assert (grid != null && grid.column_homogeneous);
+        assert (grid.accessible_role == Gtk.AccessibleRole.RADIO_GROUP);
+        assert (own_spin_until (() => grid.get_mapped () && grid.get_width () > 0));
+        assert (own_score_button (dialog, 7).grab_focus ());
+
+        uint[] arrows = { Gdk.Key.Left, Gdk.Key.Up, Gdk.Key.Left, Gdk.Key.Down,
+                          Gdk.Key.Right, Gdk.Key.Down, Gdk.Key.Up, Gdk.Key.Up,
+                          Gdk.Key.Right, Gdk.Key.Right, Gdk.Key.Right, Gdk.Key.Down, Gdk.Key.Right };
+        int[] previews = { 6, 1, 1, 6, 7, 7, 2, 2, 3, 4, 5, 10, 10 };
+        for (int i = 0; i < arrows.length; i++) {
+            assert (own_press_key (grid, arrows[i]));
+            assert (dialog.get_focus () == own_score_button (dialog, previews[i]));
+            assert (current.label == previews[i].to_string ());
+        }
+        // Re-activating an already selected number keeps exactly one preview.
+        own_score_button (dialog, 10).clicked ();
+        for (int score = 1; score <= 10; score++) {
+            var choice = own_score_button (dialog, score) as Gtk.ToggleButton;
+            assert (choice != null && choice.accessible_role == Gtk.AccessibleRole.RADIO);
+            assert (choice.active == (score == 10));
+            assert (((choice.get_state_flags () & Gtk.StateFlags.CHECKED) != 0) == choice.active);
+        }
+        assert (!own_press_key (grid, Gdk.Key.Left, Gdk.ModifierType.ALT_MASK));
+        assert (!own_press_key (grid, Gdk.Key.Tab));
+        assert (dialog.child_focus (Gtk.DirectionType.TAB_FORWARD));
+        assert (grid.get_focus_child () == null);
+        assert (!own_press_key (grid, Gdk.Key.Up));
+        assert (grid.child_focus (Gtk.DirectionType.TAB_BACKWARD));
+        assert (dialog.get_focus () == own_score_button (dialog, 10));
+        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+        assert (own_has_label (control, "7"));
+        dialog.close ();
+        assert (own_spin_until (() => own_editor_dialog () == null));
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_desktop_grid_late_read () {
+    try {
+        foreach (bool user_choice in new bool[] { false, true }) {
+            var endpoints = new OwnRatingControlEndpoints ();
+            endpoints.delay_get = true;
+            var control = own_control (endpoints);
+            var window = own_show (control, 1000);
+            assert (own_spin_until (() => endpoints.request_arrived));
+            own_open_editor (control);
+            var dialog = own_editor_dialog ();
+            var initial = own_score_button (dialog, 5) as Gtk.ToggleButton;
+            assert (initial != null && initial.active);
+            assert (initial.grab_focus ());
+            if (user_choice) {
+                // Even confirming the default preview is an intentional choice.
+                initial.clicked ();
+            }
+            endpoints.release_delayed (200);
+            assert (own_spin_until (() => own_has_label (control, "7")));
+            var selected = own_score_button (dialog, user_choice ? 5 : 7) as Gtk.ToggleButton;
+            assert (selected.active && dialog.get_focus () == selected);
+            assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+            window.destroy ();
+        }
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_desktop_dialog_actions_and_cancel () {
+    try {
+        var endpoints = new OwnRatingControlEndpoints ();
+        var control = own_control (endpoints);
+        var window = own_show (control, 1000);
+        assert (own_spin_until (() => own_has_label (control, "7")));
+        own_open_editor (control);
+        var dialog = own_editor_dialog ();
+        var header = own_find_descendant (dialog, typeof (Adw.HeaderBar));
+        assert (header != null && dialog.title == "Rate title");
+        var confirm = own_labeled_button (header, "Set rating");
+        var cancel = own_labeled_button (header, "Cancel");
+        assert (confirm != null && cancel != null && confirm.has_css_class ("suggested-action"));
+        assert (dialog.get_default_widget () == confirm);
+        assert (own_spin_until (() => dialog.get_focus () == own_score_button (dialog, 7)));
+        var placeholder = own_find_named (dialog, "desktop-poster-placeholder");
+        assert (placeholder != null && own_spin_until (() => placeholder.get_mapped ()));
+        own_score_button (dialog, 10).clicked ();
+        assert (own_find_named (dialog, "desktop-rating-current").has_css_class ("own-rating-perfect"));
+        assert (own_has_label (control, "7"));
+        cancel.clicked ();
+        assert (own_spin_until (() => !dialog.get_mapped ()));
+        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+        own_open_editor (control);
+        var reopened = own_find_named (own_editor_dialog (), "desktop-rating-current") as Gtk.Label;
+        assert (reopened != null && reopened.label == "7");
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private bool own_inside (Gtk.Widget widget, Gtk.Widget container) {
+    Graphene.Rect bounds;
+    if (!widget.compute_bounds (container, out bounds)) {
+        return false;
+    }
+    return widget.get_mapped () && bounds.size.width > 0 && bounds.size.height > 0 &&
+        bounds.origin.x >= 0 && bounds.origin.y >= 0 &&
+        bounds.origin.x + bounds.size.width <= container.get_width () &&
+        bounds.origin.y + bounds.size.height <= container.get_height ();
+}
+
+private void test_desktop_short_window_keeps_actions_in_view () {
+    try {
+        var endpoints = new OwnRatingControlEndpoints ();
+        endpoints.own_rating = """{"release_id":42,"score":null}""";
+        var control = own_control (endpoints);
+        var window = own_show (control, 720, 470);
+        assert (own_spin_until (() => endpoints.get_requests == 1 && window.get_width () > 0));
+        own_open_editor (control);
+        var dialog = own_editor_dialog ();
+        assert (own_spin_until (() => dialog.get_width () > 0 && own_score_button (dialog, 5).get_mapped ()));
+        var editor = own_find_descendant (dialog, typeof (Kitsune.DesktopRatingEditor));
+        assert (editor != null && editor.get_width () <= window.get_width ());
+        assert (!(dialog.child is Gtk.ScrolledWindow));
+        var current = own_find_named (dialog, "desktop-rating-current") as Gtk.Label;
+        assert (current != null && current.label == "5");
+        assert (!own_labeled_button (dialog, "Remove rating").visible);
+        own_score_button (dialog, 9).clicked ();
+        var confirm = own_labeled_button (dialog, "Set rating");
+        assert (own_spin_until (() => own_inside (confirm, editor) &&
+            own_inside (own_score_button (dialog, 10), editor)));
+        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_desktop_compact_history_round_trip () {
+    try {
+        var endpoints = new OwnRatingControlEndpoints ();
+        var control = own_control (endpoints);
+        var window = own_show (control, 580, 540);
+        assert (own_spin_until (() => own_has_label (control, "7")));
+        own_open_editor (control);
+        var dialog = own_editor_dialog ();
+        var compare = own_find_named (dialog, "rating-compare") as Gtk.Button;
+        assert (compare != null && own_spin_until (() => compare.get_width () > 0 && compare.get_mapped ()));
+        var split = own_find_descendant (dialog, typeof (Adw.NavigationSplitView)) as Adw.NavigationSplitView;
+        assert (split != null && split.collapsed && !split.show_content);
+        assert (own_spin_until (() => own_inside (compare, split.sidebar)));
+        var confirm = own_labeled_button (dialog, "Set rating");
+        own_score_button (dialog, 8).clicked ();
+        assert (compare.grab_focus ());
+        compare.clicked ();
+        assert (own_spin_until (() => split.show_content && split.content.get_mapped ()));
+        assert (own_has_label (dialog, "8 out of 10 · 0 known titles"));
+        var back = own_find_named (dialog, "rating-back") as Gtk.Button;
+        assert (back != null && own_spin_until (() => back.get_mapped ()));
+        assert (!confirm.visible && dialog.get_default_widget () == null);
+        assert (own_spin_until (() => dialog.get_focus () == back, 1200));
+        back.clicked ();
+        assert (own_spin_until (() => !split.show_content && split.sidebar.get_mapped () &&
+            dialog.get_focus () == compare, 1200));
+        assert (confirm.visible && dialog.get_default_widget () == confirm);
+        var active = own_score_button (dialog, 8) as Gtk.ToggleButton;
+        assert (active != null && active.active);
+        foreach (bool escape in new bool[] { true, false }) {
+            assert (own_spin_until (() => !split.content.get_mapped ()));
+            compare.clicked ();
+            assert (own_spin_until (() => back.get_mapped () && dialog.get_focus () == back));
+            if (escape) {
+                assert (own_press_key (dialog.child, Gdk.Key.Escape));
+            } else {
+                assert (own_press_key (dialog.child, Gdk.Key.Left, Gdk.ModifierType.ALT_MASK));
+            }
+            assert (own_spin_until (() => !split.show_content && dialog.get_focus () == compare));
+            assert (own_editor_dialog () == dialog && active.active);
+        }
+        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_resize_keeps_active_editor () {
+    try {
+        var endpoints = new OwnRatingControlEndpoints ();
+        var control = own_control (endpoints);
+        var window = own_show (control, 1000);
+        assert (own_spin_until (() => own_has_label (control, "7")));
+        own_open_editor (control);
+        var dialog = own_editor_dialog ();
+        var choice = own_score_button (dialog, 9) as Gtk.ToggleButton;
+        assert (choice != null);
+        choice.clicked ();
+        assert (choice.grab_focus ());
+        window.set_default_size (360, 640);
+        control.set_narrow (true);
+        assert (own_spin_until (() => window.get_width () <= 360 && dialog.get_width () <= 360));
+        assert (own_editor_dialog () == dialog && choice.active);
+        var header = own_find_descendant (dialog, typeof (Adw.HeaderBar));
+        assert (header != null && own_spin_until (() => own_inside (dialog.get_default_widget (), dialog) &&
+            own_inside (own_score_button (dialog, 10), dialog)));
+        assert (own_spin_until (() => dialog.get_focus () == choice, 1000));
+        var compare = own_find_named (dialog, "rating-compare");
+        assert (compare != null && compare.grab_focus ());
+        window.set_default_size (1000, 640);
+        assert (own_spin_until (() => !compare.visible && dialog.get_focus () == choice, 1500));
+        window.set_default_size (360, 640);
+        assert (own_spin_until (() => compare.get_mapped () && dialog.get_focus () == choice, 1500));
+        dialog.close ();
+        assert (own_spin_until (() => own_editor_dialog () == null));
+        own_open_editor (control);
+        var sheet = own_editor_dialog ();
+        assert (sheet.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
+        assert (own_spin_until (() => sheet.get_focus () == own_score_button (sheet, 7)));
+        control.set_narrow (false);
+        assert (own_editor_dialog () == sheet);
+        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_desktop_large_text_keeps_double_digit_score_visible () {
+    var settings = Gtk.Settings.get_default ();
+    int original_dpi = settings.gtk_xft_dpi;
+    Adw.ApplicationWindow? window = null;
+    try {
+        settings.gtk_xft_dpi = 192 * 1024;
+        var endpoints = new OwnRatingControlEndpoints ();
+        var control = own_control (endpoints);
+        window = own_show (control, 360, 640);
+        assert (own_spin_until (() => own_has_label (control, "7")));
+        own_open_editor (control);
+        var dialog = own_editor_dialog ();
+        var ten = own_score_button (dialog, 10);
+        ten.clicked ();
+        var current = own_find_named (dialog, "desktop-rating-current") as Gtk.Label;
+        var compare = own_find_named (dialog, "rating-compare");
+        assert (current != null && current.label == "10");
+        assert (own_spin_until (() => own_inside (ten, dialog.child) &&
+            own_inside (dialog.get_default_widget (), dialog.child) && own_inside (compare, dialog.child)));
+        assert (current.get_width () == current.get_height ());
+        assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        if (window != null) {
+            window.destroy ();
+        }
+        settings.gtk_xft_dpi = original_dpi;
     }
 }
 
@@ -498,14 +778,14 @@ private void test_desktop_matching_titles_follow_selection_and_activate () {
     Kitsune.Release? activated = null;
     control.release_activated.connect ((release) => { activated = release; });
     var window = own_show (control, 1000);
-    assert (own_spin_until (() => endpoints.get_requests == 1));
+    assert (own_spin_until (() => own_has_label (control, "7")));
     own_open_editor (control);
     var dialog = own_editor_dialog ();
-    assert (own_find_named (dialog, "matching-release-7") != null);
+    assert (own_spin_until (() => own_find_named (dialog, "matching-release-7") != null));
     assert (own_find_named (dialog, "matching-release-8") == null);
     own_score_button (dialog, 8).clicked ();
     assert (own_find_named (dialog, "matching-release-7") == null);
-    assert (own_find_named (dialog, "matching-release-8") != null);
+    assert (own_spin_until (() => own_find_named (dialog, "matching-release-8") != null));
     var screenshot = GLib.Environment.get_variable ("KITSUNE_RATING_SCREENSHOT");
     if (screenshot != null) {
         var row = own_find_named (dialog, "matching-release-8");
@@ -513,9 +793,12 @@ private void test_desktop_matching_titles_follow_selection_and_activate () {
         own_spin_for (400);
         own_save_screenshot (window, screenshot);
     }
-    (own_find_named (dialog, "matching-release-8") as Gtk.Button).clicked ();
+    var target = own_find_named (dialog, "matching-release-8") as Gtk.Button;
+    assert (target != null);
+    target.clicked ();
     assert (activated != null && activated.id == 8);
     assert (own_spin_until (() => own_editor_dialog () == null));
+    assert (endpoints.get_requests == 1 && endpoints.post_requests == 0 && endpoints.delete_requests == 0);
     window.destroy ();
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
@@ -581,6 +864,75 @@ private void test_narrow_bottom_sheet_previews_then_confirms () {
     window.destroy ();
 }
 
+private void test_desktop_large_history_is_lazy () {
+    var directory = StoreTest.make_directory ();
+    var held = new GenericArray<Soup.ServerMessage> ();
+    try {
+        var file = StoreTest.data_file (directory, "ratings.json");
+        poster_server.server.add_handler ("/matches", (server, message, path) => {
+            message.pause ();
+            held.add (message);
+        });
+        var data = new StringBuilder ("""{"version":1,"entries":[""");
+        for (int id = 1; id <= 1001; id++) {
+            if (id > 1) {
+                data.append_c (',');
+            }
+            data.append_printf ("""{"release":{"id":%d,"name":{"main":"Title %d"},
+                "poster":{"preview":"/matches/%d","src":"/matches/full"}},"score":7,"updated_at":1}""",
+                id, id, id);
+        }
+        data.append ("]}");
+        StoreTest.write_file (file, data.str);
+        var history = new Kitsune.RatingHistoryStore (file);
+        var current = new Kitsune.Release ();
+        current.id = 42;
+        current.name.main = "Current";
+        var session = (Soup.Session) Object.new (typeof (Soup.Session), "max-conns-per-host", 4);
+        var loader = new Kitsune.ImageLoader (File.new_for_path (directory), session);
+        var editor = new Kitsune.DesktopRatingEditor (current, loader, 7, history);
+        var window = new Adw.ApplicationWindow (null);
+        window.set_default_size (1000, 650);
+        window.set_content (editor);
+        window.present ();
+
+        // Saturate all four image slots. Moving to the end of the list must
+        // detach old rows before any of the stalled requests completes.
+        assert (own_spin_until (() => held.length == 4));
+        var row = own_find_named (editor, "matching-release-1");
+        assert (row != null);
+        assert (own_has_label (editor, "7 out of 10 · 1000 known titles"));
+        assert (own_find_named (editor, "matching-release-42") == null);
+        assert (own_find_named (editor, "matching-release-600") == null);
+        assert (row.grab_focus ());
+        assert (window.child_focus (Gtk.DirectionType.DOWN));
+        assert (window.get_focus () == own_find_named (editor, "matching-release-2"));
+        var scroller = row.get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+        assert (scroller != null && scroller.vadjustment.upper > scroller.vadjustment.page_size);
+        scroller.vadjustment.value = scroller.vadjustment.upper;
+        assert (own_spin_until (() => own_find_named (editor, "matching-release-1001") != null));
+        assert (own_spin_until (() => held.length >= 8));
+        foreach (var message in held) {
+            int id = int.parse (message.get_uri ().get_path ().substring ("/matches/".length));
+            assert ((id > 0 && id <= 12) || id >= 990);
+        }
+        own_score_button (editor, 8).clicked ();
+        assert (own_spin_until (() => loader.active == 0, 1000));
+        assert (own_has_label (editor, "8 out of 10 · 0 known titles"));
+        assert (own_find_named (editor, "matching-release-1001") == null);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        foreach (var message in held) {
+            message.set_status (404, null);
+            message.unpause ();
+        }
+        poster_server.server.remove_handler ("/matches");
+        StoreTest.remove_tree (File.new_for_path (directory));
+    }
+}
+
 private void test_desktop_open_history_tracks_new_matches () {
     try {
         var directory = StoreTest.make_directory ();
@@ -598,7 +950,7 @@ private void test_desktop_open_history_tracks_new_matches () {
         history.record (other, 8);
         assert (own_spin_until (() => own_find_named (dialog, "matching-release-73") != null, 500));
         assert (own_has_label (dialog, "Local title"));
-        assert (own_has_label (dialog, "Your rating 8 · 1 known title"));
+        assert (own_has_label (dialog, "8 out of 10 · 1 known title"));
         assert ((own_find_named (dialog, "desktop-rating-current") as Gtk.Label).label == "8");
         var screenshot = Environment.get_variable ("KITSUNE_RATING_LIVE_SCREENSHOT");
         if (screenshot != null) {
@@ -609,7 +961,7 @@ private void test_desktop_open_history_tracks_new_matches () {
         }
         history.record (other, null);
         assert (own_spin_until (() => own_find_named (dialog, "matching-release-73") == null, 500));
-        assert (own_has_label (dialog, "Your rating 8 · 0 known titles"));
+        assert (own_has_label (dialog, "8 out of 10 · 0 known titles"));
         assert (endpoints.get_requests == 1 && endpoints.post_requests == 0);
         var reference = WeakRef (own_find_descendant (dialog, typeof (Kitsune.DesktopRatingEditor)));
         dialog.close ();
@@ -654,6 +1006,61 @@ private void test_manual_write_survives_page_close () {
 
 private OwnRatingControlEndpoints poster_server;
 
+private void test_desktop_poster_fallback_and_sizing () {
+    var directory = StoreTest.make_directory ();
+    try {
+        var image = new Gdk.Pixbuf (Gdk.Colorspace.RGB, true, 8, 960, 1440);
+        image.fill (0x123456ff);
+        uint8[] data;
+        image.save_to_buffer (out data, "png");
+        int requests = 0;
+        poster_server.server.add_handler ("/covers", (server, message, path) => {
+            requests++;
+            if (path.has_suffix ("/missing")) {
+                message.set_status (404, null);
+            } else {
+                message.set_status (200, null);
+                message.set_response ("image/png", Soup.MemoryUse.COPY, data);
+            }
+        });
+        var current = new Kitsune.Release ();
+        current.id = 42;
+        current.name.main = "No full poster";
+        current.poster = "/covers/current/missing";
+        current.poster_preview = "/covers/current/preview";
+        var other = new Kitsune.Release ();
+        other.id = 43;
+        other.name.main = "No thumbnail";
+        other.poster_preview = "/covers/other/missing";
+        other.poster = "/covers/other/full";
+        var history = new Kitsune.RatingHistoryStore (StoreTest.data_file (directory, "ratings.json"));
+        history.record (other, 8);
+        var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
+        var editor = new Kitsune.DesktopRatingEditor (current, loader, 8, history);
+        var window = new Adw.ApplicationWindow (null);
+        window.set_default_size (1000, 650);
+        window.set_content (editor);
+        window.present ();
+        var cover = own_find_named (editor, "desktop-rating-poster") as Gtk.Picture;
+        assert (cover != null && own_spin_until (() => cover.paintable != null && cover.get_width () > 0));
+        assert (!own_find_named (editor, "desktop-poster-placeholder").visible);
+        var row = own_find_named (editor, "matching-release-43");
+        assert (row != null);
+        var thumbnail = own_find_descendant (row, typeof (Gtk.Picture)) as Gtk.Picture;
+        assert (thumbnail != null && own_spin_until (() => thumbnail.paintable != null, 1500));
+        assert (requests == 4 && loader.active == 0);
+        assert (cover.get_width () <= 144 && cover.get_height () <= 204);
+        assert (thumbnail.get_width () <= 52 && thumbnail.get_height () <= 72);
+        assert (own_inside (cover, editor) && own_inside (thumbnail, row));
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        poster_server.server.remove_handler ("/covers");
+        StoreTest.remove_tree (File.new_for_path (directory));
+    }
+}
+
 private void test_pending_poster_does_not_keep_editor_alive () {
     try {
         var directory = StoreTest.make_directory ();
@@ -672,9 +1079,16 @@ private void test_pending_poster_does_not_keep_editor_alive () {
         var loader = new Kitsune.ImageLoader (File.new_for_path (directory));
         var editor = new Kitsune.DesktopRatingEditor (current, loader, 8, history);
         var reference = WeakRef (editor);
+        var window = new Adw.ApplicationWindow (null);
+        window.set_default_size (1000, 650);
+        window.set_content (editor);
+        window.present ();
         assert (own_spin_until (() => endpoints.request_arrived));
+        window.destroy ();
+        window = null;
         editor = null;
         assert (own_spin_until (() => reference.get () == null, 500));
+        assert (own_spin_until (() => loader.active == 0, 1000));
         endpoints.release_delayed (404);
         StoreTest.remove_tree (GLib.File.new_for_path (directory));
     } catch (Error error) {
@@ -694,7 +1108,7 @@ private void test_write_cannot_repopulate_cleared_history () {
         var window = own_show (control, 1000);
         assert (own_spin_until (() => own_has_label (control, "7")));
         own_open_editor (control);
-        own_labeled_button (own_editor_dialog (), "Do not rate").clicked ();
+        own_labeled_button (own_editor_dialog (), "Remove rating").clicked ();
         assert (own_spin_until (() => endpoints.delete_requests == 1));
         assert (history.state_for (42) == Kitsune.RatingState.PENDING);
         history.clear_all ();
@@ -865,12 +1279,14 @@ private void test_open_desktop_editor_follows_offline_state () {
     own_open_editor (control);
     var dialog = own_editor_dialog ();
     var confirm = own_labeled_button (dialog, "Set rating");
-    var remove = own_labeled_button (dialog, "Do not rate");
+    var remove = own_labeled_button (dialog, "Remove rating");
     assert (own_summary_button (control).sensitive);
     assert (confirm.sensitive && remove.sensitive);
 
     own_set_offline (endpoints, transport, true);
     assert (!own_summary_button (control).sensitive);
+    var banner = own_find_descendant (dialog, typeof (Adw.Banner)) as Adw.Banner;
+    assert (banner != null && banner.revealed);
     assert (!confirm.sensitive && !remove.sensitive);
     var score = own_score_button (dialog, 8);
     assert (score.sensitive);
@@ -884,6 +1300,7 @@ private void test_open_desktop_editor_follows_offline_state () {
 
     own_set_offline (endpoints, transport, false);
     assert (own_summary_button (control).sensitive);
+    assert (!banner.revealed);
     assert (confirm.sensitive && remove.sensitive);
     window.destroy ();
 }
@@ -1106,8 +1523,17 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/rollback", test_failed_optimistic_update_rolls_back);
     Test.add_func ("/own-rating/authorization-rollback", test_authorization_failure_restores_score_and_requests_login);
     Test.add_func ("/own-rating/changed-history-aborts-write", test_changed_history_aborts_untracked_write);
+    Test.add_func ("/own-rating/desktop-grid-keyboard", test_desktop_grid_keyboard);
+    Test.add_func ("/own-rating/desktop-grid-late-read", test_desktop_grid_late_read);
+    Test.add_func ("/own-rating/desktop-cancel", test_desktop_dialog_actions_and_cancel);
+    Test.add_func ("/own-rating/desktop-short-window", test_desktop_short_window_keeps_actions_in_view);
+    Test.add_func ("/own-rating/desktop-compact-history", test_desktop_compact_history_round_trip);
+    Test.add_func ("/own-rating/resize-active-editor", test_resize_keeps_active_editor);
+    Test.add_func ("/own-rating/desktop-large-text", test_desktop_large_text_keeps_double_digit_score_visible);
     Test.add_func ("/own-rating/desktop-grid-preview", test_desktop_dialog_has_grid_and_confirms_preview);
     Test.add_func ("/own-rating/desktop-matching-titles", test_desktop_matching_titles_follow_selection_and_activate);
+    Test.add_func ("/own-rating/desktop-large-history", test_desktop_large_history_is_lazy);
+    Test.add_func ("/own-rating/desktop-poster-fallback", test_desktop_poster_fallback_and_sizing);
     Test.add_func ("/own-rating/desktop-live-history", test_desktop_open_history_tracks_new_matches);
     Test.add_func ("/own-rating/late-foreground-get", test_foreground_get_cannot_replace_newer_rating);
     Test.add_func ("/own-rating/write-after-close", test_manual_write_survives_page_close);

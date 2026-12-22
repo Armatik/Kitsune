@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-public class Kitsune.MobileRatingEditor : Gtk.Box {
+public class Kitsune.MobileRatingEditor : Gtk.Box, Kitsune.RatingEditor {
     private const string RATING_CSS = """
         .rating-score-selected {
             background: @headerbar_bg_color;
@@ -17,36 +17,9 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             min-height: 4px;
         }
         .rating-poster { border-radius: 12px; }
-        .rating-ambilight-8 {
-            opacity: 0.16;
-            filter: blur(16px) saturate(1.4) brightness(1.05);
-            transform: translateY(5px) scale(1.03);
-        }
-        .rating-ambilight-9 {
-            opacity: 0.3;
-            filter: blur(18px) saturate(1.6) brightness(1.1);
-            transform: translateY(6px) scale(1.05);
-        }
-        .rating-ambilight-10 {
-            opacity: 0.58;
-            filter: blur(22px) saturate(2.0) brightness(1.25);
-            transform: translateY(7px) scale(1.09);
-        }
         .rating-confirm-neutral { background: @headerbar_bg_color; }
-        .own-rating-low { color: @error_color; }
-        .own-rating-neutral { color: alpha(@window_fg_color, 0.6); }
-        .own-rating-high { color: @success_color; text-shadow: none; }
-        .rating-number-glow-8 { text-shadow: 0 0 8px alpha(@success_color, 0.22); }
-        .rating-number-glow-9 {
-            text-shadow: 0 0 16px alpha(@success_color, 0.8), 0 0 30px alpha(@success_color, 0.4);
-        }
-        .own-rating-perfect { color: #ffb21c; text-shadow: 0 0 26px alpha(#ffb21c, 0.95); }
     """;
     private static bool css_registered = false;
-
-    public signal void score_confirmed (int score);
-    public signal void remove_requested ();
-    public signal void dismiss_requested ();
 
     private Release release;
     private int? selected_score;
@@ -68,6 +41,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         this.release = release;
         initial_score = own_score;
         selected_score = own_score;
+        RatingStyle.ensure ();
         if (!css_registered) {
             var provider = new Gtk.CssProvider ();
             provider.load_from_string (RATING_CSS);
@@ -114,7 +88,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
                 css_classes = { "flat" },
                 focusable = true
             };
-            add_score_style (button, score);
+            RatingStyle.apply (button, score);
             connect_score (this, button, score);
             score_buttons.add (button);
             button.halign = Gtk.Align.CENTER;
@@ -190,15 +164,9 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
     }
 
     private static void load_poster (ImageLoader loader, Release release, CardAmbilight lights, Cancellable cancel) {
-        string? url = release.poster != null && release.poster.length > 0
-            ? release.poster
-            : release.poster_preview;
-        if (url == null || url.length == 0) {
-            return;
-        }
         var reference = WeakRef (lights);
-        loader.load_with.begin (url, cancel, (source, result) => {
-            var texture = loader.load_with.end (result);
+        loader.load_with_fallback.begin (release.poster, release.poster_preview, cancel, (source, result) => {
+            var texture = loader.load_with_fallback.end (result);
             var target = reference.get () as CardAmbilight;
             if (target != null && texture != null && !cancel.is_cancelled ()) {
                 target.set_paintable (texture);
@@ -224,6 +192,10 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
         update_confirm_sensitivity ();
     }
 
+    internal void configure_dialog (Adw.Dialog dialog) {
+        dialog.presentation_mode = Adw.DialogPresentationMode.BOTTOM_SHEET;
+    }
+
     internal Gtk.Widget initial_focus () {
         return score_buttons.get (selected_score ?? 0);
     }
@@ -247,12 +219,7 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
                 ? "rating-score-selected"
                 : "rating-score-neighbor");
         }
-        ambilight.picture.remove_css_class ("rating-ambilight-8");
-        ambilight.picture.remove_css_class ("rating-ambilight-9");
-        ambilight.picture.remove_css_class ("rating-ambilight-10");
-        if (selected_score != null && selected_score >= 8) {
-            ambilight.picture.add_css_class ("rating-ambilight-%d".printf (selected_score));
-        }
+        RatingStyle.update_ambilight (ambilight, selected_score ?? 0);
         confirm.label = selected_score == null ? _("Do not rate") : _("Set rating");
         if (selected_score == null) {
             confirm.remove_css_class ("suggested-action");
@@ -280,16 +247,6 @@ public class Kitsune.MobileRatingEditor : Gtk.Box {
             attributes.insert (new Pango.AttrSize (font_size * Pango.SCALE));
             label.attributes = attributes;
         }
-    }
-
-    private static void add_score_style (Gtk.Widget widget, int score) {
-        if (score == 0) {
-            return;
-        }
-        widget.add_css_class (score <= 4 ? "own-rating-low"
-            : score <= 6 ? "own-rating-neutral"
-            : score <= 9 ? "own-rating-high"
-            : "own-rating-perfect");
     }
 
     private void select_preview (int score) {

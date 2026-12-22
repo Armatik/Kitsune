@@ -216,6 +216,22 @@ namespace Kitsune {
             return yield load_scoped (url, null, cancellable);
         }
 
+        // A release can have two independent images. A small row prefers the
+        // preview, while a cover prefers the original. Never start the second
+        // request after the caller has gone away or the row has been reused.
+        internal async Gdk.Texture? load_with_fallback (string? preferred, string? fallback, Cancellable cancel) {
+            if (preferred != null && preferred.length > 0) {
+                var texture = yield load_with (preferred, cancel);
+                if (texture != null) {
+                    return texture;
+                }
+            }
+            if (cancel.is_cancelled () || fallback == null || fallback.length == 0 || fallback == preferred) {
+                return null;
+            }
+            return yield load_with (fallback, cancel);
+        }
+
         // All rows for one account may share an active download. Private
         // images never enter the public poster cache, even at unsigned URLs.
         internal async Gdk.Texture? load_profile_avatar (int uid, string url, Cancellable cancel) {

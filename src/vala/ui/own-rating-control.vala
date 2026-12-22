@@ -40,7 +40,6 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private Gtk.Image summary_star;
     private Gtk.Label summary_label;
     private Adw.Dialog? editor_dialog = null;
-    private DesktopRatingEditor? active_desktop;
 
     public OwnRatingControl (Kitsune.ApiClient client, Release release, ImageLoader image_loader,
                              RatingHistoryStore? rating_history = null) {
@@ -119,24 +118,16 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
     private void update_offline_state () {
         bool available = verified () && !client.transport.offline && !saving;
         summary_button.sensitive = !signed_in () || available;
-        var dialog = editor_dialog;
-        if (dialog == null) {
-            return;
-        }
-        var mobile = dialog.child as MobileRatingEditor;
-        if (mobile != null) {
-            mobile.set_server_actions_available (available);
-        } else if (active_desktop != null) {
-            active_desktop.set_server_actions_available (available);
+        var editor = editor_dialog?.child as RatingEditor;
+        if (editor != null) {
+            editor.set_server_actions_available (available);
         }
     }
 
     public void set_narrow (bool narrow) {
-        if (this.narrow == narrow) {
-            return;
-        }
+        // Pick a presentation on the next open. Resizing the release page
+        // must never dismiss a dialog or discard the user's preview.
         this.narrow = narrow;
-        close_editor ();
     }
 
     private static void load_rating (OwnRatingControl control) {
@@ -297,14 +288,12 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     private void render_score (int? score) {
         own_score = score;
-        if (active_desktop != null) {
-            active_desktop.set_confirmed_score (score);
-        } else if (editor_dialog != null && editor_dialog.child is MobileRatingEditor) {
-            var mobile = (MobileRatingEditor) editor_dialog.child;
-            bool focused = editor_dialog.get_focus () == mobile.initial_focus ();
-            mobile.set_confirmed_score (score);
-            if (focused && editor_dialog.get_focus () != mobile.initial_focus ()) {
-                editor_dialog.set_focus (mobile.initial_focus ());
+        var editor = editor_dialog?.child as RatingEditor;
+        if (editor != null) {
+            bool focused = editor_dialog.get_focus () == editor.initial_focus ();
+            editor.set_confirmed_score (score);
+            if (focused && editor_dialog.get_focus () != editor.initial_focus ()) {
+                editor_dialog.set_focus (editor.initial_focus ());
             }
         }
         summary_label.label = score == null ? "—" : score.to_string ();
@@ -348,35 +337,17 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
             return;
         }
         editor_generation++;
-        Gtk.Widget editor;
+        RatingEditor editor;
         if (narrow) {
-            var mobile_editor = new MobileRatingEditor (release, image_loader, own_score);
-            connect_mobile_editor (this, mobile_editor);
-            editor = mobile_editor;
+            editor = new MobileRatingEditor (release, image_loader, own_score);
         } else {
-            var desktop_editor = new DesktopRatingEditor (release, image_loader, own_score, rating_history);
-            active_desktop = desktop_editor;
-            connect_desktop_editor (this, desktop_editor);
-            editor = new Gtk.ScrolledWindow () {
-                child = desktop_editor,
-                propagate_natural_width = true,
-                propagate_natural_height = true
-            };
+            editor = new DesktopRatingEditor (release, image_loader, own_score, rating_history);
         }
-        var dialog = new Adw.Dialog () {
-            child = editor,
-            presentation_mode = narrow
-                ? Adw.DialogPresentationMode.BOTTOM_SHEET
-                : Adw.DialogPresentationMode.FLOATING
-        };
-        if (narrow) {
-            // Adw.Dialog otherwise focuses the first carousel page (no
-            // rating), which also changes the initial selection.
-            dialog.set_focus (((MobileRatingEditor) editor).initial_focus ());
-        } else {
-            dialog.content_width = 900;
-            dialog.content_height = 610;
-        }
+        connect_editor (this, editor);
+        var dialog = new Adw.Dialog () { child = editor };
+        editor.configure_dialog (dialog);
+        // Focusing the first carousel page or score would change the preview.
+        dialog.set_focus (editor.initial_focus ());
         editor_dialog = dialog;
         update_offline_state ();
         connect_dialog_closed (dialog, this);
@@ -388,7 +359,17 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         return !disposed && editor_dialog != null && editor_generation == generation;
     }
 
-    private static void connect_mobile_editor (OwnRatingControl control, MobileRatingEditor editor) {
+    private static void connect_login_toast (Adw.Toast toast, OwnRatingControl control) {
+        var weak_control = GLib.WeakRef (control);
+        toast.button_clicked.connect (() => {
+            var target = weak_control.get () as OwnRatingControl;
+            if (target != null && !target.disposed) {
+                target.login_requested ();
+            }
+        });
+    }
+
+    private static void connect_editor (OwnRatingControl control, RatingEditor editor) {
         var weak_control = WeakRef (control);
         uint generation = control.editor_generation;
         editor.score_confirmed.connect ((score) => {
@@ -409,34 +390,11 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
                 target.close_editor ();
             }
         });
-    }
-
-    private static void connect_login_toast (Adw.Toast toast, OwnRatingControl control) {
-        var weak_control = GLib.WeakRef (control);
-        toast.button_clicked.connect (() => {
-            var target = weak_control.get () as OwnRatingControl;
-            if (target != null && !target.disposed) {
-                target.login_requested ();
-            }
-        });
-    }
-
-    private static void connect_desktop_editor (OwnRatingControl control, DesktopRatingEditor editor) {
-        var weak_control = WeakRef (control);
-        uint generation = control.editor_generation;
-        editor.score_confirmed.connect ((score) => {
-            var target = weak_control.get () as OwnRatingControl;
-            if (target != null && target.current_editor (generation)) {
-                target.save_score (score, false);
-            }
-        });
-        editor.remove_requested.connect (() => {
-            var target = weak_control.get () as OwnRatingControl;
-            if (target != null && target.current_editor (generation) && target.own_score != null) {
-                target.save_score (target.own_score, true);
-            }
-        });
-        editor.release_activated.connect ((release) => {
+        var desktop = editor as DesktopRatingEditor;
+        if (desktop == null) {
+            return;
+        }
+        desktop.release_activated.connect ((release) => {
             var target = weak_control.get () as OwnRatingControl;
             if (target != null && target.current_editor (generation)) {
                 target.close_editor ();
@@ -451,7 +409,6 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         dialog.closed.connect (() => {
             var target = weak_control.get () as OwnRatingControl;
             if (target != null && target.editor_dialog == weak_dialog.get ()) {
-                target.active_desktop = null;
                 target.editor_dialog = null;
             }
         });
@@ -469,7 +426,6 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
 
     private void close_editor () {
         var dialog = editor_dialog;
-        active_desktop = null;
         editor_dialog = null;
         if (dialog != null) {
             if (dialog.get_mapped ()) {
