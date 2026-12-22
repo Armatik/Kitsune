@@ -417,6 +417,45 @@ private void assert_inside_surface_bottom_and_width (Gtk.Widget widget, Gtk.Widg
             surface_bounds.origin.y + surface_bounds.size.height + 0.01);
 }
 
+private void test_card_time_fits_with_large_text () {
+    var settings = Gtk.Settings.get_default ();
+    int dpi = settings.gtk_xft_dpi;
+    var card = new Kitsune.EpisodePreviewCard ();
+    var window = new Gtk.Window () { decorated = false, child = card, default_width = 240, default_height = 135 };
+    try {
+        settings.gtk_xft_dpi = 192 * 1024;
+        var ep = episode ("A long name for a partially watched episode", 13, 1440);
+        ep.id = "73fb165a-044e-4392-8dcb-e8ff4bfb1958";
+        var parser = new Json.Parser ();
+        parser.load_from_data ("""{"page":99,"watching":15,"episodes":{"%s":12}}""".printf (ep.id));
+        var counts = new Kitsune.WatchingCounts.from_json (parser.get_root ());
+        window.present ();
+        for (int i = 0; i < 2; i++) {
+            if (i == 1) {
+                ep.name = null;
+            }
+            card.set_episode (ep, 540, false);
+            card.viewers.update (counts);
+            pump (80);
+            assert (card_has_label (card, "Episode 13") && card_has_label (card, "−15:00"));
+            Graphene.Rect surface, labels, badge;
+            assert (card_surface (card).compute_bounds (card, out surface));
+            assert (surface.size.width == 240);
+            assert_inside_surface_bottom_and_width (card_label_box (card), card, surface);
+            assert (card_label_box (card).compute_bounds (card, out labels));
+            assert (card.viewers.compute_bounds (card, out badge));
+            assert (labels.origin.y >= badge.origin.y + badge.size.height);
+        }
+        settings.gtk_xft_dpi = 96 * 1024;
+        assert (card_has_label (card, "Remaining: 15 min"));
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        window.destroy ();
+        settings.gtk_xft_dpi = dpi;
+    }
+}
+
 private void test_card_inner_surface_clips_progress_bounds () {
     var root = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-ep-clip-XXXXXX"));
     var loader = new Kitsune.ImageLoader (root, test_session ());
@@ -1285,6 +1324,7 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/gettext-msgids", test_gettext_msgids);
     Test.add_func ("/episode-flows/card-geometry-overlays-blur", test_card_geometry_overlays_and_blur);
     Test.add_func ("/episode-flows/card-inner-surface-clips-progress-bounds", test_card_inner_surface_clips_progress_bounds);
+    Test.add_func ("/episode-flows/card-large-text", test_card_time_fits_with_large_text);
     Test.add_func ("/episode-flows/card-stale-replacement-cancellation", test_card_stale_replacement_and_cancellation);
     Test.add_func ("/episode-flows/loader-cancellation", test_loader_cancellation);
     Test.add_func ("/episode-flows/view-search-filter-composition", test_view_search_and_filter_composition);

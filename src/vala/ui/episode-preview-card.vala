@@ -33,6 +33,8 @@ namespace Kitsune {
         private CardAmbilight card_ambilight;
         private Adw.Spinner spinner;
         private Gtk.Box label_box;
+        private Gtk.Label? remaining_label;
+        private int seconds_left;
         private Gtk.Box progress_box;
         private Gtk.ProgressBar progress_bar;
         private Gtk.Image watched;
@@ -104,13 +106,14 @@ namespace Kitsune {
             };
             surface.add_overlay (gradient);
 
-            label_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
+            label_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 1) {
                 valign = Gtk.Align.END,
                 margin_start = 10,
                 margin_end = 10,
                 margin_bottom = 8,
             };
             surface.add_overlay (label_box);
+            get_settings ().notify["gtk-xft-dpi"].connect (update_remaining);
 
             progress_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
                 valign = Gtk.Align.END,
@@ -218,46 +221,61 @@ namespace Kitsune {
 
         private void populate_labels (Episode episode, double position) {
             var labels = label_box;
+            remaining_label = null;
             Gtk.Widget? child = null;
             while ((child = labels.get_first_child ()) != null) {
                 labels.remove (child);
             }
             string ordinal = EpisodeFlows.format_ordinal (episode.ordinal);
-            if (episode.name != null) {
-                var title_column = new Gtk.Box (Gtk.Orientation.VERTICAL, 1) {
-                    hexpand = true,
-                };
-                title_column.append (new Gtk.Label (_("Episode %s").printf (ordinal)) {
-                    xalign = 0,
-                    css_classes = { "heading", "ep-overlay-text" },
-                });
-                title_column.append (new Gtk.Label (episode.name) {
-                    xalign = 0,
+            var title = new Gtk.Label (_("Episode %s").printf (ordinal)) {
+                xalign = 0,
+                css_classes = { "heading", "ep-overlay-text" },
+            };
+            // Share the last line with the time. The episode name may
+            // shrink, but a long duration must not overflow the card.
+            var line = new Adw.WrapBox () {
+                child_spacing = 4, align = 1, wrap_policy = Adw.WrapPolicy.MINIMUM
+            };
+            if (episode.name != null && episode.name.length > 0) {
+                title.ellipsize = Pango.EllipsizeMode.END;
+                labels.append (title);
+                line.append (new Gtk.Label (episode.name) {
+                    xalign = 0, hexpand = true,
                     ellipsize = Pango.EllipsizeMode.END,
                     css_classes = { "caption", "ep-overlay-text" },
                 });
-                labels.append (title_column);
             } else {
-                labels.append (new Gtk.Label (_("Episode %s").printf (ordinal)) {
-                    xalign = 0,
-                    hexpand = true,
-                    css_classes = { "heading", "ep-overlay-text" },
-                });
+                title.hexpand = true;
+                line.append (title);
             }
+            labels.append (line);
+            var time = new Gtk.Label (null) {
+                valign = Gtk.Align.END,
+                css_classes = { "caption", "ep-overlay-text" },
+            };
             if (position > 0.0 && episode.duration != null && episode.duration > 0 &&
                 !WatchPositions.is_completed (position, episode.duration)) {
-                int remaining = (int) double.max (0.0, episode.duration - position);
-                labels.append (new Gtk.Label (_("Remaining: %d min").printf (remaining / 60)) {
-                    valign = Gtk.Align.END,
-                    css_classes = { "caption", "ep-overlay-text" },
-                });
+                seconds_left = (int) double.max (0.0, episode.duration - position);
+                remaining_label = time;
+                update_remaining ();
             } else if (episode.duration != null && episode.duration > 0) {
-                labels.append (new Gtk.Label ("%d:%02d".printf (
-                    episode.duration / 60, episode.duration % 60)) {
-                    valign = Gtk.Align.END,
-                    css_classes = { "caption", "ep-overlay-text" },
-                });
+                time.label = "%d:%02d".printf (episode.duration / 60, episode.duration % 60);
+            } else {
+                return;
             }
+            line.append (time);
+        }
+
+        private void update_remaining () {
+            if (remaining_label == null || disposed) {
+                return;
+            }
+            // At large text sizes a third line would reach the top badges.
+            string full = _("Remaining: %d min").printf (seconds_left / 60);
+            bool compact = Adw.LengthUnit.SP.from_px (CARD_WIDTH, get_settings ()) < 160;
+            remaining_label.label = compact ? "−%d:%02d".printf (seconds_left / 60, seconds_left % 60) : full;
+            remaining_label.tooltip_text = compact ? full : null;
+            remaining_label.update_property (Gtk.AccessibleProperty.LABEL, full);
         }
 
         private void show_fallback () {
