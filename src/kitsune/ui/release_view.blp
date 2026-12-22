@@ -315,6 +315,7 @@ template $KitsuneReleaseView: Adw.NavigationPage {
         condition ("max-width: 550px or max-width: 550sp")
 
         setters {
+          toolbar.extend-content-to-top-edge: true;
           bg_wrapper.opacity: 0.15;
           poster_frame.visible: false;
           hero.margin-start: 0;

@@ -233,7 +233,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         apply_adult_policy ();
         setup_header_status ();
         scrolled.vadjustment.value_changed.connect (on_scroll_changed);
-        scrolled.vadjustment.changed.connect (update_scroll_button);
+        scrolled.vadjustment.changed.connect (update_toolbar);
         realize.connect (update_toolbar);
         showing.connect (on_showing);
         shown.connect (on_shown);
@@ -1843,15 +1843,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         update_scroll_button ();
         int hero_height = hero.get_height ();
         bool past_hero = hero_height > 0 && scrolled.get_vadjustment ().value > hero_height;
-        if (!narrow_mode) {
-            toolbar.top_bar_style = Adw.ToolbarStyle.FLAT;
-            toolbar.extend_content_to_top_edge = false;
-            header_bar.show_title = past_hero;
-        } else {
-            toolbar.top_bar_style = past_hero ? Adw.ToolbarStyle.RAISED : Adw.ToolbarStyle.FLAT;
-            toolbar.extend_content_to_top_edge = !past_hero;
-            header_bar.show_title = past_hero;
-        }
+        // Only the breakpoint may change the viewport geometry during scrolling.
+        toolbar.top_bar_style = narrow_mode && past_hero ? Adw.ToolbarStyle.RAISED : Adw.ToolbarStyle.FLAT;
+        header_bar.show_title = past_hero;
     }
 
     private void update_favorite_icon () {

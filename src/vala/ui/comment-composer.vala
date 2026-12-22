@@ -251,6 +251,11 @@ public class Kitsune.CommentComposer : Gtk.Box {
         scroll.vadjustment.clamp_page (y, y + line.height);
     }
 
+    private int top_inset () {
+        var toolbar = get_ancestor (typeof (Adw.ToolbarView)) as Adw.ToolbarView;
+        return toolbar != null && toolbar.extend_content_to_top_edge ? toolbar.top_bar_height : 0;
+    }
+
     private static bool reveal_composer (Gtk.Widget widget, Gdk.FrameClock clock) {
         var composer = (CommentComposer) widget;
         composer.reveal_tick = 0;
@@ -260,13 +265,14 @@ public class Kitsune.CommentComposer : Gtk.Box {
             if (focus == composer.editor) {
                 composer.reveal_cursor ();
             }
-            var target = widget.get_height () <= viewport.get_height () ? widget : focus;
+            int inset = composer.top_inset ();
+            var target = widget.get_height () <= viewport.get_height () - inset ? widget : focus;
             Graphene.Rect bounds;
             if (target.compute_bounds (viewport.child, out bounds)) {
                 // Override any focus animation targeting the previous layout.
                 var adjustment = viewport.vadjustment;
-                double top = bounds.origin.y;
-                double bottom = top + bounds.size.height;
+                double top = bounds.origin.y - inset;
+                double bottom = bounds.origin.y + bounds.size.height;
                 if (target == composer.editor) {
                     // If the header does not fit, prefer the editable line
                     // and the controls below it over the reply heading.
@@ -337,7 +343,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
             if (outer_scroll != null && outer_scroll.page_size > 0) {
                 // In a short viewport keep one line for editing while
                 // reserving space for the error and the retry action.
-                int height = (int) outer_scroll.page_size;
+                int height = (int) outer_scroll.page_size - top_inset ();
                 int available = height - (get_height () - scroll.get_height ());
                 limit = available.clamp (rect.height + padding, MAX_HEIGHT);
             }
@@ -348,7 +354,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
 
     private void update_compact_layout () {
         bool short_view = outer_scroll != null && outer_scroll.page_size > 0 &&
-            outer_scroll.page_size < SHORT_VIEWPORT;
+            outer_scroll.page_size - top_inset () < SHORT_VIEWPORT;
         bool compact_error = short_view && status_label.visible;
         if (status_label.has_css_class ("caption") != compact_error) {
             content.margin_top = content.margin_bottom = compact_error ? 4 : 10;

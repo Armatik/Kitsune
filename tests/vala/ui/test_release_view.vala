@@ -860,7 +860,8 @@ private bool fits_release_view (Gtk.Widget widget, Gtk.Widget view) {
     if (!widget.compute_bounds (view, out bounds)) {
         return false;
     }
-    return widget.get_mapped () && bounds.size.height > 0 && bounds.origin.y >= -1 &&
+    var toolbar = find_descendant (view, typeof (Adw.ToolbarView)) as Adw.ToolbarView;
+    return widget.get_mapped () && bounds.size.height > 0 && bounds.origin.y >= toolbar.top_bar_height - 1 &&
         bounds.origin.y + bounds.size.height <= view.get_height () + 1;
 }
 
@@ -1221,6 +1222,22 @@ private void test_narrow_breakpoint () {
     assert (poster != null);
     assert (spin_until (() => !poster.get_visible ()));
     assert (toolbar.extend_content_to_top_edge);
+    var viewport = toolbar.content as Gtk.ScrolledWindow;
+    var hero = view.get_template_child (typeof (Kitsune.ReleaseView), "hero") as Gtk.Widget;
+    (view.get_template_child (typeof (Kitsune.ReleaseView), "page_clamp") as Gtk.Widget).set_size_request (-1, 2400);
+    var adjustment = viewport.vadjustment;
+    assert (spin_until (() => hero.get_height () > 0 && adjustment.upper >= 2400));
+    int height = viewport.get_height ();
+    for (int i = 0; i < 2; i++) {
+        adjustment.value = hero.get_height () + 1;
+        spin_for (100);
+        assert (toolbar.top_bar_style == Adw.ToolbarStyle.RAISED);
+        assert (toolbar.extend_content_to_top_edge && viewport.get_height () == height);
+        adjustment.value = hero.get_height () - 1;
+        spin_for (100);
+        assert (toolbar.top_bar_style == Adw.ToolbarStyle.FLAT);
+        assert (toolbar.extend_content_to_top_edge && viewport.get_height () == height);
+    }
     window.set_default_size (900, 700);
     window.set_size_request (900, 700);
     assert (spin_until (() => poster.get_visible ()));
