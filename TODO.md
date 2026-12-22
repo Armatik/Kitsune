@@ -1,5 +1,17 @@
 # TODO
 
+## Android TV build option
+
+- [ ] Add a dedicated Android TV build option independent of the CPU ABI.
+  Keep the phone build as the default and share the application core.
+- [ ] Review each feature for TV. Decide which features to omit, simplify
+  or adapt for a remote control. Keep the phone feature set unchanged.
+- [ ] Support D-pad navigation, OK, Back and playback controls. Make focus
+  visible and restore it when returning to a list or leaving the player.
+- [ ] Test on the Android TV projector using only the remote. Launch from
+  the TV home screen, choose a title and episode, play, seek and return
+  to the same selection.
+
 ## Migration: Gtk.FlowBox → Gtk.GridView
 
 Move grid-based release / genre / franchise / tag views from
