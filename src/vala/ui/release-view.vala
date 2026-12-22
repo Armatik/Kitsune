@@ -2,8 +2,6 @@
 
 [GtkTemplate (ui = "/net/armatik/Kitsune/release_view.ui")]
 public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, Kitsune.WatchingPage {
-    private const int LIST_WIDTH = 950;
-    private const int LIST_THRESHOLD = 700;
     private const string LIST_PROGRESS_CSS = """
         .list-progress { min-width: 60px; }
         .compact-episodes .list-progress { min-width: 36px; }
@@ -29,22 +27,22 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     [GtkChild] private unowned Gtk.Revealer scroll_up_revealer;
     [GtkChild] private unowned Gtk.Box tabs_header;
     [GtkChild] private unowned Gtk.Stack tabs_stack;
-    [GtkChild] private unowned Adw.Clamp episodes_page;
+    [GtkChild] private unowned Adw.Bin episodes_page;
     [GtkChild] private unowned Gtk.Box episodes_toolbar;
     [GtkChild] private unowned Adw.Spinner episodes_spinner;
     [GtkChild] private unowned Gtk.Label episodes_empty;
     [GtkChild] private unowned Gtk.ListBox episodes_list;
     private Gtk.Box comments_page;
     private Kitsune.CommentsSection comments_section;
-    [GtkChild] private unowned Adw.Clamp related_page;
+    [GtkChild] private unowned Adw.Bin related_page;
     [GtkChild] private unowned Adw.Spinner related_spinner;
     [GtkChild] private unowned Gtk.Label related_empty;
     [GtkChild] private unowned Gtk.Box related_header;
     [GtkChild] private unowned Gtk.ListBox related_list;
-    [GtkChild] private unowned Adw.Clamp team_page;
+    [GtkChild] private unowned Adw.Bin team_page;
     [GtkChild] private unowned Gtk.Label team_empty;
     [GtkChild] private unowned Gtk.ListBox team_list;
-    [GtkChild] private unowned Adw.Clamp torrents_page;
+    [GtkChild] private unowned Adw.Bin torrents_page;
     [GtkChild] private unowned Gtk.Label torrents_empty;
     [GtkChild] private unowned Gtk.ListBox torrents_list;
     [GtkChild] private unowned Adw.SplitButton tag_split_btn;
@@ -709,9 +707,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         var filtered = EpisodeFlows.filter (release.episodes, watch_filter, search_text,
                                             sort_newest_first, data);
         bool grid = episodes_view_mode == "grid";
-        // Grid and toolbar can use all the space provided by the page clamp.
-        episodes_page.maximum_size = grid ? page_clamp.maximum_size : LIST_WIDTH;
-        episodes_page.tightening_threshold = grid ? page_clamp.maximum_size : LIST_THRESHOLD;
         episodes_grid.visible = filtered.length > 0 && grid;
         episodes_list.visible = filtered.length > 0 && !grid;
         update_episode_status ();
@@ -1500,10 +1495,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private void setup_tabs () {
-        foreach (var page in new Adw.Clamp[] { related_page, team_page, torrents_page }) {
-            page.maximum_size = LIST_WIDTH;
-            page.tightening_threshold = LIST_THRESHOLD;
-        }
         tabs_toggle = new Adw.ToggleGroup () { can_shrink = false };
         tabs_stack.get_page (episodes_page).name = "episodes";
         tabs_stack.get_page (comments_page).name = "comments";

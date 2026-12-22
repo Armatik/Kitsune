@@ -478,14 +478,14 @@ private void test_release_content_widths () {
     var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
     assert (spin_until (() => view.get_width () >= 1500 && tabs.n_toggles == 5));
     var hero = find_label (view, "Fixture English").get_ancestor (typeof (Adw.Clamp)) as Adw.Clamp;
-    assert (hero != null && hero.maximum_size == 1292);
-    assert (hero.child.get_width () > 1100 && hero.child.get_width () <= 1292);
+    assert (hero != null && hero.maximum_size == 1250 + 2 * 24);
+    assert (hero.child.get_width () > 1100 && hero.child.get_width () <= hero.maximum_size);
     foreach (string name in new string[] { "episodes", "related", "team", "torrents" }) {
         tabs.active_name = name;
-        var page = stack.get_child_by_name (name) as Adw.Clamp;
-        assert (page != null && page.maximum_size == 950);
-        assert (spin_until (() => page.get_mapped () && page.child.get_width () > 830));
-        assert (page.child.get_width () <= 950);
+        var page = stack.get_child_by_name (name);
+        assert (spin_until (() => page.get_mapped () && page.get_width () > 0));
+        assert (page.get_width () == hero.child.get_width () - 48);
+        assert (page.get_width () <= 1250);
     }
     tabs.active_name = "comments";
     var comments = find_descendant (section, typeof (Adw.Clamp)) as Adw.Clamp;

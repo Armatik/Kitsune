@@ -991,12 +991,12 @@ private void test_view_mode_persistence_and_fallback () {
     assert (e3_grid (fixture.view).get_visible ());
     assert (e3_find_view_toggle (fixture.view, "grid").active);
     var grid_width = e3_grid (fixture.view).get_width ();
-    assert (grid_width > 950);
+    assert (grid_width > 830);
 
     e3_find_view_toggle (fixture.view, "list").set_active (true);
     pump (100);
     assert (settings.get_string ("episodes-view") == "list");
-    assert (e3_list (fixture.view).get_width () <= 950);
+    assert (e3_list (fixture.view).get_width () == grid_width);
     assert (e3_list (fixture.view).get_visible ());
     assert (e3_list_row_count (fixture.view) == 3);
 
