@@ -393,6 +393,45 @@ private void test_authorization_failure_restores_score_and_requests_login () {
     window.destroy ();
 }
 
+private void test_changed_history_aborts_untracked_write () {
+    foreach (bool remove in new bool[] { false, true }) {
+        var directory = StoreTest.make_directory ();
+        try {
+            var file = StoreTest.data_file (directory, "ratings.json");
+            var history = new Kitsune.RatingHistoryStore (file);
+            var endpoints = new OwnRatingControlEndpoints ();
+            var control = own_control (endpoints, true, history);
+            var window = own_show (control, 1000);
+            Adw.Toast? toast = null;
+            control.toast_requested.connect ((value) => { toast = value; });
+            assert (own_spin_until (() => own_has_label (control, "7")));
+            own_open_editor (control);
+            var dialog = own_editor_dialog ();
+            own_score_button (dialog, 8).clicked ();
+            // A second instance published a different revision after this
+            // dialog opened. Its file must not be clobbered or bypassed.
+            var other = new Kitsune.RatingHistoryStore (file);
+            var release = new Kitsune.Release ();
+            release.id = 73;
+            release.name.main = "Another title";
+            other.record (release, 6);
+            var snapshot = file.load_bytes (null, null);
+            own_labeled_button (dialog, remove ? "Do not rate" : "Set rating").clicked ();
+            assert (own_spin_until (() => !dialog.get_mapped ()));
+            own_spin_for (50);
+            assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
+            assert (toast != null && toast.title == "Failed to save rating");
+            assert (own_has_label (control, "7") && own_summary_button (control).sensitive);
+            assert (snapshot.compare (file.load_bytes (null, null)) == 0);
+            window.destroy ();
+        } catch (Error error) {
+            Test.fail_printf ("%s", error.message);
+        } finally {
+            StoreTest.remove_tree (File.new_for_path (directory));
+        }
+    }
+}
+
 private void test_desktop_dialog_has_grid_and_confirms_preview () {
     var directory = StoreTest.make_directory ();
     var history = new Kitsune.RatingHistoryStore (StoreTest.data_file (directory, "ratings.json"));
@@ -1066,6 +1105,7 @@ public int main (string[] args) {
     Test.add_func ("/own-rating/delete-current", test_desktop_delete_requires_explicit_action);
     Test.add_func ("/own-rating/rollback", test_failed_optimistic_update_rolls_back);
     Test.add_func ("/own-rating/authorization-rollback", test_authorization_failure_restores_score_and_requests_login);
+    Test.add_func ("/own-rating/changed-history-aborts-write", test_changed_history_aborts_untracked_write);
     Test.add_func ("/own-rating/desktop-grid-preview", test_desktop_dialog_has_grid_and_confirms_preview);
     Test.add_func ("/own-rating/desktop-matching-titles", test_desktop_matching_titles_follow_selection_and_activate);
     Test.add_func ("/own-rating/desktop-live-history", test_desktop_open_history_tracks_new_matches);

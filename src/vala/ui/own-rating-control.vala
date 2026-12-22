@@ -213,7 +213,15 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
                 revision = history.begin_write (release, desired);
             } catch (Error error) {
                 debug ("Could not checkpoint local rating (%s:%d)", error.domain.to_string (), error.code);
-                history = null;
+                // A failed checkpoint can invalidate the store synchronously.
+                // Never send an untracked change or restore a different session.
+                if (!control.disposed && control.verified () && client.transport.token_generation == token_generation) {
+                    control.saving = false;
+                    control.update_offline_state ();
+                    control.render_score (previous);
+                    control.toast_requested (new Adw.Toast (_("Failed to save rating")));
+                }
+                return;
             }
         }
         write_rating.begin (client, release.id, desired, (source, result) => {
