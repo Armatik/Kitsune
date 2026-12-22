@@ -6,6 +6,43 @@ namespace Kitsune {
     }
 
     internal class JsonUtils : Object {
+        // Accept exactly one document. The permissive parser can accept two
+        // adjacent documents and abort when retrieving an immutable root.
+        // Seal only after parsing and validating the complete value.
+        internal static Json.Node parse_document (uint8[] data, bool immutable = false) throws Error {
+            if (data.length == 0 || !((string) data).validate (data.length)) {
+                throw new CoreError.DECODE ("Missing or invalid UTF-8 data");
+            }
+            var parser = new Json.Parser ();
+            Json.Node? root;
+            if (parser.get_class ().find_property ("strict") != null) {
+                // JSON-GLib 1.10 exposes this setting before the Vala binding.
+                parser.set ("strict", true);
+                parser.load_from_data ((string) data, data.length);
+                root = parser.steal_root ();
+            } else {
+                // Earlier versions enforce element boundaries inside arrays.
+                var framed = new ByteArray.sized (data.length + 2);
+                framed.append ("[".data);
+                framed.append (data);
+                framed.append ("]".data);
+                parser.load_from_data ((string) framed.data, framed.len);
+                var outer = parser.get_root ();
+                if (outer == null || outer.get_node_type () != Json.NodeType.ARRAY ||
+                    outer.get_array ().get_length () != 1) {
+                    throw new CoreError.DECODE ("Expected one JSON document");
+                }
+                root = outer.get_array ().get_element (0).copy ();
+            }
+            if (root == null) {
+                throw new CoreError.DECODE ("Missing JSON value");
+            }
+            if (immutable) {
+                root.seal ();
+            }
+            return (owned) root;
+        }
+
         internal static unowned Json.Object require_object (Json.Node? root) throws CoreError {
             if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
                 throw new CoreError.DECODE ("Expected a JSON object");

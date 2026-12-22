@@ -209,6 +209,20 @@ internal class ApiTestServer : Object {
             return;
         }
 
+        if (path == "/truncated") {
+            // A syntactically valid prefix must not be accepted as a full
+            // response when the server closes before the promised size.
+            var connection = message.steal_connection ();
+            string response = "HTTP/1.1 200 OK\r\nContent-Length: 42\r\nConnection: close\r\n\r\n[]";
+            try {
+                size_t written;
+                connection.output_stream.write_all (response.data, out written);
+                connection.close ();
+            } catch (Error error) {
+                Test.fail_printf ("Truncation fixture failed (%d)", error.code);
+            }
+            return;
+        }
         if (path == "/chunked") {
             message.set_status (200, null);
             message.get_response_headers ().set_content_type ("application/json", null);
