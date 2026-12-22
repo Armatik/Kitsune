@@ -153,23 +153,30 @@ namespace Kitsune {
             }, Priority.DEFAULT);
         }
 
+        private void check_dispatch (ApiTransport owner, RequestState job) throws ApiError {
+            if (closed || job.child.is_cancelled () || job.generation != owner.token_generation) {
+                throw new ApiError.CANCELLED ("Session changed");
+            }
+            if (owner.retry_after_seconds > 0) {
+                throw new ApiError.RATE_LIMIT ("API rate limit");
+            }
+            if (job.mutation && owner.account_pending) {
+                throw new ApiError.CANCELLED ("Account ownership has not been verified");
+            }
+            if (job.mutation && owner.offline) {
+                throw new ApiError.TRANSPORT ("Account changes unavailable offline");
+            }
+        }
+
         private async void execute (RequestState job) {
             var owner = transport;
             int64 start = get_monotonic_time ();
             try {
-                if (closed || job.child.is_cancelled () || job.generation != owner.token_generation) {
-                    throw new ApiError.CANCELLED ("Session changed");
-                }
-                if (owner.retry_after_seconds > 0) {
-                    throw new ApiError.RATE_LIMIT ("API rate limit");
-                }
-                if (job.mutation && owner.account_pending) {
-                    throw new ApiError.CANCELLED ("Account ownership has not been verified");
-                }
-                if (job.mutation && owner.offline) {
-                    throw new ApiError.TRANSPORT ("Account changes unavailable offline");
-                }
+                check_dispatch (owner, job);
                 dispatched++;
+                // A synchronous notify::dispatched observer can change the
+                // session or close the transport before credentials are read.
+                check_dispatch (owner, job);
                 job.response = yield owner.perform_request (job);
             } catch (ApiError error) {
                 job.error = (owned) error;

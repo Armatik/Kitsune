@@ -27,9 +27,9 @@ namespace Kitsune {
                 response = is_background ? yield transport.request_background (path, cancellable)
                     : yield transport.request_json ("GET", path, null, cancellable);
             }
-            // The low-level transport accepts all 2xx statuses. Account
-            // snapshots and complete JSON objects cannot use partial data.
-            if (response.status == 206) {
+            // Only a complete response can replace a local snapshot. A 202
+            // or 206 can carry valid JSON while omitting existing entries.
+            if (response.status != 200) {
                 throw new ApiError.DECODE ("Incomplete API response");
             }
             return response;

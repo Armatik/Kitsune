@@ -307,9 +307,6 @@ namespace Kitsune {
                     rate_limit (message.get_response_headers ().get_one ("Retry-After"));
                     throw new ApiError.RATE_LIMIT ("HTTP 429");
                 }
-                if (status == 206 && job.method != "GET") {
-                    throw new ApiError.DECODE ("Incomplete API response");
-                }
                 if (status >= 500) {
                     if (sequence >= network_observation) {
                         network_observation = sequence;
@@ -321,6 +318,11 @@ namespace Kitsune {
                 }
                 if (status < 200 || status >= 300) {
                     throw new ApiError.HTTP_CLIENT ("HTTP %u".printf (status));
+                }
+                // Only final acknowledgements let the caller retire pending
+                // writes. In particular, 202 Accepted leaves the result open.
+                if (job.method != "GET" && status != 200 && status != 201 && status != 204) {
+                    throw new ApiError.DECODE ("Incomplete API response");
                 }
                 if (message.get_response_headers ().get_content_length () > MAX_RESPONSE_BYTES) {
                     throw new ApiError.SIZE ("Response exceeds 10 MiB");
@@ -364,10 +366,13 @@ namespace Kitsune {
                     throw new ApiError.CANCELLED ("Session changed");
                 }
                 if (job.path == "/anime/catalog/references/sorting" &&
-                    (root == null || root.get_node_type () != Json.NodeType.ARRAY)) {
+                    (status != 200 || root == null || root.get_node_type () != Json.NodeType.ARRAY)) {
                     throw new ApiError.DECODE ("Invalid API probe");
                 }
-                if (sequence >= network_observation) {
+                // Keep raw 2xx responses available to callers. An empty
+                // or partial GET cannot resume suspended account writes.
+                bool complete = job.method != "GET" || (status == 200 && root != null);
+                if (complete && sequence >= network_observation) {
                     network_observation = sequence;
                     if (retry_after_seconds == 0) {
                         availability = ApiAvailability.AVAILABLE;

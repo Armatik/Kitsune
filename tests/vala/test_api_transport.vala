@@ -688,6 +688,33 @@ private void test_valid_json_in_incomplete_response () {
     }
 }
 
+private void test_session_changed_at_dispatch () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url) { token = "first" };
+        var client = new Kitsune.ApiClient (transport);
+        ulong handler = transport.scheduler.notify["dispatched"].connect (() => {
+            transport.token = "next";
+        });
+        var outcome = new RequestOutcome ();
+        client.add_favorites.begin ({42}, null, (source, result) => {
+            try {
+                client.add_favorites.end (result);
+            } catch (Kitsune.ApiError error) {
+                outcome.error = error;
+            }
+            outcome.completions++;
+        });
+        wait_outcome (outcome);
+        transport.scheduler.disconnect (handler);
+        assert_error (outcome, new Kitsune.ApiError.CANCELLED ("expected"));
+        assert (fixture.authorization != "Bearer next");
+        assert (fixture.requests.length == 0);
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 private void test_session_changed_before_finish () {
     try {
         var fixture = new ApiTestServer ();
@@ -741,24 +768,52 @@ private void test_older_timeout_after_http_response () {
     }
 }
 
+private void test_incomplete_read_does_not_resume_writes () {
+    try {
+        var fixture = new ApiTestServer ();
+        var transport = new Kitsune.ApiTransport (fixture.base_url, "test", 150, 1000);
+        int recovered = 0;
+        transport.network_ok.connect (() => recovered++);
+        assert_error (run_request (transport, "GET", "/slow"), new Kitsune.ApiError.TIMEOUT ("expected"));
+        fixture.release_delayed ();
+        foreach (var code in new uint[] {202, 206, 204, 200}) {
+            // The raw response is still visible to a low-level caller.
+            var result = run_request (transport, "GET", "/status/%u".printf (code));
+            assert (result.error == null && result.response.status == code);
+            assert (transport.offline && recovered == 0);
+            assert (transport.availability != Kitsune.ApiAvailability.AVAILABLE);
+        }
+        assert (run_request (transport, "GET", "/echo").error == null);
+        assert (!transport.offline && recovered == 1);
+        transport.close ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
 private void test_anonymous_recovery_probe () {
     try {
         var fixture = new ApiTestServer ();
         var transport = new Kitsune.ApiTransport (fixture.base_url, "test", 150, 1000) { token = "session" };
         string? auth = null;
+        uint status = 200;
         fixture.server.add_handler ("/anime/catalog/references/sorting", (server, message, path, query) => {
             auth = message.get_request_headers ().get_one ("Authorization");
-            message.set_status (200, null);
+            message.set_status (status, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY, "[]".data);
         });
         assert_error (run_request (transport, "GET", "/slow"), new Kitsune.ApiError.TIMEOUT ("expected"));
         fixture.release_delayed ();
-        transport.probe.begin ();
-        while (transport.probing) {
-            MainContext.default ().iteration (true);
+        foreach (var code in new uint[] {202, 206, 200}) {
+            status = code;
+            transport.probe.begin ();
+            while (transport.probing) {
+                MainContext.default ().iteration (true);
+            }
+            assert (transport.offline == (code != 200));
+            assert (auth == null);
         }
         assert (!transport.offline && transport.availability == Kitsune.ApiAvailability.AVAILABLE);
-        assert (auth == null);
         transport.close ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
@@ -768,6 +823,7 @@ private void test_anonymous_recovery_probe () {
 public int main (string[] args) {
     Test.init (ref args);
     Test.add_func ("/api/older-timeout-after-http", test_older_timeout_after_http_response);
+    Test.add_func ("/api/incomplete-read-offline", test_incomplete_read_does_not_resume_writes);
     Test.add_func ("/api/probe-anonymous", test_anonymous_recovery_probe);
     Test.add_func ("/api/truncated", test_valid_json_in_incomplete_response);
     Test.add_func ("/api/single-document", test_reject_concatenated_documents);
@@ -776,6 +832,7 @@ public int main (string[] args) {
     Test.add_func ("/api/probe-release", test_pending_probe_releases_transport);
     Test.add_func ("/api/late-server-error", () => { test_observation_order (true); });
     Test.add_func ("/api/late-success", () => { test_observation_order (false); });
+    Test.add_func ("/api/session-changed-at-dispatch", test_session_changed_at_dispatch);
     Test.add_func ("/api/abandon-shared-retry", test_cancel_entire_shared_get_then_retry);
     Test.add_func ("/api/close-during-subscription", test_close_during_subscription);
     Test.add_func ("/api/cancel-during-subscription", test_cancel_during_subscription);

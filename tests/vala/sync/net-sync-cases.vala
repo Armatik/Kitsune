@@ -489,6 +489,7 @@ internal void register_net_sync_cases () {
     Test.add_func ("/net/regression/secret", () => { new DelayedSecretCase ().execute (); });
     Test.add_func ("/net/regression/history", () => { new HistoryOnlyCase ().execute (); });
     Test.add_func ("/net/regression/206", () => { new PartialContentCase ().execute (); });
+    Test.add_func ("/net/regression/accepted-timecode", () => { new AcceptedTimecodeCase ().execute (); });
     Test.add_func ("/net/regression/new-title", () => { new NewRemoteTitleCase ().execute (); });
     Test.add_func ("/net/regression/partial", () => { new InterruptedPullCase ().execute (); });
     Test.add_func ("/net/regression/flush", () => { new ConfirmedProgressFlushCase ().execute (); });
@@ -721,11 +722,26 @@ private class PartialContentCase : EngineCase {
         f.server.favorites_json = "[42,43]";
         assert (yield f.engine.sync_now ());
         f.server.favorites_json = "[43]";
-        f.server.favorite_status = 206;
-        yield f.engine.sync_now ();
-        if (!f.library.is_favorited (42)) {
-            Test.fail_printf ("HTTP 206 Partial Content deleted an absent favorite");
+        foreach (var status in new uint[] {206, 202}) {
+            f.server.favorite_status = status;
+            yield f.engine.sync_now ();
+            if (!f.library.is_favorited (42)) {
+                Test.fail_printf ("HTTP %u deleted an absent favorite", status);
+            }
         }
+        f.cleanup ();
+    }
+}
+
+private class AcceptedTimecodeCase : EngineCase {
+    public override async void run () throws Error {
+        var f = new SyncFixture ();
+        yield f.login ();
+        f.server.timecode_statuses = {202};
+        f.queue.enqueue_many ({tc_input ("ep", 42, false)}, 7);
+        bool success = yield f.engine.drain_ready ();
+        assert (f.server.count_path ("POST", "/accounts/users/me/views/timecodes") == 1);
+        assert (!success && f.queue.size == 1);
         f.cleanup ();
     }
 }
