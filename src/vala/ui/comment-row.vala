@@ -64,9 +64,7 @@ public class Kitsune.CommentRow : Gtk.Box {
                 xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, css_classes = { "dim-label" }
             });
         } else if (comment.is_spoiler) {
-            reveal_button = new Gtk.Button.with_label (_("Show spoiler")) {
-                halign = Gtk.Align.START, css_classes = { "flat", "accent" }
-            };
+            reveal_button = disclosure_button (_("Show spoiler"));
             reveal_button.clicked.connect (toggle_spoiler);
             body.append (reveal_button);
         } else {
@@ -111,6 +109,19 @@ public class Kitsune.CommentRow : Gtk.Box {
             render_like ();
         }
         return true;
+    }
+
+    internal static Gtk.Button disclosure_button (string text) {
+        var button = new Gtk.Button.with_label (text) {
+            halign = Gtk.Align.START, css_classes = { "flat", "accent" }
+        };
+        var label = button.child as Gtk.Label;
+        if (label != null) {
+            label.wrap = true;
+            label.wrap_mode = Pango.WrapMode.WORD_CHAR;
+            label.justify = Gtk.Justification.CENTER;
+        }
+        return button;
     }
 
     private Gtk.Label message_widget () {

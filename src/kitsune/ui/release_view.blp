@@ -22,6 +22,13 @@ template $KitsuneReleaseView: Adw.NavigationPage {
         [top]
         Adw.HeaderBar header_bar {
           show-title: false;
+          title-widget: Gtk.Label {
+            label: bind template.title;
+            visible: bind header_bar.show-title;
+            single-line-mode: true;
+            ellipsize: end;
+            styles ["title"]
+          };
 
           [start]
           Gtk.Button home_btn {
@@ -96,6 +103,7 @@ template $KitsuneReleaseView: Adw.NavigationPage {
 
               Gtk.Label description_label {
                 wrap: true;
+                wrap-mode: word_char;
                 xalign: 0;
                 visible: false;
                 margin-start: 24;
@@ -110,7 +118,7 @@ template $KitsuneReleaseView: Adw.NavigationPage {
               }
 
               Gtk.ScrolledWindow tabs_scroll {
-                hscrollbar-policy: external;
+                hscrollbar-policy: automatic;
                 vscrollbar-policy: never;
                 hexpand: true;
                 visible: false;
@@ -284,6 +292,8 @@ template $KitsuneReleaseView: Adw.NavigationPage {
           header.margin-end: 24;
           header.margin-top: 128;
           header.margin-bottom: 24;
+          tabs_scroll.margin-start: 12;
+          tabs_scroll.margin-end: 12;
           episodes_grid.min-children-per-line: 1;
           episodes_grid.max-children-per-line: 1;
           episodes_toolbar.orientation: vertical;

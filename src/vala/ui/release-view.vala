@@ -563,6 +563,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private void populate_info () {
         info_box.append (new Gtk.Label (release.name.main) {
             wrap = true,
+            wrap_mode = Pango.WrapMode.WORD_CHAR,
             xalign = 0,
             use_markup = false,
             css_classes = { "title-1" }
@@ -570,6 +571,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         if (release.name.english != null && release.name.english.length > 0) {
             info_box.append (new Gtk.Label (release.name.english) {
                 wrap = true,
+                wrap_mode = Pango.WrapMode.WORD_CHAR,
                 xalign = 0,
                 use_markup = false,
                 css_classes = { "dim-label" }
@@ -661,11 +663,14 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
         row.append (new Gtk.Label (label + ":") {
             xalign = 0,
+            wrap = true,
+            wrap_mode = Pango.WrapMode.WORD_CHAR,
             css_classes = { "dim-label" }
         });
         row.append (new Gtk.Label (value) {
             xalign = 0,
             wrap = true,
+            wrap_mode = Pango.WrapMode.WORD_CHAR,
             hexpand = true
         });
         return row;
@@ -1498,7 +1503,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private void setup_tabs () {
-        tabs_toggle = new Adw.ToggleGroup ();
+        tabs_toggle = new Adw.ToggleGroup () { can_shrink = false };
         tabs_stack.get_page (episodes_page).name = "episodes";
         tabs_stack.get_page (comments_page).name = "comments";
         tabs_stack.get_page (related_page).name = "related";

@@ -108,9 +108,8 @@ internal class Kitsune.CommentThread : Gtk.ListBoxRow {
         };
         discussion.append (error);
         var controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
-        toggle = new Gtk.Button () {
-            name = "comment-more-replies", css_classes = { "flat", "accent" }
-        };
+        toggle = CommentRow.disclosure_button ("");
+        toggle.name = "comment-more-replies";
         update_toggle ();
         toggle.clicked.connect (toggle_replies);
         controls.append (toggle);

@@ -695,6 +695,40 @@ private void test_reply_above_keyboard () {
     window.destroy ();
 }
 
+private void test_large_text_comments_fit_phone () {
+    var settings = Gtk.Settings.get_default ();
+    int old_dpi = settings.gtk_xft_dpi;
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.comments_count = 1;
+    endpoints.comment_data = """[{"id":"root","message":"Spoiler","is_spoiler":true,"author":{"nickname":"Fox"}}]""";
+    endpoints.release_json = FULL_RELEASE_JSON.replace ("Fixture title", "AnUnusuallyLongUnbrokenReleaseTitle")
+        .replace ("Fixture description", "https://example.invalid/" + string.nfill (96, 'a'));
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture" });
+    settings.gtk_xft_dpi = 192 * 1024;
+    var view = new Kitsune.ReleaseView (release_from_json (endpoints.release_json), client, test_image_loader ());
+    var window = show_view (view, 360);
+    try {
+        var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+        tabs.active_name = "comments";
+        var section = find_descendant (view, typeof (Kitsune.CommentsSection)) as Kitsune.CommentsSection;
+        assert (spin_until (() => find_button (section, "Reply") != null && section.get_mapped ()));
+        var row = find_descendant (section, typeof (Kitsune.CommentRow));
+        find_button (row, "Reply").clicked ();
+        var composer = find_descendant (row, typeof (Kitsune.CommentComposer));
+        assert (spin_until (() => composer.get_width () > 0 && fits_release_view (composer, view)));
+        spin_for (100);
+        assert (view.get_width () == 360 && section.get_width () <= view.get_width ());
+        var send = find_button (composer, "Send");
+        Graphene.Rect bounds;
+        assert (send != null);
+        assert (send.compute_bounds (view, out bounds));
+        assert (bounds.origin.x >= 0 && bounds.origin.x + bounds.size.width <= view.get_width ());
+    } finally {
+        window.destroy ();
+        settings.gtk_xft_dpi = old_dpi;
+    }
+}
+
 private void test_comments_tab_refreshes_positive_and_zero_counts () {
     var endpoints = new ReleaseEndpoints ();
     endpoints.fail_release = true;
@@ -1786,6 +1820,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/comments-tab", test_comments_tab_count_order_and_closed_state);
     Test.add_func ("/release-view/guest-comment-login", test_guest_can_sign_in_from_comments);
     Test.add_func ("/release-view/reply-above-keyboard", test_reply_above_keyboard);
+    Test.add_func ("/release-view/large-text-comments", test_large_text_comments_fit_phone);
     Test.add_func ("/release-view/comments-tab-refresh-count", test_comments_tab_refreshes_positive_and_zero_counts);
     Test.add_func ("/release-view/comments-tab-preserve", test_comments_tab_survives_late_release_sections);
     Test.add_func ("/release-view/related-activation", test_related_loads_and_activates);
