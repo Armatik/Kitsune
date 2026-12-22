@@ -95,6 +95,9 @@ namespace Kitsune {
         private string[] available_qualities = {};
         private ulong[] settings_handlers = {};
         private bool rotation_available = false;
+#if DARWIN
+        private MacOsMediaKeys? media_keys = null;
+#endif
 
         public PlayerView (Release release, Episode episode, Library? library,
                            SyncEngine? sync, GLib.Settings settings,
@@ -137,6 +140,9 @@ namespace Kitsune {
             setup_nav_buttons ();
             setup_input ();
             connect_player_signals ();
+#if DARWIN
+            setup_media_keys ();
+#endif
             close_btn.visible = settings.get_boolean ("player-show-close-button");
             connect_settings ();
             buffering = true;
@@ -216,6 +222,44 @@ namespace Kitsune {
             player.buffering.connect (on_buffering_signal);
         }
 
+#if DARWIN
+        private void setup_media_keys () {
+            media_keys = new MacOsMediaKeys ();
+            if (!media_keys.available) {
+                media_keys = null;
+                return;
+            }
+            media_keys.init (
+                () => { player.play (); },
+                () => { player.pause (); },
+                () => { player.toggle_play_pause (); },
+                () => {
+                    if (current_idx >= 0 && current_idx < episodes.length - 1) {
+                        switch_episode (episodes[current_idx + 1]);
+                    }
+                },
+                () => {
+                    if (current_idx > 0) {
+                        switch_episode (episodes[current_idx - 1]);
+                    }
+                },
+                (pos) => { player.seek (pos); });
+        }
+
+        private void update_now_playing (double position, double duration, bool is_playing) {
+            if (media_keys == null) {
+                return;
+            }
+            string ordinal = episode.ordinal == (int) episode.ordinal
+                ? ((int) episode.ordinal).to_string ()
+                : episode.ordinal.to_string ();
+            media_keys.update (release.name.main,
+                _("Episode %s").printf (ordinal),
+                release.name.english ?? "",
+                duration, position, is_playing, release.poster);
+        }
+#endif
+
         private void on_first_map () {
             if (playback_started || start_idle != 0) {
                 return;
@@ -254,6 +298,9 @@ namespace Kitsune {
             player.play_uri (url);
             player.set_volume (volume_scale.get_value ());
             schedule_hide ();
+#if DARWIN
+            update_now_playing (0, 0, true);
+#endif
         }
 
         private void reveal_controls () {
@@ -369,6 +416,9 @@ namespace Kitsune {
                 progress.set_fill_level (buffered);
             }
             update_skip_button (position);
+#if DARWIN
+            update_now_playing (position, duration, player.is_playing);
+#endif
             save_counter += 1;
             if (save_counter >= 60) {
                 save_counter = 0;
@@ -387,6 +437,15 @@ namespace Kitsune {
                     save_watch_position ();
                 }
             }
+#if DARWIN
+            if (media_keys != null && player != null) {
+                if (state == "playing" || state == "paused") {
+                    media_keys.update_state (player.get_position (), state == "playing");
+                } else if (state == "stopped") {
+                    media_keys.clear ();
+                }
+            }
+#endif
         }
 
         private void on_eos () {
@@ -394,6 +453,11 @@ namespace Kitsune {
                 return;
             }
             eos_handled = true;
+#if DARWIN
+            if (media_keys != null) {
+                media_keys.clear ();
+            }
+#endif
             if (library != null) {
                 library.mark_completed (release.id, episode.ordinal, episode.id, release);
             }
@@ -459,6 +523,12 @@ namespace Kitsune {
             if (seek_debounce != 0) { GLib.Source.remove (seek_debounce); seek_debounce = 0; }
             if (fade_anim != null) { fade_anim.skip (); fade_anim = null; }
             cleanup_player ();
+#if DARWIN
+            if (media_keys != null) {
+                media_keys.clear ();
+                media_keys = null;
+            }
+#endif
             base.dispose ();
         }
 
@@ -513,6 +583,11 @@ namespace Kitsune {
             if (sync != null) {
                 sync.flush_timecodes (release.id);
             }
+#if DARWIN
+            if (media_keys != null) {
+                media_keys.clear ();
+            }
+#endif
             base.unmap ();
         }
 

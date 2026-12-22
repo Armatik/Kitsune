@@ -951,6 +951,51 @@ int main (string[] args) {
         }
     });
 
+#if DARWIN
+    Test.add_func ("/player-view/media-keys-linux-noop", () => {
+        try {
+            var keys = new Kitsune.MacOsMediaKeys ();
+            assert (!keys.available);
+            var directory = StoreTest.make_directory ();
+            var settings = new GLib.Settings ("net.armatik.Kitsune");
+            var library = new Kitsune.Library (
+                Kitsune.StoragePaths.for_profile (directory,
+                    GLib.Path.build_filename (directory, "cache"), "kitsune-test"),
+                null, settings);
+            library.paths.data_dir.make_directory_with_parents ();
+            var release = make_release ();
+            var backend = new FakeBackend ();
+            backend.duration = 1440.0;
+            var view = new Kitsune.PlayerView (release, release.episodes[0],
+                library, null, settings, backend);
+            var window = new Gtk.Window ();
+            window.child = view;
+            window.present ();
+            var loop = new GLib.MainLoop ();
+            GLib.Timeout.add (300, () => { loop.quit (); return GLib.Source.REMOVE; });
+            loop.run ();
+            assert (count_calls (backend, "play_uri") == 1);
+            // State and position updates must not disturb the backend.
+            backend.emit_state ("playing");
+            backend.emit_state ("paused");
+            backend.emit_state ("stopped");
+            backend.emit_position (100, 1440);
+            assert (count_calls (backend, "toggle") == 0);
+            assert (count_calls (backend, "play") == 0);
+            assert (count_calls (backend, "pause") == 0);
+            assert (count_calls (backend, "seek") == 0);
+            assert (count_calls (backend, "cleanup") == 0);
+            // Teardown is a clean no-op too.
+            view.unparent ();
+            view.dispose ();
+            window.destroy ();
+            assert (count_calls (backend, "cleanup") == 1);
+        } catch (GLib.Error e) {
+            GLib.Test.fail_printf ("media keys no-op fixture error: %s", e.message);
+        }
+    });
+#endif
+
     int result = Test.run ();
     dbus.down ();
     return result;
