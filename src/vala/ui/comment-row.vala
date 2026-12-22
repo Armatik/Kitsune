@@ -139,11 +139,42 @@ public class Kitsune.CommentRow : Gtk.Box {
         // or modifying the selectable text.
         var attrs = new Pango.AttrList ();
         attrs.insert (Pango.attr_insert_hyphens_new (false));
-        return new Gtk.Label (comment.message) {
+        var label = new Gtk.Label (comment.message) {
             attributes = attrs, xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
-            selectable = true, use_markup = false
+            use_markup = false
         };
+#if ANDROID
+        // GtkLabel's selection drag otherwise consumes vertical swipes.
+        var press = new Gtk.GestureLongPress ();
+        press.pressed.connect (on_message_hold);
+        label.add_controller (press);
+#else
+        label.selectable = true;
+#endif
+        return label;
     }
+
+#if ANDROID
+    private static void on_message_hold (Gtk.GestureLongPress gesture, double x, double y) {
+        var label = (Gtk.Label) gesture.get_widget ();
+        gesture.set_state (Gtk.EventSequenceState.CLAIMED);
+        label.selectable = true;
+        label.select_region (0, -1);
+        label.activate_action ("menu.popup", null);
+        var menu = label.get_last_child () as Gtk.Popover;
+        if (menu == null) {
+            label.selectable = false;
+            return;
+        }
+        menu.closed.connect (on_copy_menu_closed);
+    }
+
+    private static void on_copy_menu_closed (Gtk.Popover menu) {
+        menu.closed.disconnect (on_copy_menu_closed);
+        var label = menu.get_parent () as Gtk.Label;
+        if (label != null) { label.selectable = false; }
+    }
+#endif
 
     private void build_actions () {
         var actions = new Adw.WrapBox () { child_spacing = 4 };
