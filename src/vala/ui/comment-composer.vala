@@ -16,6 +16,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private uint resize_idle;
     private Gtk.Adjustment? outer_scroll;
     private uint reveal_tick;
+    private int revealed_height;
     private ApiClient client;
     private int release_id;
     internal string? parent_id { get; private set; }
@@ -174,13 +175,40 @@ public class Kitsune.CommentComposer : Gtk.Box {
         }
     }
 
+    // A height change can hide the insertion point. Preserve normal
+    // scrolling and text selection between changes.
+    private void reveal_cursor () {
+        int height = editor.get_height ();
+        if (height == revealed_height) {
+            return;
+        }
+        revealed_height = height;
+        Gtk.TextIter cursor;
+        Gdk.Rectangle line;
+        editor.buffer.get_iter_at_mark (out cursor, editor.buffer.get_insert ());
+        editor.get_iter_location (cursor, out line);
+        int y = line.y + editor.top_margin;
+        scroll.vadjustment.clamp_page (y, y + line.height);
+    }
+
     private static bool reveal_composer (Gtk.Widget widget, Gdk.FrameClock clock) {
         var composer = (CommentComposer) widget;
         composer.reveal_tick = 0;
         var viewport = widget.get_ancestor (typeof (Gtk.Viewport)) as Gtk.Viewport;
         var focus = widget.get_root ()?.get_focus ();
         if (viewport != null && focus != null && focus.is_ancestor (widget) && widget.get_height () > 0) {
-            viewport.scroll_to (widget.get_height () <= viewport.get_height () ? widget : focus, null);
+            if (focus == composer.editor) {
+                composer.reveal_cursor ();
+            }
+            var target = widget.get_height () <= viewport.get_height () ? widget : focus;
+            Graphene.Rect bounds;
+            if (target.compute_bounds (viewport.child, out bounds)) {
+                // Override any focus animation targeting the previous layout.
+                var adjustment = viewport.vadjustment;
+                double top = bounds.origin.y;
+                double bottom = top + bounds.size.height;
+                adjustment.value = adjustment.value.clamp (double.min (top, bottom - adjustment.page_size), top);
+            }
         }
         return Source.REMOVE;
     }
@@ -235,6 +263,8 @@ public class Kitsune.CommentComposer : Gtk.Box {
     }
 
     private void on_changed () {
+        // Update the text view's adjustment before GTK snapshots the scrollbar.
+        editor.queue_allocate ();
         queue_text_resize ();
         placeholder.visible = editor.buffer.get_char_count () == 0;
         status_label.visible = false;

@@ -1403,6 +1403,16 @@ private bool inside_comments_viewport (Gtk.Widget widget, Gtk.ScrolledWindow vie
         bounds.origin.y + bounds.size.height <= viewport.get_height () + 1;
 }
 
+private bool comment_cursor_visible (Gtk.TextView editor) {
+    Gtk.TextIter cursor;
+    Gdk.Rectangle line;
+    Gdk.Rectangle visible;
+    editor.buffer.get_iter_at_mark (out cursor, editor.buffer.get_insert ());
+    editor.get_iter_location (cursor, out line);
+    editor.get_visible_rect (out visible);
+    return line.y >= visible.y && line.y + line.height <= visible.y + visible.height;
+}
+
 private void test_reply_focus_in_scrolled_page () {
     try {
         var endpoints = new CommentsEndpoints ();
@@ -1436,6 +1446,26 @@ private void test_reply_focus_in_scrolled_page () {
         assert (spin_until (() => reply.get_height () >= 150 && inside_comments_viewport (box, viewport)));
         keyboard.visible = true;
         assert (spin_until (() => viewport.get_height () <= 300 && inside_comments_viewport (box, viewport)));
+        Gtk.TextIter end, anchor;
+        reply.buffer.get_end_iter (out end);
+        anchor = end;
+        assert (anchor.backward_char ());
+        reply.buffer.select_range (end, anchor);
+        reply.scroll_mark_onscreen (reply.buffer.get_insert ());
+        assert (spin_until (() => comment_cursor_visible (reply)));
+        keyboard.height_request = keyboard.get_height () + viewport.get_height () - 164;
+        assert (spin_until (() => viewport.get_height () <= 164 && inside_comments_viewport (box, viewport) &&
+            comment_cursor_visible (reply)));
+        Gtk.TextIter first, last;
+        assert (reply.buffer.get_selection_bounds (out first, out last));
+        assert (first.equal (anchor) && last.equal (end));
+        var inner = (Gtk.ScrolledWindow) reply.get_ancestor (typeof (Gtk.ScrolledWindow));
+        assert (inner.vadjustment.value > 0);
+        inner.vadjustment.value = 0;
+        spin_for (300);
+        assert (inner.vadjustment.value == 0 && !comment_cursor_visible (reply));
+        assert (reply.buffer.get_selection_bounds (out first, out last));
+        assert (first.equal (anchor) && last.equal (end));
         keyboard.height_request = 460;
         assert (spin_until (() => viewport.get_height () <= 140 && inside_comments_viewport (reply, viewport)));
         keyboard.visible = false;
