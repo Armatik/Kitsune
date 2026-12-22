@@ -12,14 +12,19 @@ meson setup _build -Dprefix=$HOME/.local
 meson compile -C _build
 meson install -C _build
 
-# Tests: 63 native tests plus available metadata/schema validation
-meson test -C _build
+# GTK and other headless tests
+tests/run-suite.sh headless -C _build
 
-# Routine GUI tests use isolated headless Mutter
-tests/run-headless.sh meson test -C _build --print-errorlogs
+# Frozen rollback contracts and isolated X11 tests
+tests/run-suite.sh rollback -C _build
+tests/run-suite.sh x11 -C _build
+
+# Optional Linux round trip in a temporary GNOME Keyring after building
+tests/run-suite.sh secrets -C _build
 
 # i18n (ONLY through Meson, never xgettext directly)
-meson compile -C _build kitsune-pot/kitsune-update-po
+meson compile -C _build kitsune-pot
+meson compile -C _build kitsune-update-po
 
 # Clean rebuild
 rm -rf _build && meson setup _build && meson compile -C _build
@@ -68,7 +73,12 @@ macOS: `scripts/bundle-macos.sh` builds a self-contained `.app` + DMG and `scrip
 Bidirectional synchronization covers favorites, five built-in collections and watch positions:
 
 - `src/vala/sync/pending-queue.vala` — persistent FIFO queue with coalescing, retry/backoff and in-flight tracking.
+- `src/vala/api/request-scheduler.vala` — bounded HTTP dispatch, shared GETs and subscriber cancellation.
 - `src/vala/sync/sync-engine.vala` — lifecycle, preflight and completion facade.
+- `src/vala/sync/sync-checkpoint.vala` — per-account baseline, operation receipts and history cursor.
+- `src/vala/sync/membership-plan.vala` and `timecode-plan.vala` — reconcile confirmed, local and incoming state.
+- `src/vala/sync/history-import.vala` and `rating-sync.vala` — paginated history and background personal ratings.
+- `src/vala/auth/session-restorer.vala` — restore a saved session, including retry of transient profile read failures.
 - `src/vala/sync/sync-drain-dispatcher.vala` — queue draining and save-timecode batches (up to 50 per request).
 - `src/vala/sync/sync-pull-merger.vala` — server pull, merge strategies, timecode application and reindexing.
 - `src/vala/storage/watch-positions-store.vala` — versioned watch-position persistence and conflict handling.
@@ -86,11 +96,12 @@ Bidirectional synchronization covers favorites, five built-in collections and wa
 
 ## Testing
 
-- **Native**: 63 tests total: 58 non-X11 and 5 X11 (`vala_preview_smoke`, `vala_slice_smoke`, `vala_library_smoke`, `vala_auth_sync_smoke`, `vala_player_smoke`). The non-X11 set includes core/api/storage/auth/sync/platform/player tests, UI tests, four frozen rollback drivers and `vala-version` (exact stdout `2.0.0`).
+- **Native**: 72 tests in each profile, with 67 non-X11 and 5 X11 tests (`vala_preview_smoke`, `vala_slice_smoke`, `vala_library_smoke`, `vala_auth_sync_smoke`, `vala_player_smoke`). The non-X11 set includes core/api/storage/auth/sync/platform/player tests, UI tests, four frozen rollback drivers and `vala-version` (exact stdout `2.0.0`).
 - **Validation**: desktop, AppStream and schema tests are registered when their validation tools are installed.
 - The four rollback drivers in `tests/test_vala_rollback*.py` run pytest with `--noconftest` and use frozen fixtures/subprocess contracts, not production Python modules.
 - Python harness scripts under `tests/vala/` are test-only and are not installed.
-- Run routine GUI tests through `tests/run-headless.sh`, which starts isolated headless Mutter and never maps windows on the user's desktop. Rootful `tests/run-xwayland.sh` is reserved for explicitly requested visible/X11-specific debugging.
+- Meson logs the inherited environment. The `tests/run-suite.sh` wrapper passes a small allowlist and selects the corresponding test suite.
+- Run routine GUI tests through `tests/run-headless.sh`, which starts isolated headless Mutter and never maps windows on the user's desktop. Run the X11 suite with `tests/run-headless-x11.sh` for a private Xvfb or Xwayland display. Rootful `tests/run-xwayland.sh` is reserved for explicitly requested visible/X11-specific debugging.
 - The enabled native suite runs in the `vala-dev` container plus a host display server. Rollback gates run on the host because the container Python environment lacks `idna`.
 - Source of truth for test lists: `tests/meson.build`, `tests/vala/meson.build` and their subdirectories.
 
