@@ -66,6 +66,7 @@ namespace Kitsune {
                 checkpoint.finish_memberships (favorites);
                 return true;
             } catch (Error error) {
+                SyncEngine.report_failure ("membership commit", error);
                 engine.reconcile_before_drain = true;
                 return false;
             }
@@ -86,6 +87,7 @@ namespace Kitsune {
             try {
                 favorites = MembershipPlan.favorite_map (yield reader.get_favorite_ids (cancellable));
             } catch (Error error) {
+                SyncEngine.report_failure ("favorites", error);
                 success = false;
             }
             if (stale (captured_epoch, captured_uid, cancellable)) {
@@ -98,6 +100,7 @@ namespace Kitsune {
             try {
                 collections = yield engine.read_collections (reader, cancellable);
             } catch (Error error) {
+                SyncEngine.report_failure ("collections", error);
                 success = false;
             }
             if (stale (captured_epoch, captured_uid, cancellable)) {
@@ -109,6 +112,7 @@ namespace Kitsune {
                 }
                 engine.collections_paused = false;
             }
+            string stage = "timecodes";
             try {
                 var body = yield reader.get_timecodes (cancellable);
                 if (stale (captured_epoch, captured_uid, cancellable)) {
@@ -120,6 +124,9 @@ namespace Kitsune {
                     return false;
                 }
                 bool valid = decoded.valid;
+                if (!valid) {
+                    message ("Sync failed at timecodes: invalid batch");
+                }
                 var items = (owned) decoded.items;
                 if ((strategy == MergeStrategy.MERGE || strategy == MergeStrategy.PREFER_LOCAL) &&
                     (!success || !valid)) {
@@ -127,6 +134,7 @@ namespace Kitsune {
                     // until both sides of the comparison are available.
                     return false;
                 }
+                stage = "history";
                 var history = new HistoryImport (engine, reader, checkpoint);
                 if (success && valid && !yield history.fetch (full, reset, cancellable)) {
                     return false;
@@ -136,6 +144,7 @@ namespace Kitsune {
                 }
                 items = history.supplement (items);
                 if (success && valid) {
+                    stage = "episode lookup";
                     yield history.resolve_sparse (items, full, reset, cancellable);
                     if (stale (captured_epoch, captured_uid, cancellable)) {
                         return false;
@@ -154,6 +163,7 @@ namespace Kitsune {
                             !apply_membership_leg (checkpoint, strategy, false, collections)) {
                             return false;
                         }
+                        stage = "history index";
                         history.commit ();
                         // The reset transaction must not yield between wipe and commit.
                         var plan = plan_progress (items, checkpoint);
@@ -173,6 +183,7 @@ namespace Kitsune {
                         }
                     }
                 }
+                stage = "history index";
                 history.commit ();
                 if (success && valid && !engine.needs_reindex && checkpoint.new_titles.get_size () > 0) {
                     var ids = new HashTable<int, bool> (direct_hash, direct_equal);
@@ -182,6 +193,7 @@ namespace Kitsune {
                         }
                     }
                     var importer = new ReleaseImporter (engine, reader, captured_epoch, captured_uid);
+                    stage = "release import";
                     yield importer.fetch (ids, cancellable);
                     if (stale (captured_epoch, captured_uid, cancellable) || importer.retry_needed) {
                         return false;
@@ -192,17 +204,20 @@ namespace Kitsune {
                     !import_guest_progress (items, checkpoint, strategy)) {
                     return false;
                 }
+                stage = "progress merge";
                 if (!yield apply_timecodes (items, checkpoint, cancellable, captured_epoch, strategy)) {
                     return false;
                 }
                 if (!valid || !success) {
                     // Keep the accepted progress baseline even if a different
                     // resource failed. Do not advance the successful-sync time.
+                    stage = "partial checkpoint";
                     yield checkpoint.save_async (engine, cancellable);
                     return false;
                 }
                 return true;
             } catch (Error error) {
+                SyncEngine.report_failure (stage, error);
                 return false;
             }
         }
@@ -254,6 +269,7 @@ namespace Kitsune {
         private bool commit_progress (TimecodePlan plan, SyncCheckpoint checkpoint) throws Error {
             if (!persist_plan (plan.retry, checkpoint.uid) ||
                 engine.library.commit_positions (plan.update).blocked != 0) {
+                message ("Sync failed at progress commit: queue or position write blocked");
                 return false;
             }
             plan.accept ();
@@ -290,6 +306,7 @@ namespace Kitsune {
                     return commit_progress (plan, checkpoint);
                 }
             }
+            message ("Sync deferred: local playback changed during progress merge");
             return false;
         }
 
@@ -393,6 +410,7 @@ namespace Kitsune {
                 checkpoint.new_titles = new Json.Object ();
                 return !importer.missing;
             } catch (Error error) {
+                SyncEngine.report_failure ("reindex", error);
                 return false;
             }
         }

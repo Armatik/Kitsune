@@ -93,6 +93,7 @@ namespace Kitsune {
     }
 
     internal class HistoryImport : Object {
+        private int requested_page;
         private const int PAGE_SIZE = 50;
         private const int CHECKPOINT_PAGES = 10;
         private const int LIGHT_PAGE_LIMIT = 3;
@@ -143,17 +144,19 @@ namespace Kitsune {
                 try {
                     return yield fetch_pages (full, reset, cancel);
                 } catch (Error error) {
-                    if (stale (cancel) || !full || reset) {
+                    if (stale (cancel)) {
                         return false;
                     }
                     // A saved cursor may now point beyond the last page, or
                     // a new watch may have shifted rows ahead of the cursor.
                     if (resume && (error is ApiError.DECODE || ApiErrors.has_status (error, 404))) {
+                        debug ("Restarting history at page 1 after cursor invalidation");
                         rewind ();
                         resume = false;
                         continue;
                     }
-                    if (state.history_page > 1) {
+                    SyncEngine.report_failure ("history page %d".printf (requested_page), error);
+                    if (full && !reset && state.history_page > 1) {
                         try {
                             commit ();
                             yield state.save_async (engine, cancel);
@@ -184,6 +187,7 @@ namespace Kitsune {
                 }
             }
             while (!stale (cancel)) {
+                requested_page = page;
                 var history = yield reader.get_view_history (page, PAGE_SIZE, cancel);
                 if (stale (cancel)) {
                     return false;

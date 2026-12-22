@@ -183,7 +183,9 @@ private class HistoryResumeShiftCase : EngineCase {
             history_page (2, 2, 2, history_row (92))
         };
         f.server.fail_history_page = 2;
+        Test.expect_message (null, LogLevelFlags.LEVEL_MESSAGE, "*Sync failed at history page 2 (HTTP 503)*");
         assert (!yield f.engine.pull_from_server ());
+        Test.assert_expected_messages ();
         f.recreate_engine ();
         // Inserting a new watch before page 1 pushed a previously committed
         // UUID onto the saved cursor's page.

@@ -43,6 +43,7 @@ namespace Kitsune {
                 }
                 if (document.root.get_node_type () != Json.NodeType.OBJECT ||
                     JsonUtils.int_member (document.root.get_object (), "id") != id) {
+                    message ("Sync failed at release import: mismatched document");
                     retry_needed = true;
                     return;
                 }
@@ -51,6 +52,7 @@ namespace Kitsune {
                 if (ApiErrors.has_status (error, 404) || ApiErrors.has_status (error, 410)) {
                     missing = true;
                 } else {
+                    SyncEngine.report_failure ("release import", error);
                     retry_needed = true;
                 }
             }

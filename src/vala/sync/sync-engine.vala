@@ -662,8 +662,36 @@ namespace Kitsune {
 
         // --- Pull / merge / reindex ---
 
+        // Never log server bodies, URLs, account identifiers or error text.
+        // A transport-wide status may belong to a different concurrent request.
+        internal static void report_failure (string stage, Error error) {
+            uint status = 0;
+            if (error.message.has_prefix ("HTTP ") && uint.try_parse (error.message.substring (5), out status) &&
+                status >= 400 && status <= 599 && ApiErrors.has_status (error, status)) {
+                message ("Sync failed at %s (HTTP %u)", stage, status);
+            } else if (error is ApiError.RATE_LIMIT) {
+                message ("Sync deferred at %s: API rate limit", stage);
+            } else if (error is ApiError.DNS) {
+                message ("Sync failed at %s: DNS resolution failed", stage);
+            } else if (error is ApiError.TLS) {
+                message ("Sync failed at %s: TLS connection failed", stage);
+            } else if (error is ApiError.TRANSPORT) {
+                message ("Sync failed at %s: network error", stage);
+            } else if (error is ApiError.DECODE) {
+                message ("Sync failed at %s: invalid response", stage);
+            } else if (error is ApiError.TIMEOUT || error is IOError.TIMED_OUT) {
+                message ("Sync failed at %s: timeout", stage);
+            } else if (error is ApiError.CANCELLED || error is IOError.CANCELLED) {
+                message ("Sync cancelled at %s", stage);
+            } else {
+                message ("Sync failed at %s (%s:%d)", stage, error.domain.to_string (), error.code);
+            }
+        }
+
         public async bool sync_now () {
-            return yield initial_sync (MergeStrategy.PREFER_SERVER);
+            bool ok = yield initial_sync (MergeStrategy.PREFER_SERVER);
+            message ("Manual sync %s", ok ? "completed" : "failed");
+            return ok;
         }
 
         public async bool pull_from_server () {
@@ -722,10 +750,22 @@ namespace Kitsune {
             return yield run_cycle (strategy, cancellable, true);
         }
 
+        private string? cycle_blocker (MergeStrategy strategy, Cancellable? cancel) {
+            if (is_syncing) { return "busy"; }
+            if (closed || logging_out) { return "closing"; }
+            if (transport.offline) { return "offline"; }
+            if (transport.retry_after_seconds > 0) { return "rate limited"; }
+            if (awaiting_import && strategy == MergeStrategy.PREFER_SERVER) { return "awaiting import"; }
+            if (!verified_account ()) { return "account not verified"; }
+            if (queue.sync_blocked) { return "queue blocked"; }
+            if (cancel != null && cancel.is_cancelled ()) { return "cancelled"; }
+            return null;
+        }
+
         private async bool run_cycle (MergeStrategy strategy, Cancellable? cancellable, bool force_full) {
-            if (is_syncing || closed || logging_out || transport.offline || transport.retry_after_seconds > 0 ||
-                (awaiting_import && strategy == MergeStrategy.PREFER_SERVER) || !verified_account () ||
-                queue.sync_blocked || (cancellable != null && cancellable.is_cancelled ())) {
+            string? blocker = cycle_blocker (strategy, cancellable);
+            if (blocker != null) {
+                message ("Sync skipped: %s", blocker);
                 return false;
             }
             pull_running = true;
