@@ -19,8 +19,8 @@ The working directory caches the toolchain, native dependencies, generated resou
 
 * [Matras](https://altlinux.space/toxblh/matras/src/commit/b0a9f441c8ebd1e69f016ca1d089c08daed4827d/build-aux/android) and [Cassette for Android](https://altlinux.space/toxblh/Cassette/src/branch/adaptive-droid/build-aux/android) provided the Pixiewood build pattern.
 * The build retrieves [Pavel Subach’s Cassette Android files](https://altlinux.space/powertux/Cassette/src/commit/32dc13aa9fdd4ae882aa53671da6e227803a13b3/build-aux/android) for VAPIs, Meson wraps, GTK frame clock and system key patches, and the LGPL gettext implementation. The APK uses OpenSSL 3.5.10, Android system roots and a separate WebP decoder.
-* The account token lives in memory until Android ends the process. Sign in again to continue syncing. GTK assets and persistent library data have separate directories so replacing assets leaves the library intact.
-* The APK is for local evaluation. Review third-party distribution obligations, release signing, persistent credentials and device-specific playback before publishing.
+* GTK assets, library data and session storage use separate directories. Upgrading from a memory-only build requires one fresh sign-in.
+* The APK is for local evaluation. Review third-party distribution obligations, release signing and device-specific playback before publishing.
 
 ## Video playback
 
@@ -29,3 +29,17 @@ Android uses the same GTK PlayerView as Linux. The AndroidPlayer backend sends c
 The packager verifies the AndroidX and Guava downloads against media3.lock. When upgrading Media3, review the dependency graph and resources, update the lock and test the packaged APK on hardware. The packaging script handles ExoPlayer resources explicitly.
 
 For a phone smoke test use a guest library. Check HLS playback, seek while paused, change quality, open the speed menu, skip an intro, and let one episode end. Enable the rotation button in preferences, rotate the player, switch episodes, then go back. Verify the original orientation and saved positions. Check Home and resume in both playing and paused states.
+
+## Session storage
+
+SessionVault stores an AES-256 key in Android Keystore and writes a versioned AES-GCM record to the app’s no-backup directory. A single worker handles load, save and clear. The GTK thread waits asynchronously for at most five seconds. A timeout does not cancel a write already in progress. SessionManager keeps its existing provisional-login and logout guards. Missing credentials and unreadable credentials are reported separately.
+
+After a regular Android build, run the isolated session test in the same container environment. Do not run both builds concurrently since they share the native compilation directory.
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD:/source:ro" -v "$PWD/_build-net/android:/work" \
+  --entrypoint bash kitsune-android:local /source/tests/android/build-token-test.sh
+```
+
+The test APK is in `_build-net/android/project/.pixiewood/vault-test/`. Install it on a test device with a fresh `net.armatik.kitsune.vaulttest` package. Launch its `org.gtk.android.ToplevelActivity` four times, stopping the test process between runs. Reinstall the test APK with `adb install -r` after the first stop to exercise an upgrade. Check logcat for `VaultSmoke PASS` followed by `create`, `restore`, `logout` and `empty` in order. The test uses synthetic credentials and skips server logout. Remove only the test package when finished.
