@@ -14,7 +14,10 @@ namespace Kitsune {
         private bool oversized;
         private const int64 MAX_PIXELS = 16 * 1024 * 1024;
 
-        internal ImageDecode (File? file, Bytes? bytes) {
+        private int max_edge;
+
+        internal ImageDecode (File? file, Bytes? bytes, int max_edge = 0) {
+            this.max_edge = max_edge;
             this.file = file;
             this.bytes = bytes;
         }
@@ -23,10 +26,27 @@ namespace Kitsune {
             return width > 0 && height > 0 && (int64) width * height <= MAX_PIXELS;
         }
 
+        private bool scaled_size (int w, int h, out int target_w, out int target_h) {
+            int edge = int.max (w, h);
+            target_w = w;
+            target_h = h;
+            if (max_edge <= 0 || edge <= max_edge) {
+                return false;
+            }
+            target_w = int.max (1, (int) Math.round ((double) w * max_edge / edge));
+            target_h = int.max (1, (int) Math.round ((double) h * max_edge / edge));
+            return true;
+        }
+
         private void check_size (Gdk.PixbufLoader loader, int width, int height) {
             if (!valid_size (width, height)) {
                 oversized = true;
                 loader.set_size (1, 1);
+                return;
+            }
+            int w, h;
+            if (scaled_size (width, height, out w, out h)) {
+                loader.set_size (w, h);
             }
         }
 
@@ -98,6 +118,16 @@ namespace Kitsune {
                 cancel.set_error_if_cancelled ();
             }
             if (decode_webp ()) {
+                int w, h;
+                if (scaled_size (width, height, out w, out h)) {
+                    var source = new Gdk.Pixbuf.from_bytes (pixels, Gdk.Colorspace.RGB, true,
+                        8, width, height, stride);
+                    var scaled = source.scale_simple (w, h, Gdk.InterpType.BILINEAR);
+                    width = w;
+                    height = h;
+                    stride = scaled.rowstride;
+                    pixels = scaled.read_pixel_bytes ();
+                }
                 return;
             }
             var loader = new Gdk.PixbufLoader ();
@@ -192,9 +222,14 @@ namespace Kitsune {
         private Queue<ImageRequest> download_queue = new Queue<ImageRequest> ();
         private uint disk_reads;
 
-        public ImageLoader (File cache_root, Soup.Session? session = null) {
+        // Each loader serves one display role. Disk entries keep the original
+        // encoded image, only in-memory textures are scaled on the worker.
+        private int max_edge;
+
+        public ImageLoader (File cache_root, Soup.Session? session = null, int max_edge = 0) {
             Object (cache_root: cache_root);
             this.session = session ?? new Soup.Session ();
+            this.max_edge = max_edge;
         }
 
         internal static Regex cache_names () {
@@ -350,7 +385,7 @@ namespace Kitsune {
             }
             var file = cache_root.get_child (disk_name (request.url));
             try {
-                var texture = yield new ImageDecode (file, null).decode (cancel);
+                var texture = yield new ImageDecode (file, null, max_edge).decode (cancel);
                 disk_hits++;
                 return texture;
             } catch (Error error) {
@@ -375,7 +410,7 @@ namespace Kitsune {
             }
             Gdk.Texture texture;
             try {
-                texture = yield new ImageDecode (null, bytes).decode (cancel);
+                texture = yield new ImageDecode (null, bytes, max_edge).decode (cancel);
             } catch (Error error) {
                 return null;
             }

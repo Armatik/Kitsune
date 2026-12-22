@@ -188,9 +188,10 @@ public class Kitsune.ValaApplication : Adw.Application {
                 });
             }
             main_window = new Kitsune.Window (client,
-                new Kitsune.ImageLoader (cache_base.get_child ("posters")),
+                // Allow 3x scaling for the 350px cover and 240px episode tiles.
+                new Kitsune.ImageLoader (cache_base.get_child ("posters"), null, 1050),
                 library, preferences, session, sync,
-                new Kitsune.ImageLoader (cache_base.get_child ("previews"))) {
+                new Kitsune.ImageLoader (cache_base.get_child ("previews"), null, 720)) {
                 application = this
             };
         }

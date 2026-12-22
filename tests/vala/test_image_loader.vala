@@ -494,6 +494,31 @@ private void test_bounded_download_and_queued_cancellation () {
     }
 }
 
+private void test_display_scale () {
+    try {
+        var fixture = new ImageTestServer ();
+        var root = File.new_for_path (DirUtils.make_tmp ("kitsune-image-scale-XXXXXX"));
+        var loader = new Kitsune.ImageLoader (root, test_session (), 350);
+        string url = fixture.base_url + "/cover.png";
+        var file = disk_path (root, url, ".png");
+        var poster = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 500, 700);
+        poster.fill (0x123456ff);
+        uint8[] data;
+        poster.save_to_buffer (out data, "png");
+        file.replace_contents (data, null, false, FileCreateFlags.NONE, null);
+        var scaled = run_load (loader, url).texture;
+        assert (scaled.width == 250 && scaled.height == 350);
+        var native = new Kitsune.ImageLoader (root, test_session ());
+        assert (run_load (native, url).texture.height == 700);
+        assert (fixture.total_hits == 0);
+        assert (run_load (loader, fixture.base_url + "/small.png").texture.width == 1);
+        fixture.server.disconnect ();
+        remove_tree (root);
+    } catch (Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
+    }
+}
+
 private void test_byte_budget_evicts_large_posters () {
     try {
         var fixture = new ImageTestServer ();
@@ -537,6 +562,7 @@ public int main (string[] args) {
     Test.add_func ("/image-loader/shared-download", test_shared_download_cancels_only_one_subscriber);
     Test.add_func ("/image-loader/cancel-disk-read", test_cancel_disk_read_before_dispatch);
     Test.add_func ("/image-loader/bounded-cancellation", test_bounded_download_and_queued_cancellation);
+    Test.add_func ("/image-loader/display-scale", test_display_scale);
     Test.add_func ("/image-loader/byte-budget", test_byte_budget_evicts_large_posters);
     Test.add_func ("/image-loader/rejects-non-https", test_rejects_non_https);
     Test.add_func ("/image-loader/miss-memory-hit-disk-hit", test_miss_memory_hit_and_disk_hit);
