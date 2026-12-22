@@ -1834,18 +1834,22 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             return;
         }
         Graphene.Rect bounds;
+        double visible_top = scrolled.vadjustment.value;
+        if (toolbar.extend_content_to_top_edge && toolbar.top_bar_style == Adw.ToolbarStyle.RAISED) {
+            visible_top += toolbar.top_bar_height;
+        }
         scroll_up_revealer.reveal_child = tabs_scroll.compute_bounds (page_clamp, out bounds) &&
             tabs_scroll.visible && tabs_scroll.get_height () > 0 &&
-            bounds.origin.y + bounds.size.height <= scrolled.vadjustment.value;
+            bounds.origin.y + bounds.size.height <= visible_top;
     }
 
     private void update_toolbar () {
-        update_scroll_button ();
         int hero_height = hero.get_height ();
         bool past_hero = hero_height > 0 && scrolled.get_vadjustment ().value > hero_height;
         // Only the breakpoint may change the viewport geometry during scrolling.
         toolbar.top_bar_style = narrow_mode && past_hero ? Adw.ToolbarStyle.RAISED : Adw.ToolbarStyle.FLAT;
         header_bar.show_title = past_hero;
+        update_scroll_button ();
     }
 
     private void update_favorite_icon () {
