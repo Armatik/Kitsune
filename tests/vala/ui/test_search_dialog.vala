@@ -530,6 +530,8 @@ private void test_oracle_structure_and_css () {
     assert (search_dialog_entry (f.dialog) != null);
     assert (search_dialog_button (f.dialog, "Cancel") != null);
     assert (search_dialog_stack (f.dialog).get_visible_child_name () == "empty");
+    var hint = search_dialog_label_containing (f.dialog, "Search anime, genres, franchises and tags");
+    assert (hint != null && hint.has_css_class ("dim-label") && hint.opacity == 1.0);
     assert (search_dialog_list (f.dialog).has_css_class ("search-dialog-list"));
     assert (search_dialog_quick_play_button_count (f.dialog) == 0);
     assert (f.server.search_count == 0);

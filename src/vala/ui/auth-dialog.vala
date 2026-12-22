@@ -14,9 +14,14 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     private const string AUTH_CSS = """
         .auth-hero-gradient { background: linear-gradient(to bottom, alpha(@window_bg_color, 0) 60%, @window_bg_color 85%); }
         .auth-form { margin-top: -200px; }
-        .auth-error-field { border-color: @error_color; }
         .monospace { font-family: monospace; letter-spacing: 4px; }
-        .auth-dialog entry, .auth-dialog password-entry { background: alpha(@window_fg_color, 0.08); }
+        .auth-form entry {
+            background: alpha(mix(@window_bg_color, @window_fg_color, 0.05), 0.92);
+            color: @window_fg_color;
+            box-shadow: inset 0 0 0 1px alpha(@window_fg_color, 0.18);
+        }
+        .auth-form entry placeholder, .auth-form entry image { opacity: 0.8; }
+        .auth-form entry.auth-error-field { box-shadow: inset 0 0 0 2px @error_color; }
         .auth-dialog .suggested-action { background: #e01b24; color: white; }
         .auth-dialog .suggested-action:hover { background: #c01120; }
         .auth-dialog entry:focus, .auth-dialog password-entry:focus { outline-color: #e01b24; }
@@ -71,6 +76,7 @@ public class Kitsune.AuthDialog : Adw.Dialog {
             // A locked keyring prevents opening the profile. The saved
             // account still owns this library until an explicit sign-out.
             var logout = new Gtk.Button.with_label (_("Log out"));
+            logout.add_css_class ("osd");
             header_bar.pack_start (logout);
             login_button.bind_property ("sensitive", logout, "sensitive", BindingFlags.SYNC_CREATE);
             logout.clicked.connect (confirm_local_logout);

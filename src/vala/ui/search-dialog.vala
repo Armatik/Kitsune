@@ -343,7 +343,7 @@ namespace Kitsune {
             } else {
                 var subtitle = new Gtk.Label (message) {
                     wrap = true, justify = Gtk.Justification.CENTER,
-                    max_width_chars = 40, opacity = 0.5
+                    max_width_chars = 40
                 };
                 subtitle.add_css_class ("dim-label");
                 box.append (subtitle);
