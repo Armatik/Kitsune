@@ -1128,6 +1128,20 @@ private void test_episode_viewers_in_both_layouts () {
             bar.origin.y - bar.size.height / 2) <= 1);
         assert (!find_descendant_type (list.get_row_at_index (2), typeof (Kitsune.WatchingIndicator)).visible);
 
+        // A phone keeps the same row and the viewer count to the left
+        // while leaving more room for the episode title.
+        fixture.window.set_default_size (360, 740);
+        pump_until (() => view.get_width () == 360, 1500);
+        pump (100);
+        assert (list.get_row_at_index (1) == partial && other.viewer_count == 3);
+        assert (progress.get_width () > 0 && progress.get_width () < bar.size.width);
+        assert (other.compute_bounds (partial, out viewers));
+        assert (progress.compute_bounds (partial, out bar));
+        assert (viewers.origin.x + viewers.size.width < bar.origin.x);
+        assert (bar.origin.x + bar.size.width <= partial.get_width ());
+        fixture.window.set_default_size (1200, 900);
+        pump (100);
+
         e3_find_view_toggle (view, "grid").active = true;
         var grid = e3_grid (view);
         var first = grid_card_for_ordinal (grid, 1);

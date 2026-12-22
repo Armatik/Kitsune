@@ -5,6 +5,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private const int LIST_WIDTH = 950;
     private const int LIST_THRESHOLD = 700;
     private const string LIST_PROGRESS_CSS = """
+        .list-progress { min-width: 60px; }
+        .compact-episodes .list-progress { min-width: 36px; }
+        .compact-episodes .episode-viewers { padding: 0 6px; }
         .list-progress trough { min-height: 4px; }
         .list-progress progress { min-height: 4px; background: @accent_bg_color; }
     """;
@@ -742,7 +745,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
                 row.add_suffix (new Gtk.ProgressBar () {
                     fraction = (pos / episode.duration).clamp (0.0, 1.0),
                     valign = Gtk.Align.CENTER,
-                    width_request = 60,
                     css_classes = { "list-progress" }
                 });
             }
@@ -1585,6 +1587,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     [GtkCallback]
     private void on_bp_apply () {
         narrow_mode = true;
+        episodes_list.add_css_class ("compact-episodes");
         comments_section.set_narrow (true);
         rating_section.set_narrow (true);
         on_rating_narrow ();
@@ -1607,6 +1610,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     [GtkCallback]
     private void on_bp_unapply () {
         narrow_mode = false;
+        episodes_list.remove_css_class ("compact-episodes");
         comments_section.set_narrow (false);
         rating_section.set_narrow (false);
         on_rating_wide ();
