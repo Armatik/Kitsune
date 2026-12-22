@@ -163,6 +163,9 @@ template $KitsuneReleaseView: Adw.NavigationPage {
 
                   Gtk.Label episodes_empty {
                     label: _("Nothing here yet");
+                    wrap: true;
+                    wrap-mode: word_char;
+                    justify: center;
                     visible: false;
                     margin-top: 24;
                     margin-bottom: 24;

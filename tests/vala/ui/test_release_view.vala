@@ -139,7 +139,7 @@ private class ReleaseEndpoints : Object {
         held_message = null;
         held_path = null;
         message.set_status (200, null);
-        message.set_response ("application/json", Soup.MemoryUse.COPY, FULL_RELEASE_JSON.data);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, release_json.data);
         message.unpause ();
     }
 
@@ -562,12 +562,39 @@ private void test_refresh_error_then_retry () {
 
     assert (spin_until (() => find_button (view, "Retry") != null));
     assert (endpoints.release_requests == 1);
+    var empty = find_label (view, "Nothing here yet");
+    assert (empty != null && !empty.visible);
     endpoints.fail_release = false;
     var retry = find_button (view, "Retry");
     GLib.Signal.emit_by_name (retry, "clicked");
     assert (spin_until (() => endpoints.release_requests == 2 && has_label (view, "1. Beginning")));
     assert (find_button (view, "Retry") == null);
     window.destroy ();
+}
+
+private void test_empty_episodes_after_loading () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.release_json = EMPTY_RELEASE_JSON;
+    endpoints.held_path = "/anime/releases/empty-release";
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var settings = Gtk.Settings.get_default ();
+    int old_dpi = settings.gtk_xft_dpi;
+    settings.gtk_xft_dpi = 192 * 1024;
+    var view = new Kitsune.ReleaseView (release_from_json (EMPTY_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view, 360);
+    try {
+        var empty = find_label (view, "Nothing here yet");
+        assert (spin_until (() => endpoints.held_message != null && view.get_mapped ()));
+        assert (empty != null && !empty.visible);
+        endpoints.finish_held_request ();
+        assert (spin_until (() => empty.get_mapped () && empty.get_height () > 0));
+        assert (view.get_width () == 360);
+        assert (empty.get_ancestor (typeof (Gtk.Viewport)).get_width () <= view.get_width ());
+        assert (find_button (view, "Retry") == null);
+    } finally {
+        window.destroy ();
+        settings.gtk_xft_dpi = old_dpi;
+    }
 }
 
 private void test_prepopulated_refresh_error_then_retry () {
@@ -1837,6 +1864,7 @@ public int main (string[] args) {
     Test.add_func ("/release-view/episode-activation", test_episode_activation);
     Test.add_func ("/release-view/episode-row-play-button", test_episode_row_play_button);
     Test.add_func ("/release-view/refresh-error-retry", test_refresh_error_then_retry);
+    Test.add_func ("/release-view/empty-episodes-after-loading", test_empty_episodes_after_loading);
     Test.add_func ("/release-view/prepopulated-refresh-error-retry", test_prepopulated_refresh_error_then_retry);
     Test.add_func ("/release-view/retry-restarts-related", test_retry_restarts_delayed_related);
     Test.add_func ("/release-view/empty-tabs", test_empty_tabs_hidden);

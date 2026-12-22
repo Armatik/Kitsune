@@ -1024,6 +1024,7 @@ private void test_view_mode_persistence_and_fallback () {
 
 private void test_view_empty_filter_label () {
     var fixture = new E3Fixture ();
+    fixture.window.set_default_size (360, 740);
     e3_show_view (fixture);
     var search = e3_search (fixture.view);
     search.set_text ("нет такого");
@@ -1032,6 +1033,14 @@ private void test_view_empty_filter_label () {
     assert (label != null && label.get_visible ());
     assert (label.get_label () == "No episodes match your search or filter");
     assert (!e3_list (fixture.view).get_visible ());
+    var viewport = label.get_ancestor (typeof (Gtk.Viewport));
+    assert (fixture.view.get_width () == 360 && viewport.get_width () <= fixture.view.get_width ());
+    assert (label.get_layout ().is_wrapped ());
+    e3_find_view_toggle (fixture.view, "grid").active = true;
+    pump (100);
+    assert (label.get_mapped () && !e3_grid (fixture.view).get_visible ());
+    assert (viewport.get_width () <= fixture.view.get_width ());
+    e3_find_view_toggle (fixture.view, "list").active = true;
     search.set_text ("");
     pump (100);
     assert (!label.get_visible ());

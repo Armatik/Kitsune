@@ -217,7 +217,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         }
         apply_adult_policy ();
         setup_header_status ();
-        episodes_spinner.visible = true;
         scrolled.get_vadjustment ().value_changed.connect (() => update_toolbar ());
         realize.connect (on_realize);
         shown.connect (on_shown);
@@ -367,9 +366,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         loading_spinner.visible = false;
         tabs_scroll.visible = true;
         tabs_stack.visible = true;
-        if (release.episodes.length == 0) {
-            episodes_spinner.visible = true;
-        }
         start_refresh (true, true);
     }
 
@@ -431,11 +427,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             comments_section.refresh ();
         }
         related_spinner.visible = load_related;
-        if (release.episodes.length == 0) {
-            episodes_spinner.visible = true;
-        } else {
-            header_spinner.visible = true;
-        }
+        header_spinner.visible = release.episodes.length > 0;
+        update_episode_status ();
         var request = new ReleaseRequest ();
         request.loaded.connect (display_release);
         request.failed.connect (show_refresh_error);
@@ -452,8 +445,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         populate_release ();
         load_poster_if_needed ();
         if (!cached) {
-            show_refresh_done ();
             release_pending = false;
+            show_refresh_done ();
             check_watching_ready ();
         }
     }
@@ -706,7 +699,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         var data = watch_data ();
         var filtered = EpisodeFlows.filter (release.episodes, watch_filter, search_text,
                                             sort_newest_first, data);
-        update_empty_placeholder (filtered);
+        episodes_grid.visible = filtered.length > 0 && episodes_view_mode == "grid";
+        episodes_list.visible = filtered.length > 0 && episodes_view_mode != "grid";
+        update_episode_status ();
         if (episodes_view_mode == "grid") {
             foreach (var episode in filtered) {
                 double pos = 0.0;
@@ -768,20 +763,15 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         }
     }
 
-    private void update_empty_placeholder (Episode[] filtered) {
-        bool empty = filtered.length == 0;
-        if (empty) {
-            episodes_empty.label = release.episodes.length == 0
-                ? _("Nothing here yet")
-                : _("No episodes match your search or filter");
-        }
-        episodes_empty.visible = empty;
-        if (episodes_view_mode == "grid") {
-            episodes_grid.visible = !empty;
-            episodes_list.visible = false;
-        } else {
-            episodes_list.visible = !empty;
-            episodes_grid.visible = false;
+    private void update_episode_status () {
+        // An empty release is provisional until the request succeeds.
+        // A search with no matches is meaningful even with cached data.
+        bool no_episodes = release.episodes.length == 0;
+        episodes_spinner.visible = no_episodes && release_pending;
+        episodes_empty.visible = no_episodes ? !release_pending && episodes_error_widget == null
+            : !episodes_grid.visible && !episodes_list.visible;
+        if (episodes_empty.visible) {
+            episodes_empty.label = no_episodes ? _("Nothing here yet") : _("No episodes match your search or filter");
         }
     }
 
@@ -1412,7 +1402,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private void show_refresh_error () {
         release_pending = false;
         check_watching_ready ();
-        episodes_spinner.visible = false;
         header_spinner.visible = false;
         header_check.opacity = 0;
         if (header_error == null) {
@@ -1440,6 +1429,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             image.add_css_class ("error");
             episodes_error_widget.append (image);
             episodes_error_widget.append (new Gtk.Label (_("Failed to load")) {
+                wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, justify = Gtk.Justification.CENTER,
                 css_classes = { "dim-label" }
             });
             var button = new Gtk.Button.with_label (_("Retry")) {
@@ -1451,6 +1441,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             var parent = episodes_spinner.get_parent () as Gtk.Box;
             parent.insert_child_after (episodes_error_widget, episodes_spinner);
         }
+        update_episode_status ();
     }
 
     private void clear_refresh_error () {
@@ -1477,9 +1468,9 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private void show_refresh_done () {
-        episodes_spinner.visible = false;
         header_spinner.visible = false;
         clear_refresh_error ();
+        update_episode_status ();
         if (header_check.get_parent () == null) {
             header_status.append (header_check);
         }
