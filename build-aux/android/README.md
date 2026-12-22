@@ -43,3 +43,16 @@ docker run --rm --user "$(id -u):$(id -g)" \
 ```
 
 The test APK is in `_build-net/android/project/.pixiewood/vault-test/`. Install it on a test device with a fresh `net.armatik.kitsune.vaulttest` package. Launch its `org.gtk.android.ToplevelActivity` four times, stopping the test process between runs. Reinstall the test APK with `adb install -r` after the first stop to exercise an upgrade. Check logcat for `VaultSmoke PASS` followed by `create`, `restore`, `logout` and `empty` in order. The test uses synthetic credentials and skips server logout. Remove only the test package when finished.
+
+## Build profiles
+
+The Android cross file selects the platform in Meson. The independent
+`profile` option selects the application ID, GSettings schema and storage.
+Pass `-e PROFILE=development` to the Docker run command for
+`net.armatik.kitsune.devel` and `Kitsune-Devel-arm64-v8a.apk`.
+The default profile is stable. Both use the Android player and token store.
+
+CI sets `ANDROID_UNSIGNED=1` to defer signing to the [publication job](../ci/README.md).
+Local debug APKs and CI releases have different certificates. Android will
+reject an in-place update between them. Keep the local installation and its
+data intact when testing the other profile.

@@ -1,0 +1,150 @@
+name: Packages
+
+on:
+  push:
+    branches: ['**']
+    tags: ['[0-9]*.[0-9]*.[0-9]*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  flatpak:
+    runs-on: als-huge
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash build-aux/ci/profile.sh >> "$GITHUB_ENV"
+      - name: Install GNOME SDK
+        run: |
+          apt-get update
+          apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y flathub org.gnome.Platform//49 org.gnome.Sdk//49
+      - name: Build and smoke test
+        run: bash build-aux/flatpak/build.sh
+      - uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3
+        with:
+          name: flatpak
+          path: release-assets/*.flatpak
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    runs-on: als-huge
+    timeout-minutes: 180
+    container:
+      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - run: apt-get update && apt-get install -y git nodejs ca-certificates
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash build-aux/ci/profile.sh >> "$GITHUB_ENV"
+      - name: Cross compile for arm64-v8a
+        env:
+          LANG: C.UTF-8
+          ANDROID_UNSIGNED: '1'
+        run: |
+          set -eu
+          bash build-aux/android/install-deps.sh
+          mkdir -p /work release-assets
+          ln -s "$PWD" /source
+          HOME=/work/home bash build-aux/android/build.sh
+          cp "/work/project/.pixiewood/package/$BUNDLE-arm64-v8a-unsigned.apk" release-assets/
+      - uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3
+        with:
+          name: android-unsigned
+          path: release-assets/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  alt:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: als-huge
+    timeout-minutes: 60
+    container:
+      image: registry.altlinux.org/alt/alt:sisyphus
+    steps:
+      - run: apt-get update && apt-get install -y git-core node ca-certificates curl diffutils
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build and test ALT RPM
+        run: bash build-aux/alt/build.sh "$GITHUB_RUN_ID" release-assets
+      - uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3
+        with:
+          name: alt-sisyphus
+          path: release-assets/*.rpm
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish Devel to ALT registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          ALT_PACKAGE_TOKEN: ${{ secrets.ALT_PACKAGE_TOKEN }}
+        run: |
+          bash build-aux/ci/check-main.sh && bash build-aux/ci/publish-alt.sh
+
+  publish:
+    needs: [flatpak, android]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    runs-on: als-huge
+    timeout-minutes: 15
+    container:
+      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - run: |
+          apt-get update && apt-get install -y --no-install-recommends \
+            git nodejs ca-certificates curl jq apksigner default-jre-headless
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash build-aux/ci/profile.sh >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # v3
+        with:
+          name: flatpak
+          path: release-assets
+      - uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a # v3
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: Sign development APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_DEVEL_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEVEL_KEYSTORE_PASSWORD }}
+        run: bash build-aux/android/sign.sh "unsigned/$BUNDLE-arm64-v8a-unsigned.apk" "release-assets/$BUNDLE-arm64-v8a.apk"
+      - name: Sign release APK
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: bash build-aux/android/sign.sh "unsigned/$BUNDLE-arm64-v8a-unsigned.apk" "release-assets/$BUNDLE-arm64-v8a.apk"
+      - name: Check release set
+        run: |
+          cd release-assets
+          test -s "$BUNDLE.flatpak"
+          test -s "$BUNDLE-arm64-v8a.apk"
+          sha256sum "$BUNDLE.flatpak" "$BUNDLE-arm64-v8a.apk" > SHA256SUMS
+      - name: Reject stale nightly
+        if: github.ref == 'refs/heads/main'
+        run: bash build-aux/ci/check-main.sh
+      - name: Publish Flatpak and signed APK together
+        uses: actions/forgejo-release@98265452477dafb3f0f27ba9c462c90b18cb44fd # v2.13.4
+        with:
+          direction: upload
+          url: ${{ github.server_url }}
+          repo: ${{ github.repository }}
+          token: ${{ github.token }}
+          sha: ${{ github.sha }}
+          tag: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'nightly' }}
+          title: ${{ startsWith(github.ref, 'refs/tags/') && env.BUNDLE || 'Kitsune nightly' }}
+          prerelease: ${{ github.ref == 'refs/heads/main' }}
+          override: ${{ github.ref == 'refs/heads/main' }}
+          release-dir: release-assets
+          release-notes: Kitsune ${{ env.VERSION }} (${{ github.sha }})
