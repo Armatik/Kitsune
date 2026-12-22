@@ -263,7 +263,8 @@ class PrivateBus:
         if shutil.which("dbus-daemon") is None:
             raise AssertionError("dbus-daemon is not installed (hard failure, no fallback)")
         self.dbus = subprocess.Popen(
-            ["dbus-daemon", "--session", "--nofork", "--print-address=1", "--print-pid=1"],
+            ["dbus-daemon", "--config-file", str(HERE.parent / "gui-session.conf"),
+             "--nofork", "--print-address=1", "--print-pid=1"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.address = self.dbus.stdout.readline().strip()
         self.dbus_pid = int(self.dbus.stdout.readline().strip())

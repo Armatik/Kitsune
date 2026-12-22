@@ -7,8 +7,10 @@ its logs. The [suite runner](../run-suite.sh) passes only variables needed for
 the tests. The GTK runner starts a private Mutter compositor.
 The X11 runner uses Xvfb or Xwayland under the private compositor. No test
 needs an AniLiberty account. The HTTP fixtures run on loopback and create
-temporary data directories. The account smoke test supplies its own D-Bus
-session and Secret Service.
+temporary data directories. [Private GUI buses](../gui-session.conf) skip
+desktop service activation so a test cannot start a second document portal
+over the user's Flatpak mount. The account smoke test starts its own Secret
+Service explicitly.
 
 ```sh
 meson setup _build

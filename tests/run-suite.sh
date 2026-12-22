@@ -9,19 +9,20 @@ if [ "$#" -gt 0 ]; then
     shift
 fi
 
+here=$(dirname "$0")
 case "$suite" in
     headless)
-        set -- dbus-run-session -- "$(dirname "$0")/run-headless.sh" \
+        set -- dbus-run-session --config-file="$here/gui-session.conf" -- "$here/run-headless.sh" \
             meson test --no-suite x11 --no-suite rollback --print-errorlogs "$@"
         ;;
     rollback)
         set -- meson test --suite rollback --print-errorlogs "$@"
         ;;
     secrets)
-        set -- "$(dirname "$0")/run-isolated-secrets.sh" "$@"
+        set -- "$here/run-isolated-secrets.sh" "$@"
         ;;
     x11)
-        set -- dbus-run-session -- "$(dirname "$0")/run-headless-x11.sh" \
+        set -- dbus-run-session --config-file="$here/gui-session.conf" -- "$here/run-headless-x11.sh" \
             meson test --suite x11 --print-errorlogs "$@"
         ;;
     *)

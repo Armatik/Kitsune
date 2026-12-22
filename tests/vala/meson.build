@@ -226,7 +226,8 @@ vala_isolated_smoke_program = py_installation
 vala_isolated_smoke_prefix = []
 if host_machine.system() == 'linux'
   vala_isolated_smoke_program = find_program('dbus-run-session')
-  vala_isolated_smoke_prefix = ['--', py_installation]
+  gui_session = meson.project_source_root() / 'tests' / 'gui-session.conf'
+  vala_isolated_smoke_prefix = ['--config-file=' + gui_session, '--', py_installation]
 endif
 
 test('vala_preview_smoke', vala_isolated_smoke_program,
