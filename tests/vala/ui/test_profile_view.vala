@@ -966,6 +966,15 @@ private Gtk.Box? find_css_box (Gtk.Widget root, string css_class) {
     return null;
 }
 
+private void test_profile_lifetime () {
+    var f = new ProfileFixture ();
+    f.login ();
+    Kitsune.ProfileView? view = new Kitsune.ProfileView (f.session, f.engine, f.library, f.image_loader);
+    var reference = WeakRef (view);
+    view = null;
+    assert (spin_until (() => reference.get () == null));
+}
+
 private void test_dispose_disconnects_sync_handlers () {
     critical_count = 0;
     var f = new ProfileFixture ();
@@ -1040,6 +1049,7 @@ public int main (string[] args) {
     Test.add_func ("/profile/reset-confirmation", test_reset_confirmation_wipes_and_pulls_server);
     Test.add_func ("/profile/logout-confirmation", test_logout_confirmation_clears_session_and_data);
     Test.add_func ("/profile/narrow-360", test_narrow_mode_layout_at_360);
+    Test.add_func ("/profile/lifetime", test_profile_lifetime);
     Test.add_func ("/profile/dispose-disconnect", test_dispose_disconnects_sync_handlers);
     Test.add_func ("/profile/manual-sync-server-state-no-writes", test_manual_sync_applies_server_state_without_writes);
     return Test.run ();

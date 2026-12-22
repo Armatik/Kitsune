@@ -174,9 +174,8 @@ public class Kitsune.ProfileView : Gtk.Box {
         base.dispose ();
     }
 
-    private Tag[] builtin_tags () {
+    private static Tag[] builtin_tags (TagsSnapshot? snapshot) {
         Tag[] builtins = {};
-        var snapshot = library.tags_snapshot ();
         if (snapshot != null) {
             foreach (var tag in snapshot.get_tags ()) {
                 if (tag.builtin) {
@@ -184,7 +183,6 @@ public class Kitsune.ProfileView : Gtk.Box {
                 }
             }
         }
-        // Insertion sort by order (six elements).
         for (int i = 1; i < builtins.length; i++) {
             var current = builtins[i];
             int j = i - 1;
@@ -198,7 +196,7 @@ public class Kitsune.ProfileView : Gtk.Box {
     }
 
     private void setup_collection_cards () {
-        foreach (var tag in builtin_tags ()) {
+        foreach (var tag in builtin_tags (library.tags_snapshot ())) {
             string color = TagStyle.resolved_color (tag) ?? "#6e7781";
             var card_box_inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
                 css_classes = { "collection-card" }
@@ -233,10 +231,19 @@ public class Kitsune.ProfileView : Gtk.Box {
 
             var button = new Gtk.Button () { css_classes = { "flat" } };
             button.child = card_box_inner;
-            Tag captured = tag;
-            button.clicked.connect (() => { navigate_tag (captured); });
+            bind_collection_button (button, this, tag);
             collections_flow.append (button);
         }
+    }
+
+    private static void bind_collection_button (Gtk.Button button, ProfileView view, Tag tag) {
+        var reference = WeakRef (view);
+        button.clicked.connect (() => {
+            var target = reference.get () as ProfileView;
+            if (target != null && !target.disposed) {
+                target.navigate_tag (tag);
+            }
+        });
     }
 
     private void setup_total_cards () {
@@ -310,8 +317,8 @@ public class Kitsune.ProfileView : Gtk.Box {
         var snapshot = library.tags_snapshot ();
         int total = 0;
         if (snapshot != null) {
-            foreach (var tag in builtin_tags ()) {
-                int count = snapshot.release_ids_for_tag (tag.id).length;
+            foreach (var tag in builtin_tags (snapshot)) {
+                int count = tag.get_releases ().length;
                 total += count;
                 var label = count_labels[tag.id];
                 if (label != null) {

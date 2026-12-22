@@ -365,10 +365,13 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private string format_last_sync () {
-        if (sync == null || sync.last_sync <= 0) {
+        if (sync == null || sync.last_sync <= 0 || !sync.last_sync.is_finite ()) {
             return _("Not synced yet");
         }
         var when = new GLib.DateTime.from_unix_local ((int64) sync.last_sync);
+        if (when == null) {
+            return _("Not synced yet");
+        }
         var now = new GLib.DateTime.now_local ();
         if (when.get_year () == now.get_year () && when.get_day_of_year () == now.get_day_of_year ()) {
             return _("Synced at %s").printf (when.format ("%H:%M"));
