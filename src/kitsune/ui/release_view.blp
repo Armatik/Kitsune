@@ -66,13 +66,20 @@ template $KitsuneReleaseView: Adw.NavigationPage {
                 Gtk.Box header {
                   spacing: 24;
 
-                  Gtk.Picture poster {
+                  // The decoded image must not change the header's natural size.
+                  Gtk.Overlay poster_frame {
                     width-request: 250;
                     height-request: 350;
-                    content-fit: cover;
                     valign: start;
+                    overflow: hidden;
 
                     styles ["card"]
+
+                    [overlay]
+                    Gtk.Picture poster {
+                      content-fit: cover;
+                      visible: bind poster_frame.visible;
+                    }
                   }
 
                   Gtk.Box info_box {
@@ -304,7 +311,7 @@ template $KitsuneReleaseView: Adw.NavigationPage {
 
         setters {
           bg_wrapper.opacity: 0.15;
-          poster.visible: false;
+          poster_frame.visible: false;
           hero.margin-start: 0;
           hero.margin-end: 0;
           hero.margin-top: 0;

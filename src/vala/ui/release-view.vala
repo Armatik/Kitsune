@@ -223,7 +223,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
         apply_adult_policy ();
         setup_header_status ();
         scrolled.get_vadjustment ().value_changed.connect (() => update_toolbar ());
-        realize.connect (on_realize);
+        realize.connect (update_toolbar);
         shown.connect (on_shown);
         if (release.poster != null && release.poster.length > 0) {
             load_poster (this, release.poster);
@@ -1564,14 +1564,6 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
             case "torrents": return _("Torrents");
             default: return _("Episodes");
         }
-    }
-
-    private void on_realize () {
-        var root = get_root () as Gtk.Window;
-        if (root != null) {
-            loading_spinner.set_size_request (-1, root.get_height ());
-        }
-        update_toolbar ();
     }
 
     [GtkCallback]

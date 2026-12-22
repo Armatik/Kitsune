@@ -381,13 +381,8 @@ private Adw.ActionRow? find_action_row (Gtk.Widget root, string title) {
 
 private Gtk.Picture? find_poster (Gtk.Widget root) {
     var picture = root as Gtk.Picture;
-    int width;
-    int height;
-    if (picture != null) {
-        picture.get_size_request (out width, out height);
-        if (width == 250) {
-            return picture;
-        }
+    if (picture != null && ((Gtk.Buildable) picture).get_buildable_id () == "poster") {
+        return picture;
     }
     for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
         var found = find_poster (child);
@@ -496,6 +491,34 @@ private void test_release_content_widths () {
     var comments = find_descendant (section, typeof (Adw.Clamp)) as Adw.Clamp;
     assert (comments.maximum_size == 760);
     assert (spin_until (() => comments.child.get_width () > 650 && comments.child.get_width () <= 760));
+    window.destroy ();
+}
+
+private void test_poster_stays_fixed () {
+    var endpoints = new ReleaseEndpoints ();
+    endpoints.held_path = "/anime/releases/fixture-release";
+    endpoints.comment_data = """[{"id":"long","message":"%s","author":{"nickname":"Fox"}}]""".printf (string.nfill (6000, 'x'));
+    var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+    var view = new Kitsune.ReleaseView (release_from_json (FULL_RELEASE_JSON), client, test_image_loader ());
+    var window = show_view (view, 1250);
+    window.set_default_size (1250, 960);
+    var poster = find_poster (view);
+    var tabs = find_descendant (view, typeof (Adw.ToggleGroup)) as Adw.ToggleGroup;
+    assert (spin_until (() => endpoints.held_message != null && poster.get_height () > 0));
+    int width = poster.get_width ();
+    int height = poster.get_height ();
+    assert (width == 250 && height == 350);
+    var pixels = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 700, 1000);
+    pixels.fill (0x667788ff);
+    poster.paintable = Gdk.Texture.for_pixbuf (pixels);
+    spin_for (100);
+    assert (poster.get_width () == width && poster.get_height () == height);
+    endpoints.finish_held_request ();
+    foreach (string tab in new string[] { "comments", "team", "episodes", "torrents" }) {
+        tabs.active_name = tab;
+        spin_for (260);
+        assert (poster.get_width () == width && poster.get_height () == height);
+    }
     window.destroy ();
 }
 
@@ -1884,6 +1907,7 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
 
+    Test.add_func ("/release-view/fixed-poster", test_poster_stays_fixed);
     Test.add_func ("/release-view/content-widths", test_release_content_widths);
     Test.add_func ("/release-view/fixture-population", test_fixture_population);
     Test.add_func ("/release-view/compact-rating-summary", test_compact_rating_summary_row);
