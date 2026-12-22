@@ -35,7 +35,8 @@ namespace Kitsune {
         private Gtk.Box label_box;
         private Gtk.Box progress_box;
         private Gtk.ProgressBar progress_bar;
-        private Gtk.Box check_box;
+        private Gtk.Image watched;
+        public WatchingIndicator viewers { get; private set; }
         private Gtk.Widget? fallback_widget = null;
 
         private GLib.Cancellable? preview_cancellable = null;
@@ -126,18 +127,22 @@ namespace Kitsune {
             progress_box.append (progress_bar);
             surface.add_overlay (progress_box);
 
-            check_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+            var status = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) {
                 halign = Gtk.Align.END,
                 valign = Gtk.Align.START,
                 margin_top = 6,
                 margin_end = 6,
-                visible = false,
             };
-            check_box.append (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
+            viewers = new WatchingIndicator ("");
+            status.append (viewers);
+            watched = new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
                 pixel_size = 16,
+                visible = false,
+                valign = Gtk.Align.CENTER,
                 css_classes = { "episode-check" },
-            });
-            surface.add_overlay (check_box);
+            };
+            status.append (watched);
+            surface.add_overlay (status);
 
             var gesture = new Gtk.GestureClick ();
             gesture.released.connect ((n, x, y) => {
@@ -159,7 +164,8 @@ namespace Kitsune {
             remove_fallback ();
             spinner.visible = episode.preview != null;
             bool completed = WatchPositions.is_completed (position, (double) (episode.duration ?? 0));
-            check_box.visible = completed;
+            watched.visible = completed;
+            viewers.set_episode (episode.id, null);
             if (position != 0.0 && episode.duration != null && episode.duration > 0) {
                 double fraction = completed
                     ? 1.0

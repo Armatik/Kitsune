@@ -275,8 +275,8 @@ private bool card_has_fallback (Gtk.Widget card) {
 private bool card_check_visible (Gtk.Widget card) {
     for (unowned Gtk.Widget child = card_surface (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
-        var image = child as Gtk.Image ?? child.get_first_child () as Gtk.Image;
-        if (child.visible && image != null &&
+        var image = child as Gtk.Image ?? child.get_last_child () as Gtk.Image;
+        if (child.visible && image != null && image.visible &&
             image.get_icon_name () == "net.armatik.Kitsune.object-select-symbolic" &&
             has_class (image.get_css_classes (), "episode-check")) {
             return true;
@@ -641,14 +641,14 @@ private class E3Fixture : Object {
     internal GLib.Settings settings;
 
     internal E3Fixture (GLib.Settings? settings = null,
-                        Kitsune.Library? library = null) {
+                        Kitsune.Library? library = null, string document = E3_RELEASE_JSON) {
         endpoints = new E3Endpoints ();
         client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
         data_dir = e3_temp_dir ("kitsune-e3-data-XXXXXX");
         cache_dir = e3_temp_dir ("kitsune-e3-cache-XXXXXX");
         loader = new Kitsune.ImageLoader (GLib.File.new_for_path (cache_dir));
         this.settings = settings ?? e3_settings ();
-        release = release_from_string (E3_RELEASE_JSON);
+        release = release_from_string (document);
         view = new Kitsune.ReleaseView (release, client, loader, library,
                                         this.settings, loader);
         window = new Adw.ApplicationWindow (null);
@@ -1040,6 +1040,65 @@ private void test_view_preview_cards_and_ownership () {
     pump (200);
 }
 
+private void test_episode_viewers_in_both_layouts () {
+    const string first_id = "73fb165a-044e-4392-8dcb-e8ff4bfb1958";
+    const string second_id = "4cdc4fa3-d07b-4af9-9b2b-a03de21d260a";
+    var directory = e3_temp_dir ("kitsune-episode-viewers-XXXXXX");
+    var library = e3_library (directory);
+    try {
+        library.positions.mark_completed (42, 1, first_id);
+        library.positions.save_position (42, 2, 60, second_id);
+        var fixture = new E3Fixture (e3_settings (), library, E3_RELEASE_JSON
+            .replace ("episode-1", first_id).replace ("episode-2", second_id));
+        e3_show_view (fixture);
+        var view = fixture.view;
+        var list = e3_list (view);
+        var row = list.get_row_at_index (0);
+        var badge = find_descendant_type (row, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+        assert (badge != null && !badge.visible);
+        var parser = new Json.Parser ();
+        parser.load_from_data ("""{"page":99,"watching":15,"episodes":{"%s":12,"%s":3}}"""
+            .printf (first_id, second_id));
+        var counts = new Kitsune.WatchingCounts.from_json (parser.get_root ());
+        view.set_watching_counts (counts);
+        assert (list.get_row_at_index (0) == row && badge.viewer_count == 12);
+        var check = badge.get_next_sibling () as Gtk.Image;
+        assert (check != null && check.icon_name == "net.armatik.Kitsune.object-select-symbolic");
+        var partial = list.get_row_at_index (1);
+        var progress = find_descendant_type (partial, typeof (Gtk.ProgressBar));
+        var other = find_descendant_type (partial, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+        assert (other.viewer_count == 3 && progress != null && other.get_parent () == progress.get_parent ());
+        assert (!find_descendant_type (list.get_row_at_index (2), typeof (Kitsune.WatchingIndicator)).visible);
+
+        e3_find_view_toggle (view, "grid").active = true;
+        var grid = e3_grid (view);
+        var first = grid_card_for_ordinal (grid, 1);
+        var second = grid_card_for_ordinal (grid, 2);
+        assert (first.viewers.viewer_count == 12 && card_check_visible (first));
+        assert (second.viewers.viewer_count == 3 && !card_check_visible (second));
+        pump_until (() => first.viewers.get_width () > 0, 1000);
+        Graphene.Rect number, tick;
+        assert (first.viewers.compute_bounds (first, out number));
+        assert (first.viewers.get_next_sibling ().compute_bounds (first, out tick));
+        assert (number.origin.x + number.size.width < tick.origin.x);
+        assert (Math.fabs (number.origin.y - tick.origin.y) < 1);
+        view.set_watching_counts (null);
+        assert (!first.viewers.visible && !second.viewers.visible && card_check_visible (first));
+        assert (grid_card_for_ordinal (grid, 1) == first);
+        view.set_watching_counts (counts);
+        e3_search (view).set_text ("Middle");
+        assert (grid_card_for_ordinal (grid, 2).viewers.viewer_count == 3);
+        e3_find_view_toggle (view, "list").active = true;
+        var filtered = find_descendant_type (e3_list (view), typeof (Kitsune.WatchingIndicator));
+        assert (((Kitsune.WatchingIndicator) filtered).viewer_count == 3);
+        fixture.cleanup ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        remove_tree (File.new_for_path (directory));
+    }
+}
+
 private void test_view_grid_cards_keep_upstream_bounds () {
     var settings = e3_settings ();
     settings.set_string ("episodes-view", "grid");
@@ -1233,6 +1292,7 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/view-mode-persistence-fallback", test_view_mode_persistence_and_fallback);
     Test.add_func ("/episode-flows/view-empty-filter-label", test_view_empty_filter_label);
     Test.add_func ("/episode-flows/view-preview-cards-ownership", test_view_preview_cards_and_ownership);
+    Test.add_func ("/episode-flows/viewers", test_episode_viewers_in_both_layouts);
     Test.add_func ("/episode-flows/view-grid-upstream-bounds", test_view_grid_cards_keep_upstream_bounds);
     Test.add_func ("/episode-flows/view-empty-library-grid-zero-positions", test_view_empty_library_grid_has_zero_positions);
     Test.add_func ("/episode-flows/view-positions-settings-refresh", test_view_positions_and_settings_live_refresh);

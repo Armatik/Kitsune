@@ -75,6 +75,8 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
     private GLib.GenericArray<RelatedPoster> related_posters = new GLib.GenericArray<RelatedPoster> ();
     private ulong adult_policy_handler = 0;
     private string episodes_view_mode = "list";
+    private WatchingCounts? watching_counts;
+    private GenericArray<WatchingIndicator> episode_viewers = new GenericArray<WatchingIndicator> ();
     private TagPopover? tag_popover = null;
     private Gtk.Button? favorite_button = null;
     private ReleaseRatingSection rating_section = new ReleaseRatingSection ();
@@ -649,7 +651,20 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
         }
     }
 
+    public void set_watching_counts (WatchingCounts? counts) {
+        watching_counts = counts;
+        foreach (var indicator in episode_viewers) {
+            indicator.update (counts);
+        }
+    }
+
+    private void track_viewers (WatchingIndicator indicator) {
+        episode_viewers.add (indicator);
+        indicator.update (watching_counts);
+    }
+
     private void populate_episodes () {
+        episode_viewers = new GenericArray<WatchingIndicator> ();
         clear_list (episodes_list);
         clear_grid (episodes_grid);
         var data = watch_data ();
@@ -664,6 +679,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
                 }
                 var card = new EpisodePreviewCard (preview_image_loader);
                 card.set_episode (episode, pos, settings.get_boolean ("blur-unwatched-episodes"));
+                track_viewers (card.viewers);
                 card.episode_activated.connect (on_card_activated);
                 episodes_grid.append (card);
             }
@@ -681,25 +697,29 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView {
             };
             row.activatable = true;
             connect_episode_row (row, this, episode);
-            if (WatchPositions.is_completed (pos, episode.duration ?? 0)) {
+            bool completed = WatchPositions.is_completed (pos, episode.duration ?? 0);
+            var viewers = new WatchingIndicator (episode.id) { halign = Gtk.Align.END };
+            track_viewers (viewers);
+            if (!completed && pos > 0.0 && episode.duration != null && episode.duration > 0) {
+                // Progress and viewers share one suffix, so the two never
+                // compete with the title for an extra column on a phone.
+                var status = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { valign = Gtk.Align.CENTER };
+                status.append (viewers);
+                status.append (new Gtk.ProgressBar () {
+                    fraction = (pos / episode.duration).clamp (0.0, 1.0),
+                    valign = Gtk.Align.CENTER,
+                    width_request = 60,
+                    css_classes = { "list-progress" }
+                });
+                row.add_suffix (status);
+            } else {
+                row.add_suffix (viewers);
+            }
+            if (completed) {
                 row.add_suffix (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
                     css_classes = { "accent" },
                     valign = Gtk.Align.CENTER
                 });
-            } else if (pos > 0.0 && episode.duration != null && episode.duration > 0) {
-                double fraction = pos / episode.duration;
-                if (fraction < 0.0) {
-                    fraction = 0.0;
-                } else if (fraction > 1.0) {
-                    fraction = 1.0;
-                }
-                var progress = new Gtk.ProgressBar () {
-                    fraction = fraction,
-                    valign = Gtk.Align.CENTER,
-                    css_classes = { "list-progress" }
-                };
-                progress.set_size_request (60, -1);
-                row.add_suffix (progress);
             }
             var play_button = new Gtk.Button.from_icon_name ("net.armatik.Kitsune.media-playback-start-symbolic") {
                 valign = Gtk.Align.CENTER,
