@@ -292,6 +292,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                 dialog.close ();
                 return true;
             }
+            if (filter_split.show_sidebar) {
+                filter_split.show_sidebar = false;
+                return true;
+            }
             if (narrow_sheet.open) {
                 narrow_sheet.open = false;
                 return true;
