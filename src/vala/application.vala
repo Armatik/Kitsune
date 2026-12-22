@@ -187,11 +187,20 @@ public class Kitsune.ValaApplication : Adw.Application {
                     }
                 });
             }
+            // Keep at least 2x detail for fractional scaling. Size the shared
+            // texture cache for the densest display available at startup.
+            int scale = 2;
+            var monitors = Gdk.Display.get_default ().get_monitors ();
+            for (uint i = 0; i < monitors.get_n_items (); i++) {
+                var monitor = monitors.get_item (i) as Gdk.Monitor;
+                if (monitor != null) {
+                    scale = int.max (scale, monitor.scale_factor);
+                }
+            }
             main_window = new Kitsune.Window (client,
-                // Allow 3x scaling for the 350px cover and 240px episode tiles.
-                new Kitsune.ImageLoader (cache_base.get_child ("posters"), null, 1050),
+                new Kitsune.ImageLoader (cache_base.get_child ("posters"), null, 350 * scale),
                 library, preferences, session, sync,
-                new Kitsune.ImageLoader (cache_base.get_child ("previews"), null, 720)) {
+                new Kitsune.ImageLoader (cache_base.get_child ("previews"), null, Kitsune.EpisodePreviewCard.CARD_WIDTH * scale)) {
                 application = this
             };
         }

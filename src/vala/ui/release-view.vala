@@ -131,6 +131,7 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private uint torrent_download_generation = 0;
     private uint torrent_magnet_generation = 0;
     private bool initial_refresh_started = false;
+    private bool first_transition_done;
     private bool narrow_mode = false;
     private Cancellable poster_cancel = new Cancellable ();
     private bool poster_loading;
@@ -375,6 +376,12 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     private void on_shown () {
         // A cancelled Back gesture only shows a preview of this page.
         own_rating_control.resume_editor ();
+        if (!first_transition_done) {
+            first_transition_done = true;
+            if (accent_colors_ready && accent_visible ()) {
+                apply_accent (true);
+            }
+        }
     }
 
     private void on_showing () {
@@ -1429,6 +1436,11 @@ public class Kitsune.ReleaseView : Adw.NavigationPage, Kitsune.RefreshableView, 
     }
 
     private void apply_accent (bool animate = false) {
+        // Computing the palette can overlap navigation. Painting multiple
+        // radial gradients on every frame of the push transition cannot.
+        if (!first_transition_done) {
+            return;
+        }
         bool glass = settings.get_boolean ("accent-glass-effect");
         gradient_bg.remove_css_class ("accent-glass");
         gradient_bg.paintable = null;
