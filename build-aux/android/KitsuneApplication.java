@@ -17,5 +17,6 @@ public final class KitsuneApplication extends RuntimeApplication {
             Log.w("Kitsune", "Cannot pass locale to GTK", e);
         }
         super.onCreate();
+        registerActivityLifecycleCallbacks(new EdgeToEdge());
     }
 }

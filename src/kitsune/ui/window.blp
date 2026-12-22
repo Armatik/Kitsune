@@ -13,6 +13,7 @@ template $KitsuneWindow: Adw.ApplicationWindow {
       orientation: vertical;
 
     Adw.NavigationView nav_view {
+      styles ["kitsune-navigation"]
       vexpand: true;
 
       Adw.NavigationPage {
@@ -220,6 +221,7 @@ template $KitsuneWindow: Adw.ApplicationWindow {
               };
 
               bottom-bar: Gtk.Box narrow_bottom_bar {
+                styles ["kitsune-bottom-bar"]
                 orientation: vertical;
 
                 Gtk.Separator {}

@@ -50,6 +50,7 @@ template $KitsuneReleaseView: Adw.NavigationPage {
           hscrollbar-policy: never;
 
           child: Adw.Clamp page_clamp {
+            styles ["kitsune-release-content"]
             // 1250px of content plus two 24px margins.
             maximum-size: 1298;
             tightening-threshold: 884;
@@ -339,6 +340,7 @@ template $KitsuneReleaseView: Adw.NavigationPage {
 
     [overlay]
     Gtk.Revealer scroll_up_revealer {
+      styles ["kitsune-scroll-up"]
       transition-type: crossfade;
       transition-duration: 300;
       reveal-child: false;

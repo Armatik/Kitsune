@@ -110,7 +110,10 @@ kitsune_vala_dep = declare_dependency(
 
 exe_options = {}
 if android
-  exe_options = {'android_exe_type': 'application'}
+  exe_options = {
+    'android_exe_type': 'application',
+    'sources': files('../../build-aux/android/insets.c'),
+  }
 endif
 kitsune_vala = executable('kitsune',
   vala_main,
