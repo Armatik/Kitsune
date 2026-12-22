@@ -65,6 +65,27 @@ namespace Kitsune {
             }
         }
 
+        // The table and its construct-only entries are immutable after publication.
+        internal WatchPositionsSnapshot with_watermark (double watermark) {
+            return new WatchPositionsSnapshot.take (entries, watermark);
+        }
+
+        // Match the first occurrence of each UUID in snapshot key order,
+        // including legacy snapshots containing duplicate episode IDs.
+        internal double batch_watermark (GenericSet<string> remaining) {
+            double latest = 0.0;
+            foreach (unowned string key in entries.get_keys ()) {
+                unowned var entry = entries.lookup (key);
+                if (entry.episode_id != null && remaining.remove (entry.episode_id)) {
+                    latest = double.max (latest, entry.updated_at);
+                    if (remaining.length == 0) {
+                        break;
+                    }
+                }
+            }
+            return latest;
+        }
+
         internal int count_completed () {
             int count = 0;
             entries.foreach ((key, entry) => {
@@ -104,6 +125,7 @@ namespace Kitsune {
     public class WatchPositionsLoadResult : Object {
         public WatchPositionsSnapshot? snapshot { get; construct; }
         internal string? etag;
+        internal Bytes? source_bytes;
         public StorageStatus status { get; construct; }
         public bool can_write { get; construct; }
         public bool sync_blocked { get; construct; }
@@ -143,7 +165,7 @@ namespace Kitsune {
             }
         }
 
-        internal WatchPositionsLoadResult load_store () {
+        internal WatchPositionsLoadResult load_store (bool capture_source = false) {
             try {
                 target.query_info (GLib.FileAttribute.STANDARD_TYPE, GLib.FileQueryInfoFlags.NONE);
             } catch (GLib.Error error) {
@@ -179,6 +201,9 @@ namespace Kitsune {
             if (known != null) {
                 var cached = new WatchPositionsLoadResult (known, StorageStatus.READY, true, false);
                 cached.etag = etag;
+                if (capture_source) {
+                    cached.source_bytes = new Bytes.take ((owned) contents);
+                }
                 return cached;
             }
             Json.Node root;
@@ -194,6 +219,9 @@ namespace Kitsune {
             if (!object.has_member ("version")) {
                 var legacy = load_v1 (object);
                 legacy.etag = etag;
+                if (capture_source) {
+                    legacy.source_bytes = new Bytes.take ((owned) contents);
+                }
                 return legacy;
             }
             var version_node = object.get_member ("version");
@@ -207,7 +235,11 @@ namespace Kitsune {
             var state = load_v2 (object);
             state.etag = etag;
             if (state.can_write && state.snapshot != null) {
-                verified.remember (new Bytes.take ((owned) contents), state.snapshot);
+                var bytes = new Bytes.take ((owned) contents);
+                verified.remember (bytes, state.snapshot);
+                if (capture_source) {
+                    state.source_bytes = bytes;
+                }
             }
             return state;
         }
@@ -319,6 +351,15 @@ namespace Kitsune {
                 throw new GLib.IOError.FAILED ("No quarantined watch positions to recover from");
             }
             write_snapshot (new WatchPositionsSnapshot.empty ());
+        }
+
+        internal async AtomicReplacement stage (Bytes bytes) throws Error {
+            return yield writer.prepare_async (target, bytes, null);
+        }
+
+        internal void publish (AtomicReplacement replacement, WatchPositionsSnapshot snapshot, Bytes bytes) throws Error {
+            replacement.commit ();
+            verified.remember (bytes, snapshot);
         }
 
         private void write_snapshot (WatchPositionsSnapshot snapshot) throws GLib.Error {

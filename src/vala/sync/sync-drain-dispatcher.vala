@@ -351,30 +351,13 @@ internal class Kitsune.SyncDrainDispatcher : Object {
     private async bool dispatch_batch (Kitsune.PendingOperation[] batch, SyncCheckpoint state) {
         engine.auth_failed = false;
         string[] ids = {};
-        double[] captured_timestamps = {};
-        var snapshot = engine.library.positions.snapshot ();
-        var timestamps = new HashTable<string, double?> (str_hash, str_equal);
-        if (snapshot != null) {
-            foreach (var key in snapshot.keys) {
-                var entry = snapshot.get_entry (key);
-                if (entry.episode_id != null && !timestamps.contains (entry.episode_id)) {
-                    timestamps[entry.episode_id] = entry.updated_at;
-                }
-            }
-        }
-        foreach (var operation in batch) {
-            engine.queue.mark_in_flight (operation.id);
-            ids += operation.id;
-            // Capture the local updated_at BEFORE awaiting HTTP: a later
-            // local edit must not advance the watermark for a value that
-            // was never sent.
-            string episode_id = payload_string (operation, "episode_id");
-            captured_timestamps += timestamps[episode_id] ?? 0.0;
-        }
+        var requested = new GenericSet<string> (str_hash, str_equal);
         uint64 captured_epoch = engine.epoch;
         int captured_uid = batch[0].user_id;
         Kitsune.Timecode[] wire = {};
         foreach (var operation in batch) {
+            engine.queue.mark_in_flight (operation.id);
+            ids += operation.id;
             var timecode = new Kitsune.Timecode ();
             timecode.episode_id = payload_string (operation, "episode_id");
             bool watched = payload_bool (operation, "is_watched");
@@ -382,8 +365,12 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             // exact writer-callback value (no local rounding).
             timecode.time = watched ? 0.0 : payload_double (operation, "time");
             timecode.is_watched = watched;
+            requested.add (timecode.episode_id);
             wire += timecode;
         }
+        // Capture timestamps before HTTP so a newer local edit stays dirty.
+        var snapshot = engine.library.positions.snapshot ();
+        double pushed = snapshot == null ? 0.0 : snapshot.batch_watermark (requested);
         try {
             yield engine.client.save_timecodes (wire);
         } catch (GLib.Error error) {
@@ -446,25 +433,20 @@ internal class Kitsune.SyncDrainDispatcher : Object {
             message ("Could not persist batch success (%s:%d)", error.domain.to_string (), error.code);
             return false;
         }
-        advance_watermark (captured_timestamps);
+        if (pushed > 0) {
+            try {
+                yield engine.library.positions.advance_batch_watermark (pushed,
+                    () => !engine.late_completion (captured_epoch, captured_uid));
+            } catch (GLib.Error error) {
+                message ("Could not advance push watermark (%s:%d)", error.domain.to_string (), error.code);
+            }
+            if (engine.late_completion (captured_epoch, captured_uid)) {
+                return false;
+            }
+        }
         engine.last_sync = engine.clock.now ();
         engine.queue_changed (engine.queue_size);
         return true;
-    }
-
-    private void advance_watermark (double[] captured_timestamps) {
-        double pushed = 0.0;
-        foreach (var timestamp in captured_timestamps) {
-            pushed = double.max (pushed, timestamp);
-        }
-        if (pushed <= 0.0) {
-            return;
-        }
-        try {
-            engine.library.positions.advance_push_watermark (pushed);
-        } catch (GLib.Error error) {
-            message ("Could not advance push watermark (%s:%d)", error.domain.to_string (), error.code);
-        }
     }
 
     private void stop_timer_if_idle () {

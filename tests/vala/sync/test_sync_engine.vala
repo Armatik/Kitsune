@@ -537,6 +537,56 @@ private class DrainBatchesCase : EngineCase {
     }
 }
 
+// A push sends a subset of a large library. Only those UUIDs may affect
+// the watermark, including when another local entry is much newer.
+private class BatchTimestampCase : EngineCase {
+    public override async void run () throws GLib.Error {
+        var f = new SyncFixture (false);
+        yield f.login ();
+        int size = 2000;
+        var keys = new string[size];
+        var entries = new Kitsune.WatchPositionEntry[size];
+        for (int i = 0; i < size; i++) {
+            keys[i] = "42_%d".printf (i);
+            entries[i] = new Kitsune.WatchPositionEntry (42.0, "ep%d".printf (i), i + 1);
+        }
+        var file = f.paths.data_dir.get_child ("watch_positions.json");
+        var store = new Kitsune.WatchPositionsStore (file);
+        store.save (new Kitsune.WatchPositionsSnapshot (keys, entries));
+        var before = f.library.positions.load ().snapshot;
+        f.queue.enqueue_many ({tc_input ("ep5", 42, false), tc_input ("absent", 42, false),
+                               tc_input ("ep2", 42, false)}, 7);
+        assert (yield f.engine.drain_ready ());
+        var after = f.library.positions.snapshot ();
+        assert (before.last_push_at == 0 && after.last_push_at == 6);
+        assert (after.size == size && after.get_entry (keys[size - 1]).updated_at == size);
+        assert (Kitsune.WatchPositionsStore.load (file).snapshot.last_push_at == 6);
+        // Ownership can change after the background encoder has started.
+        int checks = 0;
+        yield f.library.positions.advance_batch_watermark (17, () => ++checks == 1);
+        assert (checks > 1 && Kitsune.WatchPositionsStore.load (file).snapshot.last_push_at == 6);
+        // An external writer can also replace the file while staging.
+        checks = 0;
+        bool rejected = false;
+        try {
+            yield f.library.positions.advance_batch_watermark (18, () => {
+                if (++checks == 2) {
+                    try {
+                        store.save (new Kitsune.WatchPositionsSnapshot (keys, entries, 25));
+                    } catch (Error error) {
+                        assert_not_reached ();
+                    }
+                }
+                return true;
+            });
+        } catch (IOError.WRONG_ETAG error) {
+            rejected = true;
+        }
+        assert (rejected && Kitsune.WatchPositionsStore.load (file).snapshot.last_push_at == 25);
+        f.cleanup ();
+    }
+}
+
 // Wire mapping: partial time equals the stored writer-callback value (no
 // local rounding), watched and unmark both send time 0.
 private class WireMappingCase : EngineCase {
@@ -1932,6 +1982,7 @@ public int main (string[] args) {
     Test.add_func ("/sync-engine/failure-backoff", () => { new FailureBackoffCase ().execute (); });
     Test.add_func ("/sync-engine/quarantine", () => { new QuarantineCase ().execute (); });
     Test.add_func ("/sync-engine/auth-pause", () => { new AuthPauseCase ().execute (); });
+    Test.add_func ("/sync-engine/batch-timestamp", () => { new BatchTimestampCase ().execute (); });
     Test.add_func ("/sync-engine/watermark", () => { new WatermarkCase ().execute (); });
     Test.add_func ("/sync-engine/unknown-kind", () => { new UnknownKindCase ().execute (); });
     Test.add_func ("/sync-engine/logged-out-local", () => { new LoggedOutLocalCase ().execute (); });

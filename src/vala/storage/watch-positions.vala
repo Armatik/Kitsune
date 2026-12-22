@@ -272,16 +272,6 @@ namespace Kitsune {
             return ServerTimecodeResult.APPLIED;
         }
 
-        private static WatchPositionsSnapshot with_watermark (WatchPositionsSnapshot snapshot, double watermark) {
-            string[] keys = {};
-            WatchPositionEntry[] entries = {};
-            foreach (var key in snapshot.keys) {
-                keys += key;
-                entries += snapshot.lookup (key);
-            }
-            return new WatchPositionsSnapshot (keys, entries, watermark);
-        }
-
         // Batch server apply: one positions snapshot save for the whole batch,
         // advancing last_push_at to the maximum updated_at among successfully
         // applied entries in that same write. Skipped/unmapped entries never
@@ -330,8 +320,53 @@ namespace Kitsune {
             if (pushed_at <= snapshot.last_push_at) {
                 return false;
             }
-            persist (with_watermark (snapshot, pushed_at));
+            persist (snapshot.with_watermark (pushed_at));
             return true;
+        }
+
+        private class WatermarkEncoding : BackgroundJob {
+            internal WatchPositionsSnapshot snapshot;
+            internal Bytes encoded;
+
+            internal WatermarkEncoding (WatchPositionsSnapshot snapshot) {
+                this.snapshot = snapshot;
+            }
+
+            protected override void compute (Cancellable? cancel) throws Error {
+                encoded = WatchPositionsStore.encode (snapshot);
+            }
+        }
+
+        public async void advance_batch_watermark (double pushed_at, owned SourceFunc active) throws Error {
+            if (!active ()) {
+                return;
+            }
+            if (cached == null || cached.size < 512) {
+                advance_push_watermark (pushed_at);
+                return;
+            }
+            var before = store.load_store (true);
+            cached = before.snapshot;
+            if (!before.can_write || before.snapshot == null) {
+                throw new IOError.PERMISSION_DENIED ("Watch positions are read-only");
+            }
+            if (pushed_at <= before.snapshot.last_push_at) {
+                return;
+            }
+            var job = new WatermarkEncoding (before.snapshot.with_watermark (pushed_at));
+            yield job.run ();
+            if (!active () || cached != before.snapshot) {
+                return;
+            }
+            var replacement = yield store.stage (job.encoded);
+            if (!active () || cached != before.snapshot) {
+                return;
+            }
+            // A concurrent edit wins. The watermark is a hint, so leaving
+            // it unchanged is safe and never overwrites newer positions.
+            StorageJson.check_revision (target, before.source_bytes);
+            store.publish (replacement, job.snapshot, job.encoded);
+            cached = job.snapshot;
         }
 
         public PushablePosition[] iter_pushable () {
