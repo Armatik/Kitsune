@@ -1014,6 +1014,8 @@ private void test_reconcile_retains_loaded_thread (bool collapsed) {
         if (collapsed) {
             assert (window.get_focus () == toggle && toggle.label == "Show replies" && !draft.get_mapped ());
             toggle.clicked ();
+            assert (!editor_key (draft, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
+            assert (draft.grab_focus ());
         } else {
             assert (window.get_focus () == draft);
         }
@@ -1306,7 +1308,8 @@ private void test_guest_login_and_initial_load () {
 }
 
 private bool editor_key (Gtk.Widget widget, uint key, Gdk.ModifierType state = 0) {
-    var controllers = widget.observe_controllers ();
+    var composer = widget.get_ancestor (typeof (Kitsune.CommentComposer));
+    var controllers = composer.observe_controllers ();
     for (uint index = 0; index < controllers.get_n_items (); index++) {
         var keys = controllers.get_item (index) as Gtk.EventControllerKey;
         if (keys != null && keys.propagation_phase == Gtk.PropagationPhase.CAPTURE) {
@@ -1362,11 +1365,100 @@ private void test_multiline_draft_and_reply_dismissal () {
         assert (reply != null && reply.buffer.text == "");
         assert (editor_key (reply, Gdk.Key.Escape));
         assert (comment_input (section, true) == null && endpoints.create_requests == 0);
+        assert (main.grab_focus ());
         assert (editor_key (main, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
         assert (spin_until (() => endpoints.create_requests == 1 && main.buffer.text == ""));
         var parser = new Json.Parser ();
         parser.load_from_data (endpoints.request_body, -1);
         assert (parser.get_root ().get_object ().get_string_member ("message") == text);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private bool inside_comments_viewport (Gtk.Widget widget, Gtk.ScrolledWindow viewport) {
+    Graphene.Rect bounds;
+    if (!widget.compute_bounds (viewport, out bounds)) {
+        return false;
+    }
+    return widget.get_mapped () && bounds.size.height > 0 && bounds.origin.y >= -1 &&
+        bounds.origin.y + bounds.size.height <= viewport.get_height () + 1;
+}
+
+private void test_reply_focus_in_scrolled_page () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "A comment near the bottom");
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        section.set_narrow (true);
+        var page = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        page.append (new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { height_request = 640 });
+        page.append (section);
+        page.append (new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { height_request = 640 });
+        var viewport = new Gtk.ScrolledWindow () { child = page, vexpand = true };
+        var keyboard = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { visible = false, height_request = 300 };
+        var layout = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        layout.append (viewport);
+        layout.append (keyboard);
+        var window = new Gtk.Window () { default_width = 360, default_height = 600, child = layout };
+        window.present ();
+        assert (spin_until (() => find_button_widget (section, "Reply") != null));
+        var button = find_button_widget (section, "Reply");
+        // The request can finish before the first frame. Tab navigation
+        // needs a mapped, allocated button for GtkViewport to scroll to.
+        assert (spin_until (() => button.get_mapped () && button.get_height () > 0));
+        assert (button.grab_focus ());
+        assert (spin_until (() => inside_comments_viewport (button, viewport)));
+        button.clicked ();
+        var reply = comment_input (section, true);
+        var box = reply.get_ancestor (typeof (Kitsune.CommentComposer));
+        assert (spin_until (() => window.get_focus () == reply && inside_comments_viewport (box, viewport)));
+        reply.buffer.text = string.nfill (600, 'x');
+        assert (spin_until (() => reply.get_height () >= 150 && inside_comments_viewport (box, viewport)));
+        keyboard.visible = true;
+        assert (spin_until (() => viewport.get_height () <= 300 && inside_comments_viewport (box, viewport)));
+        keyboard.height_request = 460;
+        assert (spin_until (() => viewport.get_height () <= 140 && inside_comments_viewport (reply, viewport)));
+        keyboard.visible = false;
+        assert (spin_until (() => viewport.get_height () > 500 && reply.get_height () >= 150));
+        window.set_focus (null);
+        viewport.vadjustment.value = 0;
+        reply.buffer.text = "Unfocused draft";
+        spin_for (350);
+        assert (viewport.vadjustment.value == 0 && window.get_focus () == null);
+        var spoiler = find_check_button (box, "Spoiler");
+        assert (spoiler.grab_focus ());
+        assert (!editor_key (spoiler, Gdk.Key.Return, Gdk.ModifierType.CONTROL_MASK));
+        assert (editor_key (spoiler, Gdk.Key.Escape));
+        assert (comment_input (section, true) == null && window.get_focus () == button);
+        assert (endpoints.create_requests == 0);
+        window.destroy ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    }
+}
+
+private void test_failed_keyboard_submit_keeps_focus () {
+    try {
+        var endpoints = new CommentsEndpoints ();
+        endpoints.first_page = one_page ("root-uuid", "A comment");
+        endpoints.create_status = 500;
+        endpoints.delay_create = true;
+        var transport = new Kitsune.ApiTransport (endpoints.base_url) { token = "fixture-token" };
+        var section = new Kitsune.CommentsSection (new Kitsune.ApiClient (transport), 42, test_images (endpoints));
+        var window = new Gtk.Window () { default_width = 540, default_height = 580, child = section };
+        window.present ();
+        assert (spin_until (() => find_button_widget (section, "Reply") != null));
+        var main = comment_input (section);
+        assert (main.grab_focus ());
+        main.buffer.text = "One\ntwo";
+        assert (editor_key (main, Gdk.Key.KP_Enter, Gdk.ModifierType.CONTROL_MASK));
+        assert (spin_until (() => endpoints.create_pending && !main.editable));
+        endpoints.release_create ();
+        assert (spin_until (() => main.editable && has_text (section, "Failed to post comment")));
+        assert (window.get_focus () == main && main.buffer.text == "One\ntwo");
         window.destroy ();
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);
@@ -1465,6 +1557,8 @@ public int main (string[] args) {
     Test.add_func ("/comments/pending-account", test_pending_account_cancels_old_mutations);
     Test.add_func ("/comments/login-and-initial-load", test_guest_login_and_initial_load);
     Test.add_func ("/comments/multiline-and-reply-drafts", test_multiline_draft_and_reply_dismissal);
+    Test.add_func ("/comments/reply-viewport", test_reply_focus_in_scrolled_page);
+    Test.add_func ("/comments/failed-keyboard-submit", test_failed_keyboard_submit_keeps_focus);
     Test.add_func ("/comments/long-spoiler-phone", test_long_spoiler_and_nickname_fit_phone);
     Test.add_func ("/comments/replies-retry-cursor", test_reply_failure_continues_at_failed_cursor);
     Test.add_func ("/comments/nested-reply", test_nested_reply_stays_in_its_thread);

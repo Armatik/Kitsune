@@ -14,6 +14,8 @@ public class Kitsune.CommentComposer : Gtk.Box {
     private static bool css_registered;
     private Gtk.ScrolledWindow scroll;
     private uint resize_idle;
+    private Gtk.Adjustment? outer_scroll;
+    private uint reveal_tick;
     private ApiClient client;
     private int release_id;
     internal string? parent_id { get; private set; }
@@ -107,7 +109,11 @@ public class Kitsune.CommentComposer : Gtk.Box {
 
         var keys = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
         keys.key_pressed.connect (on_key_pressed);
-        editor.add_controller (keys);
+        add_controller (keys);
+        var focus = new Gtk.EventControllerFocus ();
+        focus.enter.connect (watch_viewport);
+        focus.leave.connect (unwatch_viewport);
+        add_controller (focus);
         editor.buffer.changed.connect (on_changed);
         scroll.vadjustment.changed.connect (queue_text_resize);
         editor.map.connect (queue_text_resize);
@@ -135,6 +141,48 @@ public class Kitsune.CommentComposer : Gtk.Box {
 
     internal void focus_editor () {
         editor.grab_focus ();
+        queue_reveal ();
+    }
+
+    // A reply gets focus before its first allocation. Follow changes to
+    // the outer page size (including the on-screen keyboard) and content
+    // height while editing, without following the user's scroll position.
+    private void watch_viewport () {
+        var viewport = get_ancestor (typeof (Gtk.Viewport)) as Gtk.Viewport;
+        if (viewport != null && viewport.scroll_to_focus && outer_scroll == null) {
+            outer_scroll = viewport.vadjustment;
+            outer_scroll.changed.connect (queue_reveal);
+            queue_reveal ();
+        }
+    }
+
+    private void unwatch_viewport () {
+        if (outer_scroll != null) {
+            outer_scroll.changed.disconnect (queue_reveal);
+            outer_scroll = null;
+        }
+        if (reveal_tick != 0) {
+            remove_tick_callback (reveal_tick);
+            reveal_tick = 0;
+        }
+    }
+
+    private void queue_reveal () {
+        if (!disposed && outer_scroll != null && reveal_tick == 0) {
+            queue_text_resize ();
+            reveal_tick = add_tick_callback (reveal_composer);
+        }
+    }
+
+    private static bool reveal_composer (Gtk.Widget widget, Gdk.FrameClock clock) {
+        var composer = (CommentComposer) widget;
+        composer.reveal_tick = 0;
+        var viewport = widget.get_ancestor (typeof (Gtk.Viewport)) as Gtk.Viewport;
+        var focus = widget.get_root ()?.get_focus ();
+        if (viewport != null && focus != null && focus.is_ancestor (widget) && widget.get_height () > 0) {
+            viewport.scroll_to (widget.get_height () <= viewport.get_height () ? widget : focus, null);
+        }
+        return Source.REMOVE;
     }
 
     private void dismiss () {
@@ -149,7 +197,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
             dismiss ();
             return true;
         }
-        if (modifiers == Gdk.ModifierType.CONTROL_MASK &&
+        if (get_root ()?.get_focus () == editor && modifiers == Gdk.ModifierType.CONTROL_MASK &&
             (keyval == Gdk.Key.Return || keyval == Gdk.Key.KP_Enter)) {
             submit ();
             return true;
@@ -172,8 +220,12 @@ public class Kitsune.CommentComposer : Gtk.Box {
             Gdk.Rectangle rect;
             editor.buffer.get_end_iter (out end);
             editor.get_iter_location (end, out rect);
+            int limit = MAX_HEIGHT;
+            if (outer_scroll != null && outer_scroll.page_size > 0) {
+                limit = ((int) outer_scroll.page_size).clamp (MIN_HEIGHT, MAX_HEIGHT);
+            }
             scroll.min_content_height = (rect.y + rect.height + editor.top_margin +
-                editor.bottom_margin).clamp (MIN_HEIGHT, MAX_HEIGHT);
+                editor.bottom_margin).clamp (MIN_HEIGHT, limit);
         }
         return Source.REMOVE;
     }
@@ -235,8 +287,10 @@ public class Kitsune.CommentComposer : Gtk.Box {
     }
 
     private void update_sensitivity () {
-        bool available = current_session () && !closed && request_cancellable == null && !client.transport.offline;
-        editor.sensitive = available;
+        // Keep keyboard focus in the text view if the request fails.
+        editor.sensitive = current_session () && !closed && !client.transport.offline;
+        bool available = editor.sensitive && request_cancellable == null;
+        editor.editable = available;
         spoiler.sensitive = available;
         send_button.sensitive = available && editor.buffer.text.strip ().length > 0;
         sending.visible = request_cancellable != null;
@@ -260,6 +314,7 @@ public class Kitsune.CommentComposer : Gtk.Box {
             return;
         }
         disposed = true;
+        unwatch_viewport ();
         if (resize_idle != 0) {
             Source.remove (resize_idle);
             resize_idle = 0;
