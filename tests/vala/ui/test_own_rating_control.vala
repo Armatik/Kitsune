@@ -214,14 +214,15 @@ private void own_spin_for (int milliseconds) {
 
 private Kitsune.OwnRatingControl own_control (OwnRatingControlEndpoints endpoints, bool authenticated = true,
                                                Kitsune.RatingHistoryStore? history = null,
-                                               Kitsune.ApiTransport? transport = null) {
+                                               Kitsune.ApiTransport? transport = null,
+                                               string title = "Fixture release") {
     var actual_transport = transport ?? new Kitsune.ApiTransport (endpoints.base_url);
     if (authenticated) {
         actual_transport.token = "fixture-token";
     }
     var release = new Kitsune.Release ();
     release.id = 42;
-    release.name.main = "Fixture release";
+    release.name.main = title;
     release.year = 2024;
     var loader = new Kitsune.ImageLoader (GLib.File.new_for_path ("/tmp/kitsune-own-rating-test"));
     return new Kitsune.OwnRatingControl (new Kitsune.ApiClient (actual_transport), release, loader, history);
@@ -688,7 +689,7 @@ private void test_desktop_large_text_keeps_double_digit_score_visible () {
     try {
         settings.gtk_xft_dpi = 192 * 1024;
         var endpoints = new OwnRatingControlEndpoints ();
-        var control = own_control (endpoints);
+        var control = own_control (endpoints, true, null, null, "A long release name that wraps over three lines");
         window = own_show (control, 360, 640);
         assert (own_spin_until (() => own_has_label (control, "7")));
         own_open_editor (control);
@@ -701,6 +702,9 @@ private void test_desktop_large_text_keeps_double_digit_score_visible () {
         assert (own_spin_until (() => own_inside (ten, dialog.child) &&
             own_inside (dialog.get_default_widget (), dialog.child) && own_inside (compare, dialog.child)));
         assert (current.get_width () == current.get_height ());
+        var scroll = ten.get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+        assert (scroll != null && scroll.vadjustment.page_size > 0);
+        assert (scroll.vadjustment.upper <= scroll.vadjustment.page_size + 1);
         assert (endpoints.post_requests == 0 && endpoints.delete_requests == 0);
     } catch (Error error) {
         Test.fail_printf ("%s", error.message);

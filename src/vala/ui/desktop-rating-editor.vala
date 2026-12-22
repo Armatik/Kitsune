@@ -20,6 +20,8 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
             min-height: max(68px, 1.72em);
             transition: background-color 150ms ease;
         }
+        .desktop-rating-summary.horizontal .title-3 { font-size: max(1em, 18px); }
+        .desktop-rating-summary.horizontal + .desktop-rating-current { font-size: max(2em, 36px); }
         .desktop-rating-score {
             min-height: 40px;
             padding: 0;
@@ -273,6 +275,7 @@ public class Kitsune.DesktopRatingEditor : Adw.BreakpointBin, Kitsune.RatingEdit
             margin_top = 12, margin_bottom = 12, margin_start = 18, margin_end = 18
         };
         var summary = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
+        summary.add_css_class ("desktop-rating-summary");
         var cover = poster_widget ();
         summary.append (cover);
         var details = new Gtk.Box (Gtk.Orientation.VERTICAL, 4) {
