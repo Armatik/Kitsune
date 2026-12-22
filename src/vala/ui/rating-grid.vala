@@ -12,7 +12,10 @@ internal class Kitsune.RatingGrid : Gtk.Grid {
                 row_spacing: 8, hexpand: true, accessible_role: Gtk.AccessibleRole.RADIO_GROUP);
         update_property (Gtk.AccessibleProperty.LABEL, _("Your rating"));
         Gtk.ToggleButton? first = null;
-        for (int score = 1; score <= MAX_SCORE; score++) {
+        for (int index = 0; index < MAX_SCORE; index++) {
+            int column = index % COLUMNS;
+            int row = index / COLUMNS;
+            int score = score_at (column, row);
             var button = new Gtk.ToggleButton.with_label (score.to_string ()) {
                 tooltip_text = _("Rate %d").printf (score),
                 accessible_role = Gtk.AccessibleRole.RADIO
@@ -28,7 +31,7 @@ internal class Kitsune.RatingGrid : Gtk.Grid {
             update_state_for_score (button);
             button.toggled.connect (update_state_for_score);
             button.clicked.connect (on_clicked);
-            attach (button, (score - 1) % COLUMNS, (score - 1) / COLUMNS);
+            attach (button, column, row);
         }
         select_score (selected);
         var keys = new Gtk.EventControllerKey () { propagation_phase = Gtk.PropagationPhase.CAPTURE };
@@ -41,8 +44,12 @@ internal class Kitsune.RatingGrid : Gtk.Grid {
             button.active ? Gtk.AccessibleTristate.TRUE : Gtk.AccessibleTristate.FALSE);
     }
 
+    private static int score_at (int column, int row) {
+        return column + 1 + (row == 0 ? COLUMNS : 0);
+    }
+
     internal Gtk.Widget selected_button () {
-        return get_child_at ((selected - 1) % COLUMNS, (selected - 1) / COLUMNS);
+        return get_child_at ((selected - 1) % COLUMNS, selected > COLUMNS ? 0 : 1);
     }
 
     internal void select_score (int score) {
@@ -59,7 +66,7 @@ internal class Kitsune.RatingGrid : Gtk.Grid {
     private void on_clicked (Gtk.Button button) {
         int column, row;
         query_child (button, out column, out row, null, null);
-        select_score (row * COLUMNS + column + 1);
+        select_score (score_at (column, row));
         preview_changed (selected);
     }
 
@@ -86,11 +93,11 @@ internal class Kitsune.RatingGrid : Gtk.Grid {
                 break;
             case Gdk.Key.Up:
             case Gdk.Key.KP_Up:
-                delta = -COLUMNS;
+                delta = COLUMNS;
                 break;
             case Gdk.Key.Down:
             case Gdk.Key.KP_Down:
-                delta = COLUMNS;
+                delta = -COLUMNS;
                 break;
             default:
                 return false;

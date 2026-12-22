@@ -170,16 +170,6 @@ private Gtk.Button? own_labeled_button (Gtk.Widget root, string label) {
     return null;
 }
 
-private void own_collect_score_buttons (Gtk.Widget root, GLib.GenericArray<Gtk.Button> buttons) {
-    var button = root as Gtk.Button;
-    if (button != null && button.tooltip_text != null && button.tooltip_text.has_prefix ("Rate ")) {
-        buttons.add (button);
-    }
-    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
-        own_collect_score_buttons (child, buttons);
-    }
-}
-
 private Adw.Dialog? own_editor_dialog () {
     foreach (var toplevel in Gtk.Window.list_toplevels ()) {
         var dialog = own_find_descendant (toplevel, typeof (Adw.Dialog)) as Adw.Dialog;
@@ -460,14 +450,28 @@ private void test_desktop_grid_keyboard () {
         assert (own_spin_until (() => grid.get_mapped () && grid.get_width () > 0));
         assert (own_score_button (dialog, 7).grab_focus ());
 
-        uint[] arrows = { Gdk.Key.Left, Gdk.Key.Up, Gdk.Key.Left, Gdk.Key.Down,
-                          Gdk.Key.Right, Gdk.Key.Down, Gdk.Key.Up, Gdk.Key.Up,
-                          Gdk.Key.Right, Gdk.Key.Right, Gdk.Key.Right, Gdk.Key.Down, Gdk.Key.Right };
-        int[] previews = { 6, 1, 1, 6, 7, 7, 2, 2, 3, 4, 5, 10, 10 };
+        uint[] arrows = { Gdk.Key.Up, Gdk.Key.Down, Gdk.Key.Down, Gdk.Key.Left, Gdk.Key.Left,
+                          Gdk.Key.Up, Gdk.Key.Left, Gdk.Key.Right, Gdk.Key.Left, Gdk.Key.Up, Gdk.Key.Right };
+        int[] previews = { 7, 2, 2, 1, 1, 6, 5, 6, 5, 10, 10 };
         for (int i = 0; i < arrows.length; i++) {
             assert (own_press_key (grid, arrows[i]));
             assert (dialog.get_focus () == own_score_button (dialog, previews[i]));
             assert (current.label == previews[i].to_string ());
+        }
+        grid.set_direction (Gtk.TextDirection.RTL);
+        assert (own_press_key (grid, Gdk.Key.Right));
+        assert (dialog.get_focus () == own_score_button (dialog, 9));
+        assert (own_press_key (grid, Gdk.Key.KP_Down));
+        assert (dialog.get_focus () == own_score_button (dialog, 4));
+        assert (own_press_key (grid, Gdk.Key.Left));
+        assert (dialog.get_focus () == own_score_button (dialog, 5));
+        assert (own_press_key (grid, Gdk.Key.KP_Up));
+        assert (dialog.get_focus () == own_score_button (dialog, 10));
+        grid.set_direction (Gtk.TextDirection.LTR);
+        for (int score = 1; score <= 10; score++) {
+            var button = own_score_button (dialog, score);
+            button.clicked ();
+            assert (dialog.get_focus () == button && current.label == score.to_string ());
         }
         // Re-activating an already selected number keeps exactly one preview.
         own_score_button (dialog, 10).clicked ();
@@ -731,20 +735,20 @@ private void test_desktop_dialog_has_grid_and_confirms_preview () {
     assert (own_find_descendant (control, typeof (Gtk.Popover)) == null);
     assert (!(dialog.child is Adw.BottomSheet));
     assert (own_find_descendant (dialog, typeof (Adw.Carousel)) == null);
-    var scores = new GLib.GenericArray<Gtk.Button> ();
-    own_collect_score_buttons (dialog, scores);
-    assert (scores.length == 10);
-    var grid = scores.get (0).get_parent () as Gtk.Grid;
-    assert (grid != null);
-    own_spin_for (100);
-    double first_x = 0, first_y = 0, sixth_x = 0, sixth_y = 0, fifth_x = 0, fifth_y = 0;
-    own_score_button (dialog, 1).translate_coordinates (dialog, 0, 0, out first_x, out first_y);
-    own_score_button (dialog, 6).translate_coordinates (dialog, 0, 0, out sixth_x, out sixth_y);
-    own_score_button (dialog, 5).translate_coordinates (dialog, 0, 0, out fifth_x, out fifth_y);
-    assert (first_x == sixth_x);
-    assert (first_y == fifth_y);
-    assert (sixth_y > first_y);
-    scores.get (6).clicked ();
+    var grid = own_score_button (dialog, 7).get_parent () as Gtk.Grid;
+    assert (grid != null && grid.observe_children ().get_n_items () == 10);
+    assert (own_spin_until (() => grid.get_mapped () && grid.get_width () > 0));
+    for (int column = 0; column < 5; column++) {
+        var top = own_score_button (dialog, column + 6);
+        var bottom = own_score_button (dialog, column + 1);
+        assert (grid.get_child_at (column, 0) == top);
+        assert (grid.get_child_at (column, 1) == bottom);
+        Graphene.Rect upper, lower;
+        assert (top.compute_bounds (grid, out upper));
+        assert (bottom.compute_bounds (grid, out lower));
+        assert (upper.origin.x == lower.origin.x && upper.origin.y < lower.origin.y);
+    }
+    own_score_button (dialog, 7).clicked ();
     var current = own_find_named (dialog, "desktop-rating-current") as Gtk.Label;
     assert (current != null && current.label == "7");
     assert (endpoints.post_requests == 0);
