@@ -406,6 +406,7 @@ private void test_loading_empty_and_composer () {
         GLib.Test.fail_printf ("empty page was not rendered after %d requests", endpoints.page_requests);
     }
     assert (comments_list (section).visible == false);
+    assert (!find_label_widget (section, "That's all!").visible);
     section.dispose ();
 }
 
@@ -426,6 +427,7 @@ private void test_roots_replies_order_and_markup () {
     var section = new Kitsune.CommentsSection (client, 42, test_images (endpoints));
     assert (spin_until (() => has_text (section, "second root")));
     assert (comment_count (comments_list (section)) == 5);
+    assert (find_label_widget (section, "That's all!").visible);
     assert (has_text (section, "<b>first & root</b>"));
     assert (!has_text (section, "must stay hidden"));
     var first = find_label_widget (section, "<b>first & root</b>");
@@ -460,6 +462,8 @@ private void test_scroll_near_end_and_remap () {
     var window = show_comments (section, 420);
     var adjustment = ((Gtk.ScrolledWindow) window.child).vadjustment;
     assert (spin_until (() => adjustment.page_size > 0 && adjustment.upper > adjustment.page_size * 2));
+    var end = find_label_widget (section, "That's all!");
+    assert (end != null && !end.visible);
     double bottom = adjustment.upper - adjustment.page_size;
     adjustment.value = bottom / 2;
     spin_for (80);
@@ -473,6 +477,7 @@ private void test_scroll_near_end_and_remap () {
     assert (spin_until (() => footer.get_mapped () && footer.get_height () > 0));
     spin_for (60);
     assert (inside_comments_viewport (footer, (Gtk.ScrolledWindow) window.child));
+    assert (!end.visible);
     endpoints.release_page (true);
     assert (spin_until (() => endpoints.next_requests == 1 && adjustment.upper > bottom + adjustment.page_size * 1.5));
     spin_for (80);
@@ -484,6 +489,9 @@ private void test_scroll_near_end_and_remap () {
     assert (endpoints.third_requests == 0);
     window.present ();
     assert (spin_until (() => endpoints.third_requests == 1 && has_text (section, "last comment")));
+    assert (end.get_mapped () && !footer.visible);
+    assert (end.has_css_class ("dim-label") && end.has_css_class ("title-3"));
+    assert (end.margin_top == 24 && end.margin_bottom == 24);
     window.destroy ();
 }
 
@@ -1370,10 +1378,13 @@ private void test_guest_login_and_initial_load () {
         var window = show_comments (section);
         assert (spin_until (() => has_text (section, "second")));
         assert (notifications == 1 && !section.initial_load_pending);
+        var end = find_label_widget (section, "That's all!");
+        assert (end.get_mapped ());
         endpoints.fail_first = true;
         section.refresh ();
-        assert (section.initial_load_pending);
+        assert (section.initial_load_pending && !end.visible);
         assert (spin_until (() => !section.initial_load_pending && has_text (section, "Failed to load comments")));
+        assert (!end.visible);
         transport.token = "fixture-token";
         assert (section.initial_load_pending);
         transport.set ("account-pending", true);

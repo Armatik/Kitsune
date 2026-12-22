@@ -18,6 +18,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
     private Gtk.Adjustment? scroll;
     private Gdk.FrameClock? pending_frame;
     private bool retry_append;
+    private Gtk.Label end_label;
     private Adw.Bin page_footer;
     private Adw.Spinner more_spinner;
     private CommentComposer? composer;
@@ -86,6 +87,11 @@ public class Kitsune.CommentsSection : Gtk.Box {
         };
         retry_button.clicked.connect (retry);
         content.append (status_box);
+        end_label = new Gtk.Label (_("That's all!")) {
+            visible = false, margin_top = 24, margin_bottom = 24,
+            css_classes = { "dim-label", "title-3" }
+        };
+        content.append (end_label);
         more_spinner = new Adw.Spinner () {
             halign = Gtk.Align.CENTER, width_request = 24, height_request = 24, visible = false
         };
@@ -182,6 +188,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
 
     private void reset_page () {
         cancel_request ();
+        end_label.visible = false;
         roots.remove_range (0, roots.length);
         consumed_cursors.remove_all ();
         optimistic_roots.remove_all ();
@@ -208,6 +215,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             return;
         }
         cancel_request ();
+        end_label.visible = false;
         loading_more = false;
         reconciling = true;
         more_spinner.visible = false;
@@ -457,6 +465,7 @@ public class Kitsune.CommentsSection : Gtk.Box {
             }
             list.visible = roots.length > 0;
             page_footer.visible = has_more;
+            end_label.visible = list.visible && !has_more;
             if (roots.length == 0 && !has_more) {
                 show_status (_("No comments yet"), false);
             } else {
