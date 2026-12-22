@@ -22,6 +22,20 @@ public class Kitsune.ValaApplication : Adw.Application {
         button.favorite-active > image, splitbutton.favorite-active > button > image { color: #f5c211; }
     """;
 
+    private const string LIGHT_CAPTIONS = """
+        label.dim-label:not(:disabled), row:not(:disabled) label.subtitle:not(:disabled) {
+            opacity: 0.70;
+        }
+    """;
+
+    private Gtk.CssProvider styles = new Gtk.CssProvider ();
+
+    private void update_styles () {
+        var theme = Adw.StyleManager.get_default ();
+        styles.load_from_string (theme.dark || theme.high_contrast
+            ? STATIC_CSS : STATIC_CSS + LIGHT_CAPTIONS);
+    }
+
     private static bool resources_registered = false;
     private Kitsune.ApiTransport? api_transport;
 
@@ -29,6 +43,10 @@ public class Kitsune.ValaApplication : Adw.Application {
         if (api_transport != null) {
             api_transport.close ();
         }
+        var theme = Adw.StyleManager.get_default ();
+        theme.notify["dark"].disconnect (update_styles);
+        theme.notify["high-contrast"].disconnect (update_styles);
+        Gtk.StyleContext.remove_provider_for_display (Gdk.Display.get_default (), styles);
         base.shutdown ();
     }
 
@@ -55,10 +73,12 @@ public class Kitsune.ValaApplication : Adw.Application {
         base.startup ();
         register_resources ();
 
-        var provider = new Gtk.CssProvider ();
-        provider.load_from_string (STATIC_CSS);
+        var theme = Adw.StyleManager.get_default ();
+        theme.notify["dark"].connect (update_styles);
+        theme.notify["high-contrast"].connect (update_styles);
+        update_styles ();
         Gtk.StyleContext.add_provider_for_display (
-            Gdk.Display.get_default (), provider,
+            Gdk.Display.get_default (), styles,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         );
 

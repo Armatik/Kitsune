@@ -7,6 +7,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         .rating-summary-neutral { color: alpha(@window_fg_color, 0.6); }
         .rating-summary-high { color: @success_color; }
         .rating-summary-perfect { color: #ffb21c; }
+        .rating-summary-button .rating-votes { color: @window_fg_color; }
         .rating-drag-handle {
             background: alpha(@window_fg_color, 0.3);
             border-radius: 999px;
@@ -44,7 +45,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         average_label = new Gtk.Label ("") { xalign = 0 };
         votes_label = new Gtk.Label ("") {
             xalign = 0,
-            css_classes = { "dim-label", "caption" }
+            css_classes = { "rating-votes", "caption" }
         };
         var summary = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
         community_star = new Gtk.Image.from_icon_name ("net.armatik.Kitsune.starred-symbolic") {
