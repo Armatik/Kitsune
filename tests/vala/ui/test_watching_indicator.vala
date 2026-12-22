@@ -70,13 +70,13 @@ private class TestWatchingSession : Kitsune.WatchingSession {
         Object (transport: transport);
     }
 
-    protected override uint schedule_retry (uint seconds, owned SourceFunc retry) {
+    protected override void schedule_retry (uint seconds, owned SourceFunc retry) {
         delays += seconds;
         if (hold_delays) {
             pending_resume = (owned) retry;
-            return 0;
+            return;
         }
-        return Idle.add ((owned) retry);
+        Idle.add ((owned) retry);
     }
 
     internal void resume_delay () {
@@ -308,6 +308,21 @@ private void test_watch_does_not_hold_session () {
     drain_main_context ();
 }
 
+private void test_watch_rejection_after_subscription () {
+    var transport = new FakeRealtimeTransport ();
+    var session = new TestWatchingSession (transport);
+    start_watching (session, 42);
+    transport.emit_counts (make_watching_counts (4, 9, 3));
+    assert (session.counts != null);
+    transport.subscription_rejected ();
+    transport.emit_disconnected ();
+    start_watching (session, 42);
+    assert (session.counts == null && session.delays.length == 0 && transport.subscribe_calls == 1);
+    start_watching (session, 43);
+    assert (transport.subscribe_calls == 2);
+    session.close ();
+}
+
 void main (string[] args) {
     Gtk.init ();
     GLib.Test.init (ref args);
@@ -321,5 +336,6 @@ void main (string[] args) {
     GLib.Test.add_func ("/watching-indicator/auth-failure", test_indicator_auth_failure_does_not_block_content_or_retry);
     GLib.Test.add_func ("/watching-indicator/cooldown-and-pause", test_watch_transient_failure_and_pause);
     GLib.Test.add_func ("/watching-indicator/handshake-release", test_watch_does_not_hold_session);
+    GLib.Test.add_func ("/watching-indicator/rejection", test_watch_rejection_after_subscription);
     GLib.Test.run ();
 }

@@ -14,7 +14,8 @@ namespace Kitsune {
         private Cancellable? connection;
         private ulong counts_handler;
         private ulong disconnected_handler;
-        private uint retry_id;
+        private ulong rejected_handler;
+        private Source? retry_source;
         private uint attempt;
         private bool closed;
 
@@ -39,9 +40,9 @@ namespace Kitsune {
             if (release_id == 0) {
                 return;
             }
-            if (retry_id != 0) {
-                Source.remove (retry_id);
-                retry_id = 0;
+            if (retry_source != null) {
+                retry_source.destroy ();
+                retry_source = null;
             }
             detach ();
             transport.close ();
@@ -69,6 +70,10 @@ namespace Kitsune {
             if (disconnected_handler != 0) {
                 transport.disconnect (disconnected_handler);
                 disconnected_handler = 0;
+            }
+            if (rejected_handler != 0) {
+                transport.disconnect (rejected_handler);
+                rejected_handler = 0;
             }
             var cancel = (owned) connection;
             if (cancel != null) {
@@ -100,6 +105,12 @@ namespace Kitsune {
                     target.connection_lost (true);
                 }
             });
+            session.rejected_handler = transport.subscription_rejected.connect (() => {
+                var target = reference.get () as WatchingSession;
+                if (target != null && target.generation == current) {
+                    target.connection_lost (false);
+                }
+            });
             transport.subscribe_release.begin (session.release_id, session.connection, (source, result) => {
                 try {
                     ((RealtimeTransport) source).subscribe_release.end (result);
@@ -118,7 +129,7 @@ namespace Kitsune {
             if (retry) {
                 var delay = BACKOFF[uint.min (attempt, BACKOFF.length - 1)];
                 attempt = uint.min (attempt + 1, BACKOFF.length - 1);
-                retry_id = schedule_retry (uint.max (delay, transport.retry_after_seconds ()),
+                schedule_retry (uint.max (delay, transport.retry_after_seconds ()),
                     retry_callback (this, generation));
             }
             counts = null;
@@ -129,15 +140,17 @@ namespace Kitsune {
             return () => {
                 var target = reference.get () as WatchingSession;
                 if (target != null && target.generation == current) {
-                    target.retry_id = 0;
+                    target.retry_source = null;
                     subscribe (target);
                 }
                 return Source.REMOVE;
             };
         }
 
-        protected virtual uint schedule_retry (uint seconds, owned SourceFunc retry) {
-            return Timeout.add_seconds (seconds, (owned) retry);
+        protected virtual void schedule_retry (uint seconds, owned SourceFunc retry) {
+            retry_source = new TimeoutSource.seconds (seconds);
+            retry_source.set_callback ((owned) retry);
+            retry_source.attach (MainContext.ref_thread_default ());
         }
     }
 }
