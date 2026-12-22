@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Reusable scrollable FlowBox grid with scroll-to-top, spinner, end label
-// and an inline error state. Port of src/kitsune/ui/widgets/content_grid.py;
-// the Python callback lists become typed GObject signals.
-
 [GtkTemplate (ui = "/net/armatik/Kitsune/content_grid.ui")]
 public class Kitsune.ContentGrid : Gtk.Box {
     private const double SCROLL_UP_THRESHOLD = 600;

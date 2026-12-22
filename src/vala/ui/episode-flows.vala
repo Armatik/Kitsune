@@ -10,8 +10,11 @@ namespace Kitsune {
             int count = 0;
             string query = search_text.strip ().casefold ();
             foreach (var episode in source) {
-                double pos = positions.contains (episode.ordinal)
-                    ? positions.lookup (episode.ordinal) : 0.0;
+                double pos = 0.0;
+                unowned double? saved = positions.lookup (episode.ordinal);
+                if (saved != null) {
+                    pos = saved;
+                }
                 if ((watch_filter == "watched" && pos == 0.0) ||
                     (watch_filter == "unwatched" && pos != 0.0)) continue;
                 string ordinal = format_ordinal (episode.ordinal);

@@ -1,18 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Concrete discovery view for genres. Port of
-// src/kitsune/ui/genres_view.py on top of the shared ItemsGridView base:
-// TTL-valid cache renders immediately without HTTP, a miss fetches once,
-// the search index is updated only after a successful decode, and every
-// HTTP generation owns a cancellable that newer generations replace.
+// Render fresh cache immediately. Stale cards stay visible while the
+// network refreshes the index or while the user retries a failed request.
 
 namespace Kitsune {
     public class GenresView : ItemsGridView {
         private ApiClient client;
         private ImageLoader image_loader;
         private Library library;
-        private GLib.Cancellable? fetch_cancellable = null;
-        private uint fetch_generation = 0;
 
         public GenresView (ApiClient client, ImageLoader image_loader, Library library) {
             this.client = client;
@@ -21,75 +16,41 @@ namespace Kitsune {
             load ();
         }
 
-        // An explicit refresh (and any retry that follows it) must ask
-        // the server for fresh data even while the TTL cache is still
-        // valid, so the cached immediate rendering is not served twice.
-        private bool force_fresh = false;
+        protected override void load_items () {
+            var fresh = library.search_index.get_genres ();
+            var cached = fresh ?? library.search_index.get_genres (false);
+            if (cached != null) {
+                items_loaded (cached);
+            }
+            if (fresh == null) {
+                refresh ();
+            }
+        }
 
         public override void refresh () {
-            force_fresh = true;
-            cancel_fetch ();
-            grid.set_spinner_visible (true);
-            // Keep the previously rendered cards visible while the fresh
-            // generation is in flight; a decode error must not clear them.
-            start_fetch ();
+            var request = begin_list_request ();
+            client.get_genres.begin (request, list_callback (this, request));
         }
 
-        public override void dispose () {
-            cancel_fetch ();
-            if (nested != null) {
-                nested.cancel_fetch ();
-                nested = null;
-            }
-            base.dispose ();
-        }
-
-        protected override void load_items () {
-            // A reload repopulates from scratch: the base only appends
-            // cards, so a second pass would duplicate them.
-            grid.set_spinner_visible (true);
-            if (!force_fresh) {
-                // Render whatever is cached, even when the TTL has expired,
-                // so a cold start never shows a blank grid: the refresh
-                // below replaces it as soon as the fresh response lands,
-                // and a failed refresh keeps the stale cards.
-                var cached = library.search_index.get_genres (false);
-                if (cached != null) {
-                    items_loaded (genres_to_objects (cached));
-                }
-                if (cached == null || library.search_index.get_genres () == null) {
-                    start_fetch ();
-                }
-                return;
-            }
-            force_fresh = false;
-            start_fetch ();
-        }
-
-        private void start_fetch () {
-            fetch_generation++;
-            uint generation = fetch_generation;
-            var cancellable = new GLib.Cancellable ();
-            fetch_cancellable = cancellable;
-            client.get_genres.begin (cancellable, (source, result) => {
-                if (generation != fetch_generation) {
+        private static AsyncReadyCallback list_callback (GenresView owner, Cancellable request) {
+            var reference = WeakRef (owner);
+            return (source, result) => {
+                var view = reference.get () as GenresView;
+                if (view == null || !view.finish_list_request (request)) {
                     return;
                 }
-                fetch_cancellable = null;
                 try {
-                    var genres = client.get_genres.end (result);
+                    var items = view.client.get_genres.end (result);
                     try {
-                        library.search_index.update_genres (genres);
-                    } catch (GLib.Error error) {
+                        view.library.search_index.update_genres (items);
+                    } catch (Error error) {
+                        // A cache write failure must not hide server data.
                     }
-
-                    items_loaded (genres_to_objects (genres));
-                } catch (GLib.Error error) {
-                    // A decode error must not clear already rendered
-                    // cards: keep the grid and only report the failure.
-                    grid.show_error ();
+                    view.items_loaded (items);
+                } catch (ApiError error) {
+                    view.items_failed ();
                 }
-            });
+            };
         }
 
         protected override Gtk.Widget create_card (Object item) {
@@ -105,32 +66,12 @@ namespace Kitsune {
             return ((Genre) item).name;
         }
 
-        private NestedReleasesView? nested = null;
-
-        protected override void show_item_releases (Object item) {
-            nested = new GenreReleasesView ((Genre) item, client, image_loader, library);
-            show_releases (item, nested);
+        protected override void show_item_releases (GLib.Object item) {
+            show_releases (item, new GenreReleasesView ((Genre) item, client, image_loader, library));
         }
 
-        // Read accessor so hosts and tests can inspect the swapped-in nested view.
         public NestedReleasesView? nested_releases_view () {
-            return nested;
-        }
-
-        private void cancel_fetch () {
-            fetch_generation++;
-            if (fetch_cancellable != null) {
-                fetch_cancellable.cancel ();
-                fetch_cancellable = null;
-            }
-        }
-
-        private static Object[] genres_to_objects (Genre[] genres) {
-            Object[] items = {};
-            foreach (var genre in genres) {
-                items += genre;
-            }
-            return items;
+            return releases_view;
         }
     }
 }

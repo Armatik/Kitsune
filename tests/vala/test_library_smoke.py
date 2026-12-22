@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from test_slice_smoke import X11, wait_for
+from test_slice_smoke import COMMENTS_PATH, EMPTY_COMMENTS, X11, wait_for
 from test_auth_sync_smoke import hold_click
 
 EPISODE_ID = "00000000-0000-0000-0000-000000000001"
@@ -57,6 +57,8 @@ class LibraryFixtureServer:
                     self.respond(CATALOG_BODY, "application/json")
                 elif path in ("/anime/releases/smoke-release", "/anime/releases/1"):
                     self.respond(release_body, "application/json")
+                elif path == COMMENTS_PATH:
+                    self.respond(EMPTY_COMMENTS, "application/json")
                 elif path.startswith("/anime/franchises/release/"):
                     self.respond(b"[]", "application/json")
                 elif path == "/poster.png":

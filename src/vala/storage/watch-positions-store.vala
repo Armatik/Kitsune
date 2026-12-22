@@ -41,6 +41,12 @@ namespace Kitsune {
             }
         }
 
+        internal WatchPositionsSnapshot.take (owned HashTable<string, WatchPositionEntry> entries,
+                                               double last_push_at) {
+            Object (last_push_at: last_push_at);
+            this.entries = (owned) entries;
+        }
+
         public WatchPositionsSnapshot.empty () {
             this (new string[0], new WatchPositionEntry[0]);
         }
@@ -57,6 +63,43 @@ namespace Kitsune {
                 }
                 return result;
             }
+        }
+
+        // The table and its construct-only entries are immutable after publication.
+        internal WatchPositionsSnapshot with_watermark (double watermark) {
+            return new WatchPositionsSnapshot.take (entries, watermark);
+        }
+
+        // Match the first occurrence of each UUID in snapshot key order,
+        // including legacy snapshots containing duplicate episode IDs.
+        internal double batch_watermark (GenericSet<string> remaining) {
+            double latest = 0.0;
+            foreach (unowned string key in entries.get_keys ()) {
+                unowned var entry = entries.lookup (key);
+                if (entry.episode_id != null && remaining.remove (entry.episode_id)) {
+                    latest = double.max (latest, entry.updated_at);
+                    if (remaining.length == 0) {
+                        break;
+                    }
+                }
+            }
+            return latest;
+        }
+
+        internal int count_completed () {
+            int count = 0;
+            entries.foreach ((key, entry) => {
+                if (entry.position == -1.0) {
+                    count++;
+                }
+            });
+            return count;
+        }
+
+        // The entries are construct-only. Internal readers may retain a
+        // reference without allocating another object for every lookup.
+        internal WatchPositionEntry? lookup (string key) {
+            return entries.lookup (key);
         }
 
         public WatchPositionEntry? get_entry (string key) {
@@ -81,6 +124,8 @@ namespace Kitsune {
 
     public class WatchPositionsLoadResult : Object {
         public WatchPositionsSnapshot? snapshot { get; construct; }
+        internal string? etag;
+        internal Bytes? source_bytes;
         public StorageStatus status { get; construct; }
         public bool can_write { get; construct; }
         public bool sync_blocked { get; construct; }
@@ -96,6 +141,7 @@ namespace Kitsune {
     public class WatchPositionsStore : Object {
         private GLib.File target;
         private AtomicFileWriter writer;
+        private VerifiedSnapshot<WatchPositionsSnapshot> verified = new VerifiedSnapshot<WatchPositionsSnapshot> ();
 
         public WatchPositionsStore (GLib.File target, AtomicFileWriter? writer = null) {
             this.target = target;
@@ -119,7 +165,7 @@ namespace Kitsune {
             }
         }
 
-        internal WatchPositionsLoadResult load_store () {
+        internal WatchPositionsLoadResult load_store (bool capture_source = false) {
             try {
                 target.query_info (GLib.FileAttribute.STANDARD_TYPE, GLib.FileQueryInfoFlags.NONE);
             } catch (GLib.Error error) {
@@ -151,11 +197,18 @@ namespace Kitsune {
                     null, StorageStatus.IO_ERROR, false, true, error.message);
             }
 
+            var known = verified.lookup (contents);
+            if (known != null) {
+                var cached = new WatchPositionsLoadResult (known, StorageStatus.READY, true, false);
+                cached.etag = etag;
+                if (capture_source) {
+                    cached.source_bytes = new Bytes.take ((owned) contents);
+                }
+                return cached;
+            }
             Json.Node root;
             try {
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                root = parser.get_root ().copy ();
+                root = JsonUtils.parse_document (contents);
             } catch (GLib.Error error) {
                 return recover_corrupt (error.message);
             }
@@ -164,7 +217,12 @@ namespace Kitsune {
             }
             var object = root.get_object ();
             if (!object.has_member ("version")) {
-                return load_v1 (object);
+                var legacy = load_v1 (object);
+                legacy.etag = etag;
+                if (capture_source) {
+                    legacy.source_bytes = new Bytes.take ((owned) contents);
+                }
+                return legacy;
             }
             var version_node = object.get_member ("version");
             if (version_node.get_node_type () != Json.NodeType.VALUE ||
@@ -174,7 +232,16 @@ namespace Kitsune {
                     null, StorageStatus.UNKNOWN_VERSION, false, true,
                     _("Watch positions use an unknown persistent version"));
             }
-            return load_v2 (object);
+            var state = load_v2 (object);
+            state.etag = etag;
+            if (state.can_write && state.snapshot != null) {
+                var bytes = new Bytes.take ((owned) contents);
+                verified.remember (bytes, state.snapshot);
+                if (capture_source) {
+                    state.source_bytes = bytes;
+                }
+            }
+            return state;
         }
 
         private WatchPositionsLoadResult load_v1 (Json.Object object) {
@@ -225,8 +292,7 @@ namespace Kitsune {
 
         private WatchPositionsLoadResult snapshot_result (Json.Object entries, double watermark,
                                                            StorageStatus status) {
-            string[] keys = {};
-            WatchPositionEntry[] values = {};
+            var decoded = new HashTable<string, WatchPositionEntry> (str_hash, str_equal);
             bool valid = true;
             entries.foreach_member ((obj, key, node) => {
                 if (!valid) {
@@ -255,14 +321,13 @@ namespace Kitsune {
                         return;
                     }
                 }
-                keys += key;
-                values += new WatchPositionEntry (position, episode_id, updated_at);
+                decoded[key] = new WatchPositionEntry (position, episode_id, updated_at);
             });
             if (!valid) {
                 return recover_corrupt ("Invalid watch position entry");
             }
             return new WatchPositionsLoadResult (
-                new WatchPositionsSnapshot (keys, values, watermark), status, true,
+                new WatchPositionsSnapshot.take ((owned) decoded, watermark), status, true,
                 status == StorageStatus.CORRUPT);
         }
 
@@ -288,7 +353,25 @@ namespace Kitsune {
             write_snapshot (new WatchPositionsSnapshot.empty ());
         }
 
+        internal async AtomicReplacement stage (Bytes bytes) throws Error {
+            return yield writer.prepare_async (target, bytes, null);
+        }
+
+        internal void publish (AtomicReplacement replacement, WatchPositionsSnapshot snapshot, Bytes bytes) throws Error {
+            replacement.commit ();
+            verified.remember (bytes, snapshot);
+        }
+
         private void write_snapshot (WatchPositionsSnapshot snapshot) throws GLib.Error {
+            write_validated (snapshot, encode (snapshot));
+        }
+
+        internal void write_validated (WatchPositionsSnapshot snapshot, Bytes bytes) throws Error {
+            writer.write_bytes (target, bytes);
+            verified.remember (bytes, snapshot);
+        }
+
+        internal static Bytes encode (WatchPositionsSnapshot snapshot) {
             var root = snapshot.to_json ();
             var node = new Json.Node (Json.NodeType.OBJECT);
             node.set_object (root);
@@ -297,7 +380,7 @@ namespace Kitsune {
             generator.set_pretty (true);
             size_t length;
             var data = generator.to_data (out length);
-            writer.write_bytes (target, new GLib.Bytes (data.data[0:length]));
+            return new Bytes (data.data[0:length]);
         }
     }
 }

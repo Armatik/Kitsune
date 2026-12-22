@@ -1,10 +1,60 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Pure usage/count/byte helpers for the native Preferences storage rows.
-// Everything here reads existing on-disk state through the same paths the
-// stores use; nothing in this file changes persistent behavior.
+// Usage and cleanup of disposable files in the native Preferences storage rows.
 
 namespace Kitsune {
+    // Prepare disposable cache bytes on a worker. Publish by atomic rename on
+    // the main context only after the owner rechecks its invalidation state.
+    internal class CacheWrite : Object {
+        private File destination;
+        private File? staged;
+
+        internal CacheWrite (File destination) {
+            this.destination = destination;
+        }
+
+        internal void prepare (uint8[] bytes, Cancellable? cancel) throws Error {
+            var directory = destination.get_parent ();
+            if (!StorageUsage.usable_directory (directory)) {
+                throw new IOError.NOT_DIRECTORY ("Invalid cache directory");
+            }
+            try {
+                directory.make_directory_with_parents (cancel);
+            } catch (IOError.EXISTS error) {
+            }
+            var part = directory.get_child ("." + Uuid.string_random () + ".part");
+            var stream = part.create (FileCreateFlags.PRIVATE, cancel);
+            staged = part;
+            stream.write_all (bytes, null, cancel);
+            stream.close (cancel);
+        }
+
+        internal void commit (Cancellable cancel) throws Error {
+            if (staged == null || !StorageUsage.usable_directory (destination.get_parent ())) {
+                return;
+            }
+            try {
+                var info = destination.query_info (FileAttribute.STANDARD_TYPE,
+                    FileQueryInfoFlags.NOFOLLOW_SYMLINKS, cancel);
+                if (info.get_file_type () != FileType.REGULAR) {
+                    return;
+                }
+            } catch (IOError.NOT_FOUND error) {
+            }
+            staged.move (destination, FileCopyFlags.OVERWRITE | FileCopyFlags.NO_FALLBACK_FOR_MOVE, cancel);
+            staged = null;
+        }
+
+        internal void discard () {
+            if (staged != null) {
+                try {
+                    staged.delete ();
+                } catch (Error error) {
+                }
+            }
+        }
+    }
+
     public class StorageUsage : Object {
         // Upstream 1.0.0 ui/__init__.py format_size: B under 1 KiB, then
         // one-decimal KB/MB/GB.
@@ -82,11 +132,11 @@ namespace Kitsune {
             return count;
         }
 
-        public static int64 directory_size (GLib.File directory) {
+        public static int64 directory_size (GLib.File directory, Regex? names = null) {
             int64 total = 0;
             foreach_file (directory, (file, info) => {
                 total += (int64) info.get_size ();
-            });
+            }, names);
             return total;
         }
 
@@ -103,9 +153,9 @@ namespace Kitsune {
         // directory; never recursive, never user data. Returns false when
         // enumeration or a delete fails; a missing directory is a no-op
         // success.
-        public static bool clear_directory (GLib.File directory) {
+        public static bool clear_directory (GLib.File directory, Regex? names = null) {
             GLib.File[] files = {};
-            bool ok = foreach_file (directory, (file, info) => { files += file; });
+            bool ok = foreach_file (directory, (file, info) => { files += file; }, names);
             if (!ok) {
                 return false;
             }
@@ -121,30 +171,32 @@ namespace Kitsune {
 
         public delegate void FileVisitor (GLib.File file, GLib.FileInfo info);
 
-        // Returns false on enumeration failure or when the path is not a
-        // directory (GLib yields an empty enumerator for regular files);
-        // a missing directory is not an error and yields true with no visits.
-        private static bool foreach_file (GLib.File directory, FileVisitor visitor) {
+        // Reject links even if they point to directories. Missing scopes are
+        // valid empty caches.
+        internal static bool usable_directory (File directory) {
             try {
-                var info = directory.query_info (GLib.FileAttribute.STANDARD_TYPE,
-                    GLib.FileQueryInfoFlags.NONE);
-                if (info.get_file_type () != GLib.FileType.DIRECTORY) {
-                    return false;
-                }
-            } catch (GLib.Error error) {
-                if (!(error is GLib.IOError.NOT_FOUND)) {
-                    return false;
-                }
+                var info = directory.query_info (FileAttribute.STANDARD_TYPE,
+                    FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
+                return info.get_file_type () == FileType.DIRECTORY;
+            } catch (Error error) {
+                return error is IOError.NOT_FOUND;
+            }
+        }
+
+        private static bool foreach_file (GLib.File directory, FileVisitor visitor, Regex? names = null) {
+            if (!usable_directory (directory)) {
+                return false;
             }
             try {
                 var enumerator = directory.enumerate_children (
                     GLib.FileAttribute.STANDARD_NAME + "," +
                     GLib.FileAttribute.STANDARD_TYPE + "," +
                     GLib.FileAttribute.STANDARD_SIZE,
-                    GLib.FileQueryInfoFlags.NONE);
+                    GLib.FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
                 GLib.FileInfo info;
                 while ((info = enumerator.next_file ()) != null) {
-                    if (info.get_file_type () != GLib.FileType.REGULAR) {
+                    if (info.get_file_type () != GLib.FileType.REGULAR ||
+                        (names != null && !names.match (info.get_name ()))) {
                         continue;
                     }
                     visitor (directory.get_child (info.get_name ()), info);
@@ -168,8 +220,20 @@ namespace Kitsune {
             return format_usage (file_count (directory), directory_size (directory));
         }
 
-        public static string release_usage (ReleaseCache cache) {
-            return format_usage (cache.get_count (), cache.get_size ());
+        internal static string image_usage (File directory) {
+            int count = 0;
+            int64 size = 0;
+            foreach_file (directory, (file, info) => {
+                count++;
+                size += info.get_size ();
+            }, ImageLoader.cache_names ());
+            return format_usage (count, size);
+        }
+
+        public static string release_usage (ReleaseCache cache, File? cache_root = null) {
+            // Public result pages consume space but do not represent individual releases.
+            int64 pages = cache_root == null ? 0 : PublicReleaseCache.page_bytes (cache_root);
+            return format_usage (cache.get_count (), cache.get_size () + pages);
         }
 
         public static string search_index_usage (SearchIndex index) {

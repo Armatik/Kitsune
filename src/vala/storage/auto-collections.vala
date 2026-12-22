@@ -20,6 +20,8 @@ namespace Kitsune {
         }
     }
 
+    public delegate double CollectionActivity (int release_id);
+
     public class AutoCollections : Object {
         public const double PAUSE_THRESHOLD_DAYS = 30.0;
         public const double ABANDON_THRESHOLD_DAYS = 180.0;
@@ -150,16 +152,33 @@ namespace Kitsune {
         }
 
         public static CollectionAction[] scan_all (TagsSnapshot tags,
-                                                   WatchPositionsSnapshot positions, double now) {
+                                                   WatchPositionsSnapshot positions, double now,
+                                                   CollectionActivity? changed_at = null) {
+            // Build the most recent playback per release once per scan.
+            var playback = new HashTable<string, double?> (str_hash, str_equal);
+            foreach (var key in positions.keys) {
+                int split = key.index_of ("_");
+                if (split <= 0) {
+                    continue;
+                }
+                string id = key.substring (0, split);
+                double time = positions.lookup (key).updated_at;
+                if (time > (playback[id] ?? 0.0)) {
+                    playback[id] = time;
+                }
+            }
             var suggestions = new CollectionAction[0];
             string[] scan_tags = {"watching", "postponed"};
             foreach (var tag_id in scan_tags) {
                 foreach (var release_id in tags.release_ids_for_tag (tag_id)) {
-                    double? last = last_activity (release_id, positions);
+                    double? last = playback[release_id.to_string ()];
                     if (last == null) {
                         continue;
                     }
-                    var action = evaluate_idle (release_id, tag_id, last, now);
+                    // A recent manual status change restarts the idle period
+                    // without changing the last playback time or position.
+                    double change = changed_at != null ? changed_at (release_id) : 0;
+                    var action = evaluate_idle (release_id, tag_id, double.max (last, change), now);
                     if (action != null) {
                         suggestions += action;
                     }
@@ -183,9 +202,7 @@ namespace Kitsune {
             string etag;
             try {
                 target.load_contents (null, out contents, out etag);
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                var root = parser.get_root ();
+                var root = JsonUtils.parse_document (contents);
                 if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
                     return 0.0;
                 }

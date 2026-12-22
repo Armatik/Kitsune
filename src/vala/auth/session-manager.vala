@@ -2,7 +2,9 @@
 
 namespace Kitsune {
     public errordomain SessionError {
-        CLEANUP
+        CLEANUP,
+        OTP_PENDING,
+        OTP_EXPIRED
     }
 
     public class OtpChallenge : Object {
@@ -25,6 +27,30 @@ namespace Kitsune {
         public abstract void set_user_id (int user_id);
     }
 
+    // A caller can cancel its own request. Session teardown only cancels
+    // the child, never a shared UI cancellable. The link lives for one call.
+    private class SessionOperation : Object {
+        public GLib.Cancellable child = new GLib.Cancellable ();
+        private GLib.Cancellable? parent;
+        private ulong handler;
+
+        public SessionOperation (GLib.Cancellable? parent) {
+            this.parent = parent;
+            if (parent != null) {
+                // g_cancellable_connect also handles an already cancelled parent.
+                handler = parent.connect (child.cancel);
+            }
+        }
+
+        public void detach () {
+            if (handler != 0) {
+                parent.disconnect (handler);
+                handler = 0;
+            }
+            parent = null;
+        }
+    }
+
     public class SessionManager : Object {
         private ApiClient client;
         private TokenStore tokens;
@@ -37,17 +63,33 @@ namespace Kitsune {
         private string _device_id = "";
         private bool _expired = false;
         private bool _logging_out = false;
+        private bool verifying_login;
+        private bool candidate_persisted;
+        private bool paused_for_switch;
         private bool _closed = false;
         private uint64 _generation = 0;
+        private uint64 load_serial;
         private ulong _rejected_handler = 0;
-        private GLib.GenericArray<GLib.Cancellable> owned_operations =
-            new GLib.GenericArray<GLib.Cancellable> ();
+        private GLib.GenericArray<SessionOperation> owned_operations =
+            new GLib.GenericArray<SessionOperation> ();
 
+        internal uint64 generation { get { return _generation; } }
+        internal bool can_sign_out_locally {
+            get {
+                return !_closed && !_logging_out && !is_logged_in && settings.get_int ("last-user-id") > 0;
+            }
+        }
+        public bool credentials_unavailable { get; private set; }
+        // This property reports credential presence. Ownership requires a
+        // verified profile as well, and account_pending gates mutations.
         public bool is_logged_in { get { return _token != null; } }
         public bool is_expired { get { return _expired; } }
         public User? user { get { return _user; } }
         public string device_id { get { return _device_id; } }
 
+        // A saved secret can outlive the setting which identifies its owner.
+        // Claim guest data before a restored-session pull can start.
+        internal signal void guest_library_claimed ();
         public signal void logged_in (User user);
         public signal void pre_logout ();
         public signal void logged_out ();
@@ -62,32 +104,70 @@ namespace Kitsune {
             this.settings = settings;
             this.wiper = wiper;
             _rejected_handler = client.transport.token_rejected.connect (on_token_rejected);
-            // Synchronous, like the Python oracle: a stable device ID must exist
-            // before the window is shown, so an OTP requested while the async
-            // token load is still suspended never carries an empty or duplicate ID.
+            // OTP requests need a stable device ID even while the token is loading.
             _device_id = load_or_create_device_id ();
         }
 
+        private bool finish_pending_cleanup () {
+            int old_uid = settings.get_int ("cleanup-user-id");
+            if (old_uid == 0) {
+                return true;
+            }
+            if (wiper == null || !wiper.clear_account (old_uid)) {
+                client.transport.account_pending = true;
+                return false;
+            }
+            settings.set_int ("cleanup-user-id", 0);
+            settings.set_int ("last-user-id", 0);
+            wiper.set_user_id (0);
+            client.transport.account_pending = false;
+            return true;
+        }
+
         public async void initialize () {
+            if (_closed || _logging_out || _token != null) {
+                return;
+            }
+            // Only the most recent secret lookup can publish a credential,
+            // including when the newer lookup reports a missing secret.
+            uint64 serial = ++load_serial;
+            if (client.transport.token != null) {
+                client.transport.token = null;
+            }
+            if (!finish_pending_cleanup ()) {
+                return;
+            }
             // Synchronous, before any await: restart writes must never carry UID 0
             // while the stored owner is known.
             var stored_uid = settings.get_int ("last-user-id");
+            client.transport.account_pending = stored_uid > 0;
             if (wiper != null) {
                 wiper.set_user_id (stored_uid);
             }
+            if (settings.get_boolean ("session-logged-out")) {
+                return;
+            }
             var generation = _generation;
             string? token = null;
+            bool unavailable = false;
             try {
                 token = yield tokens.load ();
             } catch (TokenStoreError error) {
-                warning ("Token backend load failed, starting logged out: %s", error.message);
+                unavailable = true;
+                debug ("Token backend unavailable (%d)", error.code);
             }
-            if (_closed || generation != _generation) {
+            if (_closed || generation != _generation || serial != load_serial || _token != null) {
                 return;
             }
+            credentials_unavailable = unavailable;
             if (token != null && token.length > 0) {
+                client.transport.account_pending = true;
                 _token = token;
                 client.transport.token = token;
+            } else {
+                // A missing secret does not transfer a known account's library
+                // to the guest. Only validation or an explicit logout can do so.
+                client.transport.account_pending = stored_uid > 0;
             }
         }
 
@@ -95,20 +175,23 @@ namespace Kitsune {
                                                   GLib.Cancellable? cancellable = null) throws GLib.Error {
             var generation = begin_operation ();
             var operation = own_operation (cancellable);
-            var token = yield client.login (login, password, operation);
-            return yield finalize_login (token, generation, operation);
+            try {
+                var token = yield client.login (login, password, operation.child);
+                return yield finalize_login (token, generation, operation);
+            } finally {
+                release_operation (operation);
+            }
         }
 
         public async OtpChallenge start_otp (GLib.Cancellable? cancellable = null) throws GLib.Error {
-            if (_closed) {
+            if (_closed || _logging_out) {
                 throw new ApiError.CANCELLED ("Session manager is closed");
             }
             var generation = _generation;
             var operation = own_operation (cancellable);
-            var body = yield client.get_otp (_device_id, operation);
-            check_generation (generation);
-            owned_operations.remove (operation);
             try {
+                var body = yield client.get_otp (_device_id, operation.child);
+                check_generation (generation);
                 var object = JsonUtils.require_object (body);
                 var otp = JsonUtils.object_member (object, "otp");
                 if (otp == null || !JsonUtils.has_type (otp, "code", typeof (string))) {
@@ -118,6 +201,8 @@ namespace Kitsune {
                     JsonUtils.double_member (object, "remaining_time", 120.0));
             } catch (CoreError error) {
                 throw new ApiError.DECODE (error.message);
+            } finally {
+                release_operation (operation);
             }
         }
 
@@ -125,84 +210,149 @@ namespace Kitsune {
                                           GLib.Cancellable? cancellable = null) throws GLib.Error {
             var generation = begin_operation ();
             var operation = own_operation (cancellable);
-            var token = yield client.login_otp (code, _device_id, operation);
-            return yield finalize_login (token, generation, operation);
+            try {
+                string token;
+                try {
+                    token = yield client.login_otp (code, _device_id, operation.child);
+                } catch (ApiError error) {
+                    // Only /otp/login uses 401 for a code awaiting approval.
+                    // A rejection while verifying the profile is a real error.
+                    if (ApiErrors.has_status (error, 401)) {
+                        throw new SessionError.OTP_PENDING ("OTP awaiting approval");
+                    }
+                    if (ApiErrors.has_status (error, 404)) {
+                        throw new SessionError.OTP_EXPIRED ("OTP no longer available");
+                    }
+                    throw error;
+                }
+                return yield finalize_login (token, generation, operation);
+            } finally {
+                release_operation (operation);
+            }
         }
 
         public async User? validate_session (GLib.Cancellable? cancellable = null) throws GLib.Error {
-            if (_closed) {
+            if (_closed || _logging_out) {
                 throw new ApiError.CANCELLED ("Session manager is closed");
             }
-            if (_token == null) {
+            if (!is_logged_in || verifying_login) {
                 return null;
             }
             var generation = _generation;
             var operation = own_operation (cancellable);
-            var profile = yield client.get_profile (operation);
-            check_generation (generation);
-            owned_operations.remove (operation);
-            var stored_uid = settings.get_int ("last-user-id");
-            if (stored_uid != 0 && stored_uid != profile.id) {
-                if (wiper != null) {
-                    wiper.pause ();
-                    if (!wiper.clear_account (stored_uid)) {
-                        throw new SessionError.CLEANUP (
-                            "Account mismatch cleanup failed for user %d".printf (stored_uid));
-                    }
+            try {
+                var profile = yield client.get_profile (operation.child);
+                check_generation (generation);
+                if (!prepare_account (profile.id)) {
+                    throw new SessionError.CLEANUP ("Account mismatch cleanup failed");
                 }
+                activate_account (profile, false);
+                return profile;
+            } finally {
+                release_operation (operation);
             }
-            _user = profile;
+        }
+
+        private bool prepare_account (int uid) {
+            int stored_uid = settings.get_int ("last-user-id");
+            if (stored_uid == 0 || stored_uid == uid) {
+                return true;
+            }
+            client.transport.account_pending = true;
+            _user = null;
+            if (wiper == null) {
+                return true;
+            }
+            if (!paused_for_switch) {
+                wiper.pause ();
+                paused_for_switch = true;
+            }
+            return wiper.clear_account (stored_uid);
+        }
+
+        private void activate_account (User profile, bool was_expired) {
+            bool guest = settings.get_int ("last-user-id") == 0;
             settings.set_int ("last-user-id", profile.id);
             if (wiper != null) {
                 wiper.set_user_id (profile.id);
-                if (stored_uid != 0 && stored_uid != profile.id) {
-                    wiper.resume ();
-                }
             }
-            return profile;
+            _user = profile;
+            if (verifying_login) {
+                verifying_login = false;
+                settings.set_boolean ("session-logged-out", !candidate_persisted);
+            }
+            credentials_unavailable = false;
+            client.transport.account_pending = false;
+            if (guest) {
+                guest_library_claimed ();
+            }
+            if (wiper != null && (paused_for_switch || was_expired)) {
+                paused_for_switch = false;
+                wiper.resume ();
+            }
         }
 
         public async void logout (GLib.Cancellable? cancellable = null) {
             if (_closed || _logging_out) {
                 return;
             }
-            var had_session = _token != null || _user != null || _expired;
+            int old_uid = settings.get_int ("last-user-id");
+            bool had_session = (is_logged_in && !verifying_login) || _user != null || _expired || old_uid > 0;
             _logging_out = true;
+            // Logout is a local decision. An unavailable secret service must
+            // never turn that decision into an implicit login on restart.
+            settings.set_boolean ("session-logged-out", true);
+            if (wiper != null && old_uid > 0) {
+                settings.set_int ("cleanup-user-id", old_uid);
+            }
+            client.transport.account_pending = true;
             _generation++;
             cancel_owned_operations ();
-            pre_logout ();
-            if (wiper != null) {
+            if (had_session) {
+                pre_logout ();
+            }
+            if (had_session && wiper != null) {
                 wiper.pause ();
-                if (!wiper.clear_queue_on_logout ()) {
+                bool queue_ok = wiper.clear_queue_on_logout ();
+                bool data_ok = wiper.wipe_local_synced ();
+                if (!queue_ok) {
                     warning ("Logout: pending queue cleanup failed, continuing");
                 }
-                if (!wiper.wipe_local_synced ()) {
+                if (!data_ok) {
                     warning ("Logout: local synced data wipe failed, continuing");
                 }
+                if (queue_ok && data_ok) {
+                    settings.set_int ("cleanup-user-id", 0);
+                }
             }
-            var operation = new GLib.Cancellable ();
-            if (cancellable != null) {
-                cancellable.cancelled.connect (() => { operation.cancel (); });
-            }
+            settings.set_int ("last-user-id", 0);
+            var operation = own_operation (cancellable);
             try {
-                yield client.logout (operation);
+                if (is_logged_in && !verifying_login && !client.transport.offline && !operation.child.is_cancelled ()) {
+                    yield client.logout (operation.child);
+                }
             } catch (GLib.Error error) {
-                message ("Logout server request failed (ignored): %s", error.message);
+                message ("Logout server request failed (ignored): %d", error.code);
+            } finally {
+                release_operation (operation);
             }
+            verifying_login = false;
+            paused_for_switch = false;
             _token = null;
             client.transport.token = null;
             _user = null;
             _expired = false;
+            credentials_unavailable = false;
             try {
                 yield tokens.clear ();
             } catch (TokenStoreError error) {
-                warning ("Logout: token backend clear failed: %s", error.message);
+                warning ("Logout: token backend clear failed (%d)", error.code);
             }
-            settings.set_int ("last-user-id", 0);
             if (wiper != null) {
                 wiper.set_user_id (0);
             }
             _logging_out = false;
+            client.transport.account_pending = settings.get_int ("cleanup-user-id") != 0;
             if (had_session) {
                 logged_out ();
             }
@@ -215,17 +365,24 @@ namespace Kitsune {
             _closed = true;
             _generation++;
             cancel_owned_operations ();
+            discard_candidate ();
             if (_rejected_handler != 0) {
                 GLib.SignalHandler.disconnect (client.transport, _rejected_handler);
                 _rejected_handler = 0;
             }
         }
 
-        private uint64 begin_operation () throws ApiError {
-            if (_closed) {
+        private uint64 begin_operation () throws ApiError, SessionError {
+            if (_closed || _logging_out) {
                 throw new ApiError.CANCELLED ("Session manager is closed");
             }
-            return ++_generation;
+            if (!finish_pending_cleanup ()) {
+                throw new SessionError.CLEANUP ("Could not finish previous sign-out");
+            }
+            _generation++;
+            cancel_owned_operations ();
+            discard_candidate ();
+            return _generation;
         }
 
         private void check_generation (uint64 generation) throws ApiError {
@@ -234,74 +391,71 @@ namespace Kitsune {
             }
         }
 
-        private GLib.Cancellable own_operation (GLib.Cancellable? cancellable) {
-            var operation = new GLib.Cancellable ();
-            if (cancellable != null) {
-                if (cancellable.is_cancelled ()) {
-                    operation.cancel ();
-                } else {
-                    cancellable.cancelled.connect (() => { operation.cancel (); });
-                }
-            }
+        private SessionOperation own_operation (GLib.Cancellable? cancellable) {
+            var operation = new SessionOperation (cancellable);
             owned_operations.add (operation);
             return operation;
         }
 
+        private void release_operation (SessionOperation operation) {
+            operation.detach ();
+            owned_operations.remove (operation);
+        }
+
         private void cancel_owned_operations () {
-            for (var i = 0; i < owned_operations.length; i++) {
-                owned_operations[i].cancel ();
+            var pending = owned_operations;
+            owned_operations = new GLib.GenericArray<SessionOperation> ();
+            for (var i = 0; i < pending.length; i++) {
+                pending.get (i).child.cancel ();
             }
-            owned_operations.remove_range (0, owned_operations.length);
         }
 
         private async User finalize_login (string token, uint64 generation,
-                                           GLib.Cancellable operation) throws GLib.Error {
+                                           SessionOperation operation) throws GLib.Error {
             check_generation (generation);
-            // Persist before exposing any authenticated state; a backend failure
-            // must leave the session logged out, never authenticated in memory.
-            yield tokens.save (token);
+            // A secret is provisional until the profile and local ownership
+            // checks succeed. A crash or failed rollback must never turn it
+            // into a restored session on restart.
+            bool ignore_previous = settings.get_boolean ("session-logged-out");
+            settings.set_boolean ("session-logged-out", true);
+            try {
+                yield tokens.save (token);
+            } catch (TokenStoreError error) {
+                // A definite backend refusal leaves the old credential in
+                // place. After a timeout the actual write outcome is unknown.
+                if (error is TokenStoreError.BACKEND && generation == _generation) {
+                    settings.set_boolean ("session-logged-out", ignore_previous);
+                }
+                throw error;
+            }
             if (_closed || _logging_out || generation != _generation) {
-                // The save landed after a logout or newer login took over.
-                // Reconcile the store with the live session so the late write
-                // cannot restore a logged-out token or clobber a newer one.
                 yield reconcile_token_store (token);
                 check_generation (generation);
             }
+            verifying_login = true;
+            candidate_persisted = true;
+            client.transport.account_pending = true;
+            _user = null;
             _token = token;
             client.transport.token = token;
             User profile;
             try {
-                profile = yield client.get_profile (operation);
+                profile = yield client.get_profile (operation.child);
+                check_generation (generation);
+                if (!prepare_account (profile.id)) {
+                    throw new SessionError.CLEANUP ("Account switch cleanup failed");
+                }
+                if (wiper != null && !wiper.invalidate_reindex ()) {
+                    throw new SessionError.CLEANUP ("Reindex invalidation failed");
+                }
             } catch (GLib.Error error) {
-                yield rollback_login (generation);
+                yield rollback_login (generation, token);
                 throw error;
             }
-            check_generation (generation);
-            owned_operations.remove (operation);
-            var old_uid = settings.get_int ("last-user-id");
-            var was_expired = _expired;
-            if (was_expired && old_uid != 0 && old_uid != profile.id && wiper != null) {
-                wiper.pause ();
-                if (!wiper.clear_account (old_uid)) {
-                    yield rollback_login (generation);
-                    throw new SessionError.CLEANUP (
-                        "Account switch cleanup failed for user %d".printf (old_uid));
-                }
-            }
-            if (wiper != null && !wiper.invalidate_reindex ()) {
-                yield rollback_login (generation);
-                throw new SessionError.CLEANUP ("Reindex invalidation failed");
-            }
-            settings.set_int ("last-user-id", profile.id);
-            if (wiper != null) {
-                wiper.set_user_id (profile.id);
-            }
-            _user = profile;
+            bool was_expired = _expired;
+            _expired = false;
+            activate_account (profile, was_expired);
             if (was_expired) {
-                _expired = false;
-                if (wiper != null) {
-                    wiper.resume ();
-                }
                 session_restored ();
             } else {
                 logged_in (profile);
@@ -309,17 +463,29 @@ namespace Kitsune {
             return profile;
         }
 
-        private async void rollback_login (uint64 generation) {
-            if (_closed || _logging_out || generation != _generation) {
+        private void discard_candidate () {
+            if (!verifying_login) {
                 return;
             }
+            verifying_login = false;
             _token = null;
             client.transport.token = null;
+            client.transport.account_pending = settings.get_int ("last-user-id") != 0;
             _user = null;
+        }
+
+        private async void rollback_login (uint64 generation, string token) {
+            if (_closed || _logging_out || generation != _generation) {
+                if (!_logging_out) {
+                    yield reconcile_token_store (token);
+                }
+                return;
+            }
+            discard_candidate ();
             try {
                 yield tokens.clear ();
             } catch (TokenStoreError error) {
-                warning ("Could not clear token after failed login: %s", error.message);
+                warning ("Could not clear token after failed login (%d)", error.code);
             }
             yield reconcile_token_store ("");
         }
@@ -332,36 +498,35 @@ namespace Kitsune {
         // always terminates.
         private async void reconcile_token_store (string last_written) {
             var last_write = last_written;
-            while (true) {
+            while (!_logging_out) {
                 var target = _token;
-                if (target == null) {
-                    if (last_write == "" || _logging_out) {
-                        return;
-                    }
-                    try {
-                        yield tokens.clear ();
-                        last_write = "";
-                    } catch (TokenStoreError error) {
-                        warning ("Could not clear stale token: %s", error.message);
-                        return;
-                    }
-                    continue;
-                }
-                if (target == last_write) {
+                if ((target ?? "") == last_write) {
                     return;
                 }
+                var generation = _generation;
                 try {
-                    yield tokens.save (target);
-                    last_write = target;
+                    if (target == null) {
+                        yield tokens.clear ();
+                    } else {
+                        yield tokens.save (target);
+                    }
+                    last_write = target ?? "";
                 } catch (TokenStoreError error) {
-                    warning ("Could not restore token: %s", error.message);
+                    // The keyring may now hold a superseded credential. The
+                    // live session is still valid, but that value cannot be
+                    // restored on a future launch.
+                    if (generation == _generation && target == _token) {
+                        candidate_persisted = false;
+                        settings.set_boolean ("session-logged-out", true);
+                    }
+                    warning ("Could not reconcile token store (%d)", error.code);
                     return;
                 }
             }
         }
 
         private void on_token_rejected (string rejected_token, uint64 rejected_generation) {
-            if (_logging_out || _closed) {
+            if (_logging_out || _closed || verifying_login) {
                 return;
             }
             if (_token == null || rejected_token != _token) {
@@ -394,7 +559,7 @@ namespace Kitsune {
             try {
                 new AtomicFileWriter ().write_bytes (device_id_path, new GLib.Bytes (device_id.data));
             } catch (GLib.Error error) {
-                warning ("Could not persist device_id: %s", error.message);
+                warning ("Could not persist device_id (%d)", error.code);
             }
             return device_id;
         }

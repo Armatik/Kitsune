@@ -21,11 +21,27 @@
 - Browse by genres and franchises
 - Tags and favorites for organizing your library
 - Episode watch progress tracking
+- Sync favorites, collections and watch progress across devices
+- Personal ratings and comments on releases
 - Customizable navigation — tab order and visibility
 - Watch position saving
 - Poster and release data caching for offline access
 - Adaptive interface for desktop and mobile devices
 - Russian and English language support
+
+### Sync and offline use
+
+When you first sign in, choose how to combine your local library with your account. Cancelling leaves guest progress on this device. Choose Sync now in your profile to return to the import options.
+
+On first sign-in, Merge uploads titles found only on the device. When the same title already has different collection statuses on the website and the device, Merge keeps the website status.
+
+After the first sync, Kitsune remembers the last confirmed state of each title. If you move a series from Abandoned to Watched on the website and leave it untouched in the app, the next sync leaves it only in Watched. Removals work the same way. Favorites and custom tags are independent of this status. When both sides change the status differently, a pending manual selection in the app takes precedence during reconciliation. Kitsune checks removals and automatic moves against the website to protect a new choice there.
+
+When two devices play the same episode forward, Kitsune keeps the furthest known position. Completion takes priority over partial progress. You can still rewind or start the episode again. The API has no revision for conditional writes, so simultaneous changes between a check and a save can still overwrite each other.
+
+Kitsune checks for changes every five minutes. It runs a full sync on the first import and after 24 hours. A manual refresh can reuse a recent complete history if the server still reports the same history markers. Personal ratings load gradually. The editor lists only ratings already known on this device.
+
+When offline, you can still browse cached content, edit local tags, change settings and sign out locally. Account changes and progress updates pause until the connection returns. Guests can keep using the local library. Kitsune checks outstanding changes against the server before retrying uncertain writes.
 
 ## Screenshots
 
@@ -60,7 +76,7 @@ apt-get install kitsune
 - GStreamer >= 1.24 development files (with gtk4paintablesink and hlsdemux plugins)
 - Libsoup 3 development files
 - JSON-GLib development files
-- libsecret development files (Linux)
+- libsecret 0.19.0 or later with development files (Linux)
 - Meson 1.0+
 - Blueprint Compiler
 - Python 3 with pytest (test harness only)
@@ -84,14 +100,15 @@ For proper video playback you also need:
 
 Kitsune is a native Vala application. The default build installs the `kitsune` executable with stable application ID `net.armatik.Kitsune`; no alternate application implementation is built or installed. The application preserves the existing XDG directory layout, JSON storage formats, GSettings keys and token-storage behavior.
 
-The test suite contains 62 native tests (57 non-X11 + 5 X11), plus desktop/AppStream/schema validation when the corresponding tools are available. Four rollback suites use frozen fixtures and subprocess contracts through pytest `--noconftest`; Python harness scripts under `tests/vala/` are test-only and are not installed.
+Both profiles register 72 native tests, including 67 that run without X11 and five X11 tests. Desktop, AppStream and GSettings validation depend on the tools available at configure time. Four rollback suites use frozen fixtures and pytest with `--noconftest`. Python test helpers are excluded from the installation.
 
 ```bash
-meson test -C _build --print-errorlogs vala-version
-tests/run-headless.sh meson test -C _build --print-errorlogs
+tests/run-suite.sh headless -C _build
+tests/run-suite.sh rollback -C _build
+tests/run-suite.sh x11 -C _build
 ```
 
-The headless runner starts an isolated Mutter compositor and does not map windows on the user's desktop. X11 smoke tests use a standalone display and local fixture servers with isolated temporary profiles; no live service is contacted. Account and synchronization tests additionally use a private D-Bus session and an in-memory mock Secret Service. macOS integration is deferred in the current Phase 8 acceptance scope.
+The suite runner limits which environment variables Meson can record in its logs. GTK tests use an isolated Mutter compositor. X11 tests use a private Xvfb display or Xwayland inside Mutter. Network tests use local servers and temporary profiles. Account tests run with a private D-Bus session and a mock Secret Service. Run the rollback suite on the host if the container lacks pytest dependencies. See [sync scenarios and API limits](tests/vala/NET.md).
 
 ## Community
 

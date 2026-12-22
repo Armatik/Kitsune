@@ -50,6 +50,24 @@ namespace Kitsune {
             return entries.lookup (episode_id);
         }
 
+        // A loaded snapshot can be shared by the read cache and a worker.
+        // Entries are immutable, so the builder needs its own table only.
+        internal EpisodeIndexSnapshot copy_for_update () {
+            var result = new EpisodeIndexSnapshot.empty ();
+            entries.foreach ((key, entry) => { result.entries[key] = entry; });
+            return result;
+        }
+
+        // Mutate only the private batch snapshot.
+        internal bool put (string episode_id, EpisodeIndexEntry entry) {
+            var old = entries.lookup (episode_id);
+            if (old != null && old.release_id == entry.release_id && old.ordinal == entry.ordinal) {
+                return false;
+            }
+            entries[episode_id] = entry;
+            return true;
+        }
+
         public EpisodeIndexSnapshot with_entry (string episode_id, EpisodeIndexEntry entry) {
             string[] ids = {};
             EpisodeIndexEntry[] values = {};
@@ -94,6 +112,7 @@ namespace Kitsune {
     public class EpisodeIndexStore : Object {
         private GLib.File target;
         private AtomicFileWriter writer;
+        private VerifiedSnapshot<EpisodeIndexSnapshot> verified = new VerifiedSnapshot<EpisodeIndexSnapshot> ();
 
         public EpisodeIndexStore (GLib.File target, AtomicFileWriter? writer = null) {
             this.target = target;
@@ -148,11 +167,13 @@ namespace Kitsune {
                 return new EpisodeIndexLoadResult (
                     null, StorageStatus.IO_ERROR, false, true, error.message);
             }
+            var known = verified.lookup (contents);
+            if (known != null) {
+                return new EpisodeIndexLoadResult (known, StorageStatus.READY, true, false);
+            }
             Json.Node root;
             try {
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                root = parser.get_root ().copy ();
+                root = JsonUtils.parse_document (contents);
             } catch (GLib.Error error) {
                 return recover_corrupt (error.message);
             }
@@ -198,8 +219,9 @@ namespace Kitsune {
             if (!valid) {
                 return recover_corrupt ("Invalid episode index entry");
             }
-            return new EpisodeIndexLoadResult (
-                new EpisodeIndexSnapshot (ids, values), StorageStatus.READY, true, false);
+            var snapshot = new EpisodeIndexSnapshot (ids, values);
+            verified.remember (new Bytes.take ((owned) contents), snapshot);
+            return new EpisodeIndexLoadResult (snapshot, StorageStatus.READY, true, false);
         }
 
         public void save (EpisodeIndexSnapshot snapshot) throws GLib.Error {
@@ -215,7 +237,9 @@ namespace Kitsune {
             generator.set_pretty (true);
             size_t length;
             var data = generator.to_data (out length);
-            writer.write_bytes (target, new GLib.Bytes (data.data[0:length]));
+            var bytes = new Bytes (data.data[0:length]);
+            writer.write_bytes (target, bytes);
+            verified.remember (bytes, snapshot);
         }
 
         // Explicit caller-confirmed recovery: the index is rebuildable from
@@ -238,6 +262,24 @@ namespace Kitsune {
             writer.write_bytes (target, new GLib.Bytes (data.data[0:length]));
         }
 
+        internal void add_batch (HashTable<string, EpisodeIndexEntry> entries) throws Error {
+            if (entries.size () == 0) {
+                return;
+            }
+            var state = load_store ();
+            if (!state.can_write || state.snapshot == null) {
+                throw new IOError.PERMISSION_DENIED ("Episode index is read-only");
+            }
+            var updated = state.snapshot.copy_for_update ();
+            bool changed = false;
+            entries.foreach ((key, entry) => {
+                changed = updated.put (key, entry) || changed;
+            });
+            if (changed) {
+                save (updated);
+            }
+        }
+
         public bool add_from_release_data (int release_id, Json.Node raw_release) throws GLib.Error {
             var state = load_store ();
             if (!state.can_write) {
@@ -251,7 +293,7 @@ namespace Kitsune {
             if (episodes == null || episodes.get_length () == 0) {
                 return false;
             }
-            var snapshot = state.snapshot;
+            var snapshot = state.snapshot.copy_for_update ();
             bool changed = false;
             for (uint index = 0; index < episodes.get_length (); index++) {
                 var element = episodes.get_element (index);
@@ -264,8 +306,7 @@ namespace Kitsune {
                 if (episode_id.length == 0 || ordinal == null) {
                     continue;
                 }
-                snapshot = snapshot.with_entry (episode_id, new EpisodeIndexEntry (release_id, ordinal));
-                changed = true;
+                changed = snapshot.put (episode_id, new EpisodeIndexEntry (release_id, ordinal)) || changed;
             }
             if (!changed) {
                 return false;

@@ -101,8 +101,17 @@ private void test_corrupt_queue_quarantine_is_collision_safe_and_recovers_explic
         assert (StoreTest.read_file (StoreTest.data_file (directory, name)) == original);
     }
 
+    var store = new Kitsune.PendingQueueStore (target);
     try {
-        new Kitsune.PendingQueueStore (target).save (new Kitsune.PendingQueueSnapshot.empty ());
+        // A regular save must not silently acknowledge a quarantined queue.
+        store.save (new Kitsune.PendingQueueSnapshot.empty ());
+        assert_not_reached ();
+    } catch (GLib.Error error) {
+        assert (error is IOError.PERMISSION_DENIED);
+    }
+    assert (Kitsune.PendingQueueStore.load (target).sync_blocked);
+    try {
+        store.recover_empty ();
     } catch (GLib.Error error) {
         GLib.Test.fail_printf ("%s", error.message);
     }

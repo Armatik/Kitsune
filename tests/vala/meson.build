@@ -56,6 +56,7 @@ vala_rollback_env.set('LC_ALL', 'C')
 vala_rollback_env.set('LANGUAGE', 'C')
 
 test('vala_rollback', py_installation,
+  suite: 'rollback',
   args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback.py', '-v'],
   env: vala_rollback_env,
   is_parallel: false,
@@ -73,6 +74,7 @@ vala_rollback_library_env.set('LC_ALL', 'C')
 vala_rollback_library_env.set('LANGUAGE', 'C')
 
 test('vala_rollback_library', py_installation,
+  suite: 'rollback',
   args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback_library.py', '-v'],
   env: vala_rollback_library_env,
   depends: vala_test_schemas,
@@ -81,6 +83,7 @@ test('vala_rollback_library', py_installation,
 )
 
 test('vala_rollback_sync', py_installation,
+  suite: 'rollback',
   args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback_sync.py', '-v'],
   env: vala_rollback_env,
   is_parallel: false,
@@ -88,6 +91,7 @@ test('vala_rollback_sync', py_installation,
 )
 
 test('vala_rollback_player', py_installation,
+  suite: 'rollback',
   args: ['-m', 'pytest', '--noconftest', meson.project_source_root() / 'tests' / 'test_vala_rollback_player.py', '-v'],
   env: vala_rollback_env,
   is_parallel: false,
@@ -118,6 +122,25 @@ vala_media_url_tests = executable('vala-media-url-tests',
 )
 
 test('vala_media_url', vala_media_url_tests,
+  env: vala_test_env,
+)
+
+vala_comments_tests = executable('vala-comments-tests',
+  'test_comments.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_comments', vala_comments_tests,
+  env: vala_test_env,
+  timeout: 60,
+)
+
+vala_watching_counts_tests = executable('vala-watching-counts-tests',
+  'test_watching_counts.vala',
+  dependencies: kitsune_vala_dep,
+)
+
+test('vala_watching_counts', vala_watching_counts_tests,
   env: vala_test_env,
 )
 
@@ -203,10 +226,12 @@ vala_isolated_smoke_program = py_installation
 vala_isolated_smoke_prefix = []
 if host_machine.system() == 'linux'
   vala_isolated_smoke_program = find_program('dbus-run-session')
-  vala_isolated_smoke_prefix = ['--', py_installation]
+  gui_session = meson.project_source_root() / 'tests' / 'gui-session.conf'
+  vala_isolated_smoke_prefix = ['--config-file=' + gui_session, '--', py_installation]
 endif
 
 test('vala_preview_smoke', vala_isolated_smoke_program,
+  suite: 'x11',
   args: vala_isolated_smoke_prefix + [meson.current_source_dir() / 'test_preview_smoke.py', kitsune_vala],
   env: vala_test_env,
   depends: vala_test_schemas,
@@ -215,6 +240,7 @@ test('vala_preview_smoke', vala_isolated_smoke_program,
 )
 
 test('vala_slice_smoke', vala_isolated_smoke_program,
+  suite: 'x11',
   args: vala_isolated_smoke_prefix + [meson.current_source_dir() / 'test_slice_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,
@@ -224,6 +250,7 @@ test('vala_slice_smoke', vala_isolated_smoke_program,
 )
 
 test('vala_library_smoke', vala_isolated_smoke_program,
+  suite: 'x11',
   args: vala_isolated_smoke_prefix + [meson.current_source_dir() / 'test_library_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,
@@ -233,6 +260,7 @@ test('vala_library_smoke', vala_isolated_smoke_program,
 )
 
 test('vala_auth_sync_smoke', py_installation,
+  suite: 'x11',
   args: [meson.current_source_dir() / 'test_auth_sync_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,
@@ -242,6 +270,7 @@ test('vala_auth_sync_smoke', py_installation,
 )
 
 test('vala_player_smoke', py_installation,
+  suite: 'x11',
   args: [meson.current_source_dir() / 'test_player_smoke.py', kitsune_vala,
          meson.project_source_root() / 'tests' / 'fixtures' / 'ui'],
   env: vala_test_env,

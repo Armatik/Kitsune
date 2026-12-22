@@ -52,6 +52,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
     private static bool template_callbacks_bound = false;
     private GLib.Settings settings;
     private Kitsune.Library library;
+    private Kitsune.SessionManager? session;
     private Kitsune.ImageLoader poster_loader;
     private Kitsune.ImageLoader preview_loader;
     private GLib.Object[] signal_sources = {};
@@ -85,6 +86,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
         Object ();
         this.settings = settings;
         this.library = library;
+        this.session = sync?.session;
         this.poster_loader = poster_loader;
         this.preview_loader = preview_loader;
 
@@ -115,9 +117,9 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
             GLib.SettingsBindFlags.DEFAULT);
         settings.bind ("volume", volume_row, "value", GLib.SettingsBindFlags.DEFAULT);
 
-        bind_combo ("preferred-quality", quality_row, QUALITY_VALUES);
-        bind_combo ("tags-view-mode", tags_mode_row, TAGS_MODES);
-        bind_combo ("navbar-sheet-style", navbar_sheet_style_row, SHEET_STYLES);
+        bind_combo (this, "preferred-quality", quality_row, QUALITY_VALUES);
+        bind_combo (this, "tags-view-mode", tags_mode_row, TAGS_MODES);
+        bind_combo (this, "navbar-sheet-style", navbar_sheet_style_row, SHEET_STYLES);
         track_signal (clear_search_btn,
             clear_search_btn.clicked.connect (() => clear_search_index ()));
         update_mobile_sensitivity ();
@@ -158,20 +160,27 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
         search_size_row.visible = true;
     }
 
-    private void bind_combo (string key, Adw.ComboRow row, string[] values) {
-        sync_combo (key, row, values);
-        track_signal (row, row.notify["selected"].connect (() => {
+    private static void bind_combo (PreferencesWindow dialog, string key,
+                                    Adw.ComboRow row, string[] values) {
+        dialog.sync_combo (key, row, values);
+        var reference = GLib.WeakRef (dialog);
+        dialog.track_signal (row, row.notify["selected"].connect (() => {
+            var target = reference.get () as PreferencesWindow;
             uint selected = row.selected;
-            if (selected >= values.length) {
+            if (target == null || selected >= values.length) {
                 return;
             }
             string value = values[(int) selected];
-            if (settings.get_string (key) != value) {
-                settings.set_string (key, value);
+            if (target.settings.get_string (key) != value) {
+                target.settings.set_string (key, value);
             }
         }));
-        track_signal (settings,
-            settings.changed[key].connect (() => sync_combo (key, row, values)));
+        dialog.track_signal (dialog.settings, dialog.settings.changed[key].connect (() => {
+            var target = reference.get () as PreferencesWindow;
+            if (target != null) {
+                target.sync_combo (key, row, values);
+            }
+        }));
     }
 
     private void track_signal (GLib.Object source, ulong handler) {
@@ -304,12 +313,9 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
             };
             row.add_prefix (handle);
             var drag = new Gtk.DragSource () { actions = Gdk.DragAction.MOVE };
-            string dragged_id = id;
-            drag.prepare.connect ((source, x, y) => {
-                GLib.Value value = GLib.Value (typeof (string));
-                value.set_string (dragged_id);
-                return new Gdk.ContentProvider.for_value (value);
-            });
+            GLib.Value value = GLib.Value (typeof (string));
+            value.set_string (id);
+            drag.content = new Gdk.ContentProvider.for_value (value);
             handle.add_controller (drag);
             var drop = new Gtk.DropTarget (typeof (string), Gdk.DragAction.MOVE);
             connect_drop (drop, key, index, id, generation, this);
@@ -344,10 +350,10 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
     private static void connect_visibility (Gtk.Switch toggle, string key, string id,
                                             PreferencesWindow dialog) {
         var reference = GLib.WeakRef (dialog);
-        toggle.notify["active"].connect (() => {
+        toggle.notify["active"].connect ((source, prop) => {
             var target = (PreferencesWindow?) reference.get ();
             if (target != null) {
-                target.change_visibility (key, id, toggle.active);
+                target.change_visibility (key, id, ((Gtk.Switch) source).active);
             }
         });
     }
@@ -367,12 +373,12 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
                                       string target_id, ulong generation,
                                       PreferencesWindow dialog) {
         var reference = GLib.WeakRef (dialog);
-        drop.drop.connect ((value, x, y) => {
+        drop.drop.connect ((source, value, x, y) => {
             var target = (PreferencesWindow?) reference.get ();
             if (target == null || value.type () != typeof (string)) {
                 return false;
             }
-            var row = drop.get_widget () as Gtk.ListBoxRow;
+            var row = source.get_widget () as Gtk.ListBoxRow;
             if (row == null) {
                 return false;
             }
@@ -460,13 +466,9 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
     }
 
     private void refresh_counts () {
-        cache_size_row.subtitle = Kitsune.StorageUsage.format_usage (
-            Kitsune.StorageUsage.file_count (poster_loader.cache_root),
-            Kitsune.StorageUsage.directory_size (poster_loader.cache_root));
-        preview_size_row.subtitle = Kitsune.StorageUsage.format_usage (
-            Kitsune.StorageUsage.file_count (preview_loader.cache_root),
-            Kitsune.StorageUsage.directory_size (preview_loader.cache_root));
-        release_size_row.subtitle = Kitsune.StorageUsage.release_usage (library.release_cache);
+        cache_size_row.subtitle = Kitsune.StorageUsage.image_usage (poster_loader.cache_root);
+        preview_size_row.subtitle = Kitsune.StorageUsage.image_usage (preview_loader.cache_root);
+        release_size_row.subtitle = Kitsune.StorageUsage.release_usage (library.release_cache, library.paths.cache_dir);
         search_size_row.subtitle = Kitsune.StorageUsage.search_index_usage (library.search_index);
         watch_size_row.subtitle = Kitsune.StorageUsage.watch_usage (
             library.paths.data_dir.get_child ("watch_positions.json"));
@@ -479,7 +481,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
     }
 
     private void clear_posters () {
-        bool success = Kitsune.StorageUsage.clear_directory (poster_loader.cache_root);
+        bool success = poster_loader.clear_cache ();
         if (success) {
             refresh_counts ();
         }
@@ -487,7 +489,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
     }
 
     private void clear_previews () {
-        bool success = Kitsune.StorageUsage.clear_directory (preview_loader.cache_root);
+        bool success = preview_loader.clear_cache ();
         if (success) {
             refresh_counts ();
         }
@@ -498,6 +500,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
         bool success = true;
         try {
             library.release_cache.clear_all ();
+            success = PublicReleaseCache.clear_pages (library.paths.cache_dir);
         } catch (GLib.Error error) {
             success = false;
         }
@@ -521,7 +524,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
     }
 
     private void confirm_positions () {
-        Kitsune.ConfirmationDialog.confirm (get_root () as Gtk.Window,
+        Kitsune.ConfirmationDialog.confirm_for_account (get_root () as Gtk.Window, session,
             _ ("Clear Watch Progress?"),
             _ ("Watch progress will be removed from this device."), () => {
                 bool success = library.clear_all_positions ();
@@ -533,7 +536,7 @@ public class Kitsune.PreferencesWindow : Adw.PreferencesDialog {
     }
 
     private void confirm_tags () {
-        Kitsune.ConfirmationDialog.confirm (get_root () as Gtk.Window,
+        Kitsune.ConfirmationDialog.confirm_for_account (get_root () as Gtk.Window, session,
             _ ("Clear Tags and Favorites?"),
             _ ("Tags, favorites and collection memberships will be removed from this device."), () => {
                 bool success = library.clear_all_tags ();

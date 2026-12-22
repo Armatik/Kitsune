@@ -48,6 +48,10 @@ blueprints_widgets = custom_target('blueprints-widgets',
 gnome.compile_resources(
   'net.armatik.Kitsune',
   'kitsune.gresource.xml',
+  source_dir: [
+    meson.current_source_dir(),
+    meson.project_source_root() / 'data/icons/hicolor/scalable/actions',
+  ],
   dependencies: [blueprints_ui, blueprints_widgets],
   gresource_bundle: true,
   install: true,

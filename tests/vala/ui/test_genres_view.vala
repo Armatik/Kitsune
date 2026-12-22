@@ -667,6 +667,118 @@ private void run_test_dispose_cancels_fetch () {
     window.destroy ();
 }
 
+private void test_abandoned_genres_releases_subscription () {
+    try {
+        var endpoints = new GenresEndpoints ();
+        endpoints.delay_genres = true;
+        endpoints.genres_response = genres_json (genre_list ());
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        var library = test_library ();
+        var loader = test_image_loader ();
+        Kitsune.GenresView? abandoned = new Kitsune.GenresView (client, loader, library);
+        var reference = GLib.WeakRef (abandoned);
+        assert (spin_until (() => endpoints.genres_arrived));
+        var active = new Kitsune.GenresView (client, loader, library);
+        var window = show_view (active);
+        abandoned = null;
+        assert (spin_until (() => reference.get () == null, 1000));
+        endpoints.release_delayed ();
+        assert (spin_until (() => card_count (grid_of (active)) == 2));
+        assert (endpoints.genre_requests == 1);
+        assert (client.transport.scheduler.shared == 1);
+        window.destroy ();
+    } catch (GLib.Error error) {
+        fail_test (error);
+    }
+}
+
+private void test_genre_back_cancels_page_and_activation () {
+    try {
+        var endpoints = new GenresEndpoints ();
+        endpoints.genres_response = genres_json (genre_list ());
+        endpoints.catalog_body = catalog_json (1, 1, 2);
+        endpoints.pause_catalog = true;
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        var view = new Kitsune.GenresView (client, test_image_loader (), test_library ());
+        var window = show_view (view);
+        var flowbox = flowbox_of (grid_of (view));
+        int forwarded = 0;
+        view.release_activated.connect (() => { forwarded++; });
+        assert (spin_until (() => flowbox.get_first_child () != null));
+        GLib.Signal.emit_by_name (flowbox, "child-activated", flowbox.get_first_child ());
+        assert (spin_until (() => endpoints.catalog_paused));
+        var old = view.nested_releases_view ();
+        var old_grid = grid_of (old);
+        view.go_back ();
+        assert (spin_until (() => client.transport.scheduler.active == 0, 1000));
+        old.release_activated (new Kitsune.Release ());
+        assert (forwarded == 0);
+        endpoints.release_delayed ();
+        endpoints.catalog_body = catalog_json (1, 1, 3);
+        GLib.Signal.emit_by_name (flowbox, "child-activated", flowbox.get_first_child ());
+        var current = view.nested_releases_view ();
+        assert (spin_until (() => card_count (grid_of (current)) == 3));
+        assert (card_count (old_grid) == 0);
+        current.release_activated (new Kitsune.Release ());
+        assert (forwarded == 1 && endpoints.catalog_queries.length == 2);
+        window.destroy ();
+    } catch (GLib.Error error) {
+        fail_test (error);
+    }
+}
+
+private void test_genre_refresh_keeps_cards_after_error () {
+    try {
+        var endpoints = new GenresEndpoints ();
+        endpoints.catalog_body = catalog_json (1, 1, 2);
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        var view = new Kitsune.GenreReleasesView (make_genre (7, "Drama"), client, test_image_loader ());
+        var window = show_view (view);
+        var grid = grid_of (view);
+        assert (spin_until (() => card_count (grid) == 2));
+        endpoints.catalog_status = 503;
+        view.refresh ();
+        assert (spin_until (() => find_button (grid, "Retry") != null));
+        assert (card_count (grid) == 2);
+        endpoints.catalog_status = 200;
+        endpoints.catalog_body = catalog_json (1, 1, 3);
+        GLib.Signal.emit_by_name (find_button (grid, "Retry"), "clicked");
+        assert (spin_until (() => card_count (grid) == 3));
+        assert (endpoints.catalog_queries.length == 3);
+        foreach (var query in endpoints.catalog_queries) {
+            assert (query.contains ("page=1"));
+        }
+        window.destroy ();
+    } catch (GLib.Error error) {
+        fail_test (error);
+    }
+}
+
+private void test_release_page_retry_keeps_confirmed_page () {
+    try {
+        var endpoints = new GenresEndpoints ();
+        endpoints.catalog_body = catalog_json (1, 2, 20);
+        var client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
+        var view = new Kitsune.GenreReleasesView (make_genre (7, "Drama"), client, test_image_loader ());
+        var window = show_view (view);
+        var grid = grid_of (view);
+        assert (spin_until (() => card_count (grid) == 20));
+        // A replay of page 1 must not append duplicate cards to page 2.
+        grid.scroll_near_end ();
+        assert (spin_until (() => find_button (grid, "Retry") != null));
+        assert (card_count (grid) == 20);
+        endpoints.catalog_body = catalog_json (2, 2, 3);
+        GLib.Signal.emit_by_name (find_button (grid, "Retry"), "clicked");
+        assert (spin_until (() => card_count (grid) == 23));
+        assert (endpoints.catalog_queries.length == 3);
+        assert (endpoints.catalog_queries[1].contains ("page=2"));
+        assert (endpoints.catalog_queries[2].contains ("page=2"));
+        window.destroy ();
+    } catch (GLib.Error error) {
+        fail_test (error);
+    }
+}
+
 private void test_fresh_cache_renders_without_http () {
     try {
         run_test_fresh_cache_renders_without_http ();
@@ -863,6 +975,10 @@ public int main (string[] args) {
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
 
+    Test.add_func ("/genres-view/abandoned-shared", test_abandoned_genres_releases_subscription);
+    Test.add_func ("/genres-view/back-cancel", test_genre_back_cancels_page_and_activation);
+    Test.add_func ("/genres-view/refresh-keeps-cards", test_genre_refresh_keeps_cards_after_error);
+    Test.add_func ("/genres-view/repeated-page", test_release_page_retry_keeps_confirmed_page);
     Test.add_func ("/genres-view/fresh-cache", test_fresh_cache_renders_without_http);
     Test.add_func ("/genres-view/cache-miss", test_cache_miss_fetches_and_updates_index);
     Test.add_func ("/genres-view/stale-ttl", test_stale_ttl_refreshes);

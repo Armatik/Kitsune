@@ -7,10 +7,7 @@ namespace Kitsune {
         public const int CARD_HEIGHT = 135;
 
         private const string EPISODE_CARD_CSS = """
-            .episode-card { border-radius: 12px; background: alpha(currentColor, 0.08);
-                transition: box-shadow 200ms ease; }
-            .episode-card:hover { box-shadow: 0 0 14px 2px alpha(currentColor, 0.35),
-                0 6px 18px alpha(black, 0.18); }
+            .episode-card { border-radius: 12px; background: alpha(currentColor, 0.08); }
             .episodes-grid > flowboxchild { background: none; padding: 0; }
             .episodes-grid > flowboxchild:hover { background: none; }
             .episodes-grid > flowboxchild:active { background: none; }
@@ -33,12 +30,14 @@ namespace Kitsune {
         private CardAmbilight card_ambilight;
         private Adw.Spinner spinner;
         private Gtk.Box label_box;
+        private Gtk.Label? remaining_label;
+        private int seconds_left;
         private Gtk.Box progress_box;
         private Gtk.ProgressBar progress_bar;
-        private Gtk.Box check_box;
+        private Gtk.Image watched;
+        public WatchingIndicator viewers { get; private set; }
         private Gtk.Widget? fallback_widget = null;
 
-        private uint generation = 0;
         private GLib.Cancellable? preview_cancellable = null;
         private bool disposed = false;
         private Episode? current_episode = null;
@@ -68,7 +67,7 @@ namespace Kitsune {
             surface = new Gtk.Overlay () {
                 width_request = CARD_WIDTH,
                 height_request = CARD_HEIGHT,
-                css_classes = { "episode-card" },
+                css_classes = { "episode-card", "card-hover-glow" },
                 overflow = Gtk.Overflow.HIDDEN,
             };
             picture = new Gtk.Picture () {
@@ -104,13 +103,14 @@ namespace Kitsune {
             };
             surface.add_overlay (gradient);
 
-            label_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
+            label_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 1) {
                 valign = Gtk.Align.END,
                 margin_start = 10,
                 margin_end = 10,
                 margin_bottom = 8,
             };
             surface.add_overlay (label_box);
+            get_settings ().notify["gtk-xft-dpi"].connect (update_remaining);
 
             progress_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
                 valign = Gtk.Align.END,
@@ -127,18 +127,22 @@ namespace Kitsune {
             progress_box.append (progress_bar);
             surface.add_overlay (progress_box);
 
-            check_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+            var status = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) {
                 halign = Gtk.Align.END,
                 valign = Gtk.Align.START,
                 margin_top = 6,
                 margin_end = 6,
-                visible = false,
             };
-            check_box.append (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
+            viewers = new WatchingIndicator ("");
+            status.append (viewers);
+            watched = new Gtk.Image.from_icon_name ("net.armatik.Kitsune.object-select-symbolic") {
                 pixel_size = 16,
+                visible = false,
+                valign = Gtk.Align.CENTER,
                 css_classes = { "episode-check" },
-            });
-            surface.add_overlay (check_box);
+            };
+            status.append (watched);
+            surface.add_overlay (status);
 
             var gesture = new Gtk.GestureClick ();
             gesture.released.connect ((n, x, y) => {
@@ -151,8 +155,6 @@ namespace Kitsune {
 
         public void set_episode (Episode episode, double position, bool blur_unwatched) {
             register_css ();
-            generation++;
-            uint current = generation;
             if (preview_cancellable != null) {
                 preview_cancellable.cancel ();
                 preview_cancellable = null;
@@ -162,7 +164,8 @@ namespace Kitsune {
             remove_fallback ();
             spinner.visible = episode.preview != null;
             bool completed = WatchPositions.is_completed (position, (double) (episode.duration ?? 0));
-            check_box.visible = completed;
+            watched.visible = completed;
+            viewers.set_episode (episode.id, null);
             if (position != 0.0 && episode.duration != null && episode.duration > 0) {
                 double fraction = completed
                     ? 1.0
@@ -190,65 +193,86 @@ namespace Kitsune {
             }
             var cancellable = new GLib.Cancellable ();
             preview_cancellable = cancellable;
-            load_preview.begin (url, current, cancellable);
+            load_preview (this, image_loader, url, cancellable);
         }
 
-        private async void load_preview (string url, uint current, GLib.Cancellable cancellable) {
-            var texture = yield image_loader.load_with (url, cancellable);
-            if (disposed || current != generation || current_episode == null ||
-                current_episode.preview != url) {
-                return;
-            }
-            spinner.visible = false;
-            if (texture != null) {
-                card_ambilight.set_paintable (texture);
-            } else {
-                show_fallback ();
-            }
+        private static void load_preview (EpisodePreviewCard card, ImageLoader loader,
+                                          string url, Cancellable cancel) {
+            var reference = WeakRef (card);
+            loader.load_with.begin (url, cancel, (source, result) => {
+                var texture = loader.load_with.end (result);
+                var target = reference.get () as EpisodePreviewCard;
+                if (target == null || target.disposed || cancel != target.preview_cancellable ||
+                    target.current_episode == null || target.current_episode.preview != url) {
+                    return;
+                }
+                target.preview_cancellable = null;
+                target.spinner.visible = false;
+                if (texture != null) {
+                    target.card_ambilight.set_paintable (texture);
+                } else {
+                    target.show_fallback ();
+                }
+            });
         }
 
         private void populate_labels (Episode episode, double position) {
             var labels = label_box;
+            remaining_label = null;
             Gtk.Widget? child = null;
             while ((child = labels.get_first_child ()) != null) {
                 labels.remove (child);
             }
             string ordinal = EpisodeFlows.format_ordinal (episode.ordinal);
-            if (episode.name != null) {
-                var title_column = new Gtk.Box (Gtk.Orientation.VERTICAL, 1) {
-                    hexpand = true,
-                };
-                title_column.append (new Gtk.Label (_("Episode %s").printf (ordinal)) {
-                    xalign = 0,
-                    css_classes = { "heading", "ep-overlay-text" },
-                });
-                title_column.append (new Gtk.Label (episode.name) {
-                    xalign = 0,
+            var title = new Gtk.Label (_("Episode %s").printf (ordinal)) {
+                xalign = 0,
+                css_classes = { "heading", "ep-overlay-text" },
+            };
+            // Share the last line with the time. The episode name may
+            // shrink, but a long duration must not overflow the card.
+            var line = new Adw.WrapBox () {
+                child_spacing = 4, align = 1, wrap_policy = Adw.WrapPolicy.MINIMUM
+            };
+            if (episode.name != null && episode.name.length > 0) {
+                title.ellipsize = Pango.EllipsizeMode.END;
+                labels.append (title);
+                line.append (new Gtk.Label (episode.name) {
+                    xalign = 0, hexpand = true,
                     ellipsize = Pango.EllipsizeMode.END,
                     css_classes = { "caption", "ep-overlay-text" },
                 });
-                labels.append (title_column);
             } else {
-                labels.append (new Gtk.Label (_("Episode %s").printf (ordinal)) {
-                    xalign = 0,
-                    hexpand = true,
-                    css_classes = { "heading", "ep-overlay-text" },
-                });
+                title.hexpand = true;
+                line.append (title);
             }
+            labels.append (line);
+            var time = new Gtk.Label (null) {
+                valign = Gtk.Align.END,
+                css_classes = { "caption", "ep-overlay-text" },
+            };
             if (position > 0.0 && episode.duration != null && episode.duration > 0 &&
                 !WatchPositions.is_completed (position, episode.duration)) {
-                int remaining = (int) double.max (0.0, episode.duration - position);
-                labels.append (new Gtk.Label (_("Remaining: %d min").printf (remaining / 60)) {
-                    valign = Gtk.Align.END,
-                    css_classes = { "caption", "ep-overlay-text" },
-                });
+                seconds_left = (int) double.max (0.0, episode.duration - position);
+                remaining_label = time;
+                update_remaining ();
             } else if (episode.duration != null && episode.duration > 0) {
-                labels.append (new Gtk.Label ("%d:%02d".printf (
-                    episode.duration / 60, episode.duration % 60)) {
-                    valign = Gtk.Align.END,
-                    css_classes = { "caption", "ep-overlay-text" },
-                });
+                time.label = "%d:%02d".printf (episode.duration / 60, episode.duration % 60);
+            } else {
+                return;
             }
+            line.append (time);
+        }
+
+        private void update_remaining () {
+            if (remaining_label == null || disposed) {
+                return;
+            }
+            // At large text sizes a third line would reach the top badges.
+            string full = _("Remaining: %d min").printf (seconds_left / 60);
+            bool compact = Adw.LengthUnit.SP.from_px (CARD_WIDTH, get_settings ()) < 160;
+            remaining_label.label = compact ? "−%d:%02d".printf (seconds_left / 60, seconds_left % 60) : full;
+            remaining_label.tooltip_text = compact ? full : null;
+            remaining_label.update_property (Gtk.AccessibleProperty.LABEL, full);
         }
 
         private void show_fallback () {

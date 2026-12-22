@@ -15,6 +15,7 @@ namespace Kitsune {
         private Gtk.ListBoxRow[] rows = {};
         private string[] row_haystacks = {};
         private ulong tags_handler = 0;
+        private bool server_actions_available = true;
 
         public TagPopover (int release_id, Library library) {
             this.release_id = release_id;
@@ -61,7 +62,7 @@ namespace Kitsune {
 
             child = box;
             populate ();
-            tags_handler = library.tags_changed.connect ((changed_id) => { populate (); });
+            tags_handler = library.tags_changed.connect (on_tags_changed);
         }
 
         public override void dispose () {
@@ -70,6 +71,30 @@ namespace Kitsune {
                 tags_handler = 0;
             }
             base.dispose ();
+        }
+
+        public void set_server_actions_available (bool available) {
+            if (server_actions_available == available) {
+                return;
+            }
+            server_actions_available = available;
+            populate ();
+        }
+
+        private void on_tags_changed (int changed_id) {
+            if (changed_id == 0 || changed_id == release_id) {
+                populate ();
+            }
+        }
+
+        private static void bind_toggle (Gtk.CheckButton check, TagPopover popover, string tag_id) {
+            var reference = WeakRef (popover);
+            check.toggled.connect ((button) => {
+                var target = reference.get () as TagPopover;
+                if (target != null) {
+                    target.on_tag_toggled (tag_id, button.active);
+                }
+            });
         }
 
         private void populate () {
@@ -104,12 +129,13 @@ namespace Kitsune {
                 } else {
                     row.add_prefix (TagStyle.create_color_circle (tag.icon_value, 22));
                 }
+                bool synced = tag.id == "favorites" || CollectionRegistry.find_by_tag (tag.id) != null;
                 var check = new Gtk.CheckButton () {
                     active = member_ids.contains (tag.id),
+                    sensitive = !synced || server_actions_available,
                     valign = Gtk.Align.CENTER
                 };
-                string tag_id = tag.id;
-                check.toggled.connect (() => { on_tag_toggled (tag_id, check.active); });
+                bind_toggle (check, this, tag.id);
                 row.add_suffix (check);
                 row.activatable_widget = check;
                 list.append (row);
@@ -120,6 +146,11 @@ namespace Kitsune {
         }
 
         private void on_tag_toggled (string tag_id, bool activating) {
+            bool synced = tag_id == "favorites" || CollectionRegistry.find_by_tag (tag_id) != null;
+            if (synced && !server_actions_available) {
+                populate ();
+                return;
+            }
             if (activating && CollectionRegistry.find_by_tag (tag_id) != null) {
                 var snapshot = library.tags_snapshot ();
                 string? previous = snapshot == null

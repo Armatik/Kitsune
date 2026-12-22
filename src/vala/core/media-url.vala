@@ -14,6 +14,27 @@ namespace Kitsune {
             return host == "127.0.0.1" || host == "::1";
         }
 
+        // A signed media URL can grant account-specific access. It can be
+        // displayed online but must not enter either persistent or LRU caches.
+        internal static bool cacheable_url (string url) {
+            try {
+                return cacheable_uri (Uri.parse (url, UriFlags.NONE));
+            } catch (UriError error) {
+                return false;
+            }
+        }
+
+        internal static bool cacheable_uri (Uri uri) {
+            return (is_https_uri (uri) || is_loopback_http_uri (uri)) &&
+                uri.get_userinfo () == null && uri.get_query () == null &&
+                uri.get_fragment () == null;
+        }
+
+        internal static string? persistent_url (string? input) {
+            var url = resolve (input);
+            return url != null && cacheable_url (url) ? url : null;
+        }
+
         private static Uri? parse_override_base (string override_base) {
             if (has_forbidden_characters (override_base)) {
                 return null;

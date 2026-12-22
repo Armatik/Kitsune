@@ -157,58 +157,45 @@ namespace Kitsune {
             }
         }
 
-        private static async void yield_to_main_context () {
-            GLib.Idle.add (() => {
-                yield_to_main_context.callback ();
-                return GLib.Source.REMOVE;
-            });
-            yield;
+        // Posters are immutable memory textures. Download straight to an
+        // RGB or RGBA pixbuf on the worker, without a PNG encode/decode round trip.
+        private class PaletteJob : BackgroundJob {
+            private Gdk.Texture texture;
+            private int count;
+            public RgbPoint[] colors;
+
+            public PaletteJob (Gdk.Texture texture, int count) {
+                this.texture = texture;
+                this.count = count;
+            }
+
+            protected override void compute (Cancellable? cancel) throws Error {
+                var reader = new Gdk.TextureDownloader (texture);
+                bool alpha = texture.get_format () != Gdk.MemoryFormat.R8G8B8;
+                reader.set_format (alpha ? Gdk.MemoryFormat.R8G8B8A8 : Gdk.MemoryFormat.R8G8B8);
+                size_t stride;
+                var pixels = reader.download_bytes (out stride);
+                throw_if_cancelled (cancel);
+                var pixbuf = new Gdk.Pixbuf.from_bytes (pixels, Gdk.Colorspace.RGB, alpha,
+                    8, texture.width, texture.height, (int) stride);
+                var small = pixbuf.scale_simple (SAMPLE_SIZE, SAMPLE_SIZE, Gdk.InterpType.BILINEAR);
+                colors = extract_pixbuf (small, count, cancel);
+            }
         }
 
         public async RgbPoint[] extract (Gdk.Texture texture, int count,
                                          GLib.Cancellable? cancellable = null) throws GLib.Error {
             throw_if_cancelled (cancellable);
-            var pixbuf = yield decode_texture (texture, cancellable);
+            var job = new PaletteJob (texture, count);
+            yield job.run (cancellable);
             throw_if_cancelled (cancellable);
-            yield yield_to_main_context ();
-            throw_if_cancelled (cancellable);
-            var small = pixbuf;
-            if (pixbuf.get_width () != SAMPLE_SIZE || pixbuf.get_height () != SAMPLE_SIZE) {
-                small = pixbuf.scale_simple (SAMPLE_SIZE, SAMPLE_SIZE,
-                    Gdk.InterpType.BILINEAR);
-            }
-            throw_if_cancelled (cancellable);
-            var colors = extract_pixbuf (small, count, cancellable);
-            throw_if_cancelled (cancellable);
-            return colors;
+            return (owned) job.colors;
         }
 
         public static RgbPoint[] extract_pixbuf (Gdk.Pixbuf pixbuf, int count,
                                                  GLib.Cancellable? cancellable = null) throws GLib.Error {
             var pixels = pixels_from_pixbuf (pixbuf, cancellable);
             return extract_from_pixels (pixels, count);
-        }
-
-        private static async Gdk.Pixbuf decode_texture (Gdk.Texture texture,
-                                                        GLib.Cancellable? cancellable) throws GLib.Error {
-            throw_if_cancelled (cancellable);
-            var loader = new Gdk.PixbufLoader ();
-            var loader_ref = new GLib.WeakRef (loader);
-            loader.size_prepared.connect (() => {
-                var active_loader = (Gdk.PixbufLoader?) loader_ref.get ();
-                if (active_loader != null) {
-                    active_loader.set_size (SAMPLE_SIZE, SAMPLE_SIZE);
-                }
-            });
-            loader.write_bytes (texture.save_to_png_bytes ());
-            throw_if_cancelled (cancellable);
-            loader.close ();
-            throw_if_cancelled (cancellable);
-            var pixbuf = loader.get_pixbuf ();
-            if (pixbuf == null) {
-                throw new GLib.IOError.FAILED ("Could not decode texture");
-            }
-            return pixbuf;
         }
 
         private static RgbPoint[] pixels_from_pixbuf (Gdk.Pixbuf pixbuf,

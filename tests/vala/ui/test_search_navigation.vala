@@ -62,6 +62,7 @@ private class NavigationEndpoints : Object {
     internal NavigationEndpoints () throws GLib.Error {
         api = new ApiTestServer ();
         api.server.add_handler ("/anime/releases/42", handle_full_release);
+        api.server.add_handler ("/anime/releases/42/comments", handle_comments);
     }
 
     ~NavigationEndpoints () {
@@ -93,6 +94,13 @@ private class NavigationEndpoints : Object {
         pending.message.unpause ();
     }
 
+    private void handle_comments (Soup.Server server, Soup.ServerMessage message,
+                                  string path, GLib.HashTable? query) {
+        message.set_status (200, null);
+        string body = "{\"data\":[],\"meta\":{\"next\":null,\"has_more\":false,\"comments_count\":0}}";
+        message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+    }
+
     private void handle_full_release (Soup.Server server, Soup.ServerMessage message,
                                       string path, GLib.HashTable? query) {
         full_release_requests++;
@@ -113,32 +121,21 @@ private class SearchNavigationFixture : Object {
     internal Kitsune.Window window;
     internal Kitsune.SearchDialog? dialog = null;
 
-    private string?[] old_xdg = {};
-    private bool cleaned = false;
-
     internal SearchNavigationFixture (bool with_library = true, bool with_position = true) throws GLib.Error {
         directory = GLib.DirUtils.make_tmp ("kitsune-search-navigation-XXXXXX");
-        string[] names = { "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME" };
-        string[] paths = {
-            GLib.Path.build_filename (directory, "data"),
-            GLib.Path.build_filename (directory, "cache"),
-            GLib.Path.build_filename (directory, "config")
-        };
-        for (int index = 0; index < names.length; index++) {
-            old_xdg += GLib.Environment.get_variable (names[index]);
-            GLib.Environment.set_variable (names[index], paths[index], true);
-        }
+        string data = GLib.Path.build_filename (directory, "data");
+        string cache = GLib.Path.build_filename (directory, "cache");
 
         endpoints = new NavigationEndpoints ();
         client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.api.base_url));
-        images = new Kitsune.ImageLoader (GLib.File.new_for_path (paths[1]).get_child ("images"));
+        images = new Kitsune.ImageLoader (GLib.File.new_for_path (cache).get_child ("images"));
         settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
             navigation_memory_settings_backend ());
         settings.set_boolean ("auto-collections-watch-events", false);
         settings.set_boolean ("auto-collections-idle-scan", false);
         settings.set_boolean ("adult-warning-disabled", false);
         if (with_library) {
-            var storage = Kitsune.StoragePaths.for_profile (paths[0], paths[1], "kitsune-devel");
+            var storage = Kitsune.StoragePaths.for_profile (data, cache, "kitsune-devel");
             storage.data_dir.make_directory_with_parents ();
             storage.cache_dir.make_directory_with_parents ();
             library = new Kitsune.Library (storage, null, settings);
@@ -149,49 +146,26 @@ private class SearchNavigationFixture : Object {
         assert (navigation_spin_until (() => window.get_mapped ()));
     }
 
-    ~SearchNavigationFixture () {
-        cleanup ();
-    }
-
     internal void cleanup () {
-        if (cleaned) {
-            return;
-        }
-        cleaned = true;
-
-        var pending_dialog = dialog;
-        var pending_window = window;
-        dialog = null;
-        window = null;
-        if (pending_dialog != null) {
-            pending_dialog.close ();
-        }
-        if (pending_window != null) {
-            pending_window.destroy ();
-        }
+        window.destroy ();
         assert (navigation_spin_until (() => {
-            if (pending_dialog != null && pending_dialog.get_mapped ()) {
+            if (dialog != null && dialog.get_mapped ()) {
                 return false;
             }
             foreach (var toplevel in Gtk.Window.list_toplevels ()) {
-                if (pending_window != null && toplevel == pending_window) {
-                    return false;
-                }
-                if (pending_dialog != null && navigation_dialog_in (toplevel) != null) {
+                if (toplevel == window || navigation_dialog_in (toplevel) != null) {
                     return false;
                 }
             }
             return true;
-        }, 5000));
-
-        string[] names = { "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME" };
-        for (int index = 0; index < names.length; index++) {
-            if (old_xdg[index] == null) {
-                GLib.Environment.unset_variable (names[index]);
-            } else {
-                GLib.Environment.set_variable (names[index], old_xdg[index], true);
-            }
-        }
+        }));
+        var reference = GLib.WeakRef (window);
+        dialog = null;
+        window = null;
+        assert (navigation_spin_until (() => reference.get () == null));
+        endpoints.api.server.remove_handler ("/anime/releases/42");
+        endpoints.api.server.remove_handler ("/anime/releases/42/comments");
+        endpoints.api.server.remove_handler (null);
         StoreTest.remove_tree (GLib.File.new_for_path (directory));
     }
 
@@ -536,8 +510,8 @@ private void test_all_result_routes_close_before_transition_and_reopen () {
         var nav = navigation_view (f.window);
         int closed_count = 0;
         bool closed_before_transition = false;
-        dialog.closed.connect (() => { closed_count++; });
-        nav.pushed.connect (() => {
+        ulong closed_handler = dialog.closed.connect (() => { closed_count++; });
+        ulong pushed_handler = nav.pushed.connect (() => {
             closed_before_transition = closed_count > 0 || !dialog.get_mapped ();
         });
 
@@ -571,6 +545,8 @@ private void test_all_result_routes_close_before_transition_and_reopen () {
         f.settings.set_string ("search-category-order", "[\"anime\",\"tags\"]");
         assert (navigation_spin_until (() => navigation_sections (dialog) == "anime,tags"));
         assert (navigation_dialog_count () == 1);
+        nav.disconnect (pushed_handler);
+        dialog.disconnect (closed_handler);
         f.cleanup ();
     }
 }
@@ -595,7 +571,10 @@ private void test_repeated_shortcut_and_action_reuse_one_focused_dialog () {
     navigation_button (dialog, "Cancel").clicked ();
     assert (navigation_spin_until (() => navigation_presented_dialog () == null));
     assert (f.window.quick_play_generation == generation + 1);
+    var reference = GLib.WeakRef (dialog);
+    dialog = null;
     f.cleanup ();
+    assert (navigation_spin_until (() => reference.get () == null));
 }
 
 private void test_explicit_close_cancels_quick_play_and_never_reopens_on_back () {
@@ -682,8 +661,8 @@ private void test_api_continue_quick_play_builds_stack_and_gates_adult_once () {
     int closed_count = 0;
     bool release_closed_before_push = false;
     bool player_closed_before_push = false;
-    dialog.closed.connect (() => { closed_count++; });
-    nav.pushed.connect (() => {
+    ulong closed_handler = dialog.closed.connect (() => { closed_count++; });
+    ulong pushed_handler = nav.pushed.connect (() => {
         var stack = nav.navigation_stack;
         var page = stack.get_item (stack.get_n_items () - 1) as Adw.NavigationPage;
         if (page is Kitsune.ReleaseView) {
@@ -727,6 +706,8 @@ private void test_api_continue_quick_play_builds_stack_and_gates_adult_once () {
     assert (navigation_entry (dialog).get_text () == "fox");
     assert (navigation_row (dialog, "anime", "42") != null);
     assert (navigation_dialog_count () == 1);
+    nav.disconnect (pushed_handler);
+    dialog.disconnect (closed_handler);
     f.cleanup ();
 }
 
@@ -802,17 +783,8 @@ private void test_failure_stays_retryable_and_null_data_has_no_quick_play () {
     f.cleanup ();
 }
 
-public int main (string[] args) {
+public int run_tests (string[] args) {
     GLib.Test.init (ref args);
-    GLib.Log.set_always_fatal (0);
-    string? display = GLib.Environment.get_variable ("DISPLAY");
-    GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
-    GLib.Environment.set_variable ("GTK_A11Y", "none", true);
-    var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
-    dbus.up ();
-    if (display != null) {
-        GLib.Environment.set_variable ("DISPLAY", display, true);
-    }
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
@@ -831,7 +803,5 @@ public int main (string[] args) {
         test_cached_new_episode_uses_exact_ordinal_without_api);
     GLib.Test.add_func ("/search-navigation/failure-retry-null-guards",
         test_failure_stays_retryable_and_null_data_has_no_quick_play);
-    int result = GLib.Test.run ();
-    dbus.down ();
-    return result;
+    return GLib.Test.run ();
 }

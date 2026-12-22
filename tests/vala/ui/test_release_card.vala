@@ -101,7 +101,7 @@ private void cache_colored_poster (GLib.File cache_root, string url) {
     var pixbuf = new Gdk.Pixbuf (Gdk.Colorspace.RGB, false, 8, 2, 1);
     pixbuf.fill ((uint32) 0xe02030ff);
     unowned uint8[] pixels = pixbuf.get_pixels ();
-    int blue = pixbuf.get_rowstride ();
+    int blue = pixbuf.get_n_channels ();
     pixels[blue] = 0x20;
     pixels[blue + 1] = 0x40;
     pixels[blue + 2] = 0xe0;
@@ -256,11 +256,31 @@ private void test_colored_poster_produces_css_hover_ambilight () {
     provider.load_from_string (Kitsune.ValaApplication.STATIC_CSS);
     assert (css_errors == 0);
     string css = Kitsune.ValaApplication.STATIC_CSS.replace ("\n", " ").replace ("        ", " ");
-    assert (css.contains (".card-ambilight { filter: blur(14px) saturate(1.6) brightness(1.1); transform: translateY(6px) scale(1.04); opacity: 0; transition: opacity 200ms ease; }"));
+    assert (css.contains (".card-hover-glow:hover { box-shadow: 0 6px 18px alpha(black, 0.18); }"));
+    assert (css.contains (".card-ambilight { filter: blur(12px) saturate(1.6) brightness(1.1); transform: translateY(5px) scale(1.034); opacity: 0; transition: opacity 200ms ease; }"));
     assert (css.contains (".card-hover-cell:hover .card-ambilight { opacity: 0.85; }"));
     assert (card.has_css_class ("card-hover-cell"));
     assert (poster.get_parent ().has_css_class ("card-hover-glow"));
     assert (ambilight.has_css_class ("card-ambilight"));
+    remove_tree (cache);
+}
+
+private void test_abandoned_card_cancels_both_images () {
+    var cache = temporary_cache ();
+    var release = release_with_title ("Transient");
+    release.poster = "https://127.0.0.1:1/poster.png";
+    release.poster_preview = "https://127.0.0.1:1/preview.png";
+    cache_fixture_poster (cache, release.poster);
+    cache_fixture_poster (cache, release.poster_preview);
+    var loader = new Kitsune.ImageLoader (cache);
+    Kitsune.ReleaseCard? card = new Kitsune.ReleaseCard (release, loader);
+    var reference = WeakRef (card);
+    assert (loader.active == 2);
+    card = null;
+    // The pending disk reads must not keep the widget alive.
+    assert (reference.get () == null);
+    assert (spin_until (() => loader.active == 0));
+    assert (loader.memory_bytes == 0);
     remove_tree (cache);
 }
 
@@ -388,6 +408,7 @@ public int main (string[] args) {
     Test.add_func ("/release-card/subtitle-parts", test_subtitle_parts_and_empty);
     Test.add_func ("/release-card/cached-poster", test_cached_poster_replaces_spinner);
     Test.add_func ("/release-card/colored-css-hover-ambilight", test_colored_poster_produces_css_hover_ambilight);
+    Test.add_func ("/release-card/abandoned-images", test_abandoned_card_cancels_both_images);
     Test.add_func ("/release-card/preview-fallback", test_preview_is_used_and_poster_error_keeps_it);
     Test.add_func ("/release-card/poster-error", test_poster_error_shows_placeholder);
     Test.add_func ("/release-card/badges-overflow-live-updates", test_badges_overflow_and_live_library_updates);

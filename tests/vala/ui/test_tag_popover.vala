@@ -48,6 +48,19 @@ private bool spin_until (owned GLib.SourceFunc condition, int timeout_ms = 5000)
     return true;
 }
 
+private void test_tag_row_lifetime () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    Kitsune.TagPopover? popover = new Kitsune.TagPopover (42, library);
+    var menu = WeakRef (popover);
+    var old_check = WeakRef (check_for_row (popover, "Favorites"));
+    library.tags_changed (42);
+    assert (old_check.get () == null);
+    popover = null;
+    assert (menu.get () == null);
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
 private void test_membership_toggle_and_collection_exclusion () {
     var directory = StoreTest.make_directory ();
     var library = make_library (directory);
@@ -81,6 +94,25 @@ private void test_membership_toggle_and_collection_exclusion () {
     assert (favorites != null && favorites.active);
     favorites.active = false;
     assert (spin_until (() => !library.is_favorited (42)));
+    StoreTest.remove_tree (GLib.File.new_for_path (directory));
+}
+
+private void test_restricted_popover () {
+    var directory = StoreTest.make_directory ();
+    var library = make_library (directory);
+    var custom = library.create_tag ("Local", "emoji", "x");
+    var popover = new Kitsune.TagPopover (42, library);
+    var stale = check_for_row (popover, "Favorites");
+    popover.set_server_actions_available (false);
+    assert (!check_for_row (popover, "Favorites").sensitive);
+    assert (!check_for_row (popover, "Watching").sensitive);
+    stale.active = true;
+    assert (!library.is_favorited (42));
+    check_for_row (popover, "Local").active = true;
+    assert (library.tags_snapshot ().release_ids_for_tag (custom.id).length == 1);
+    popover.set_server_actions_available (true);
+    check_for_row (popover, "Favorites").active = true;
+    assert (library.is_favorited (42));
     StoreTest.remove_tree (GLib.File.new_for_path (directory));
 }
 
@@ -261,6 +293,8 @@ public int main (string[] args) {
     Kitsune.ValaApplication.register_resources ();
     Test.add_func ("/tag-popover/membership-exclusion", test_membership_toggle_and_collection_exclusion);
     Test.add_func ("/tag-popover/failed-collection-move", test_failed_collection_move_does_not_emit_or_mutate);
+    Test.add_func ("/tag-popover/restricted", test_restricted_popover);
+    Test.add_func ("/tag-popover/row-lifetime", test_tag_row_lifetime);
     Test.add_func ("/tag-popover/search", test_search_filters_rows);
     Test.add_func ("/tag-popover/create-dialog", test_create_dialog_validation_and_create);
     Test.add_func ("/tag-popover/create-dialog-cancel", test_create_dialog_cancel_calls_back_once);

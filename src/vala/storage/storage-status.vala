@@ -10,7 +10,50 @@ namespace Kitsune {
         IO_ERROR
     }
 
+    // Reuse a decoded snapshot only if every byte still matches. This keeps
+    // external edits, corruption and unknown versions visible to write gates.
+    internal class VerifiedSnapshot<T> : Object {
+        private const size_t LIMIT = 4 * 1024 * 1024;
+        private Bytes? contents;
+        private T? snapshot;
+
+        internal T? lookup (uint8[] bytes) {
+            if (contents != null && contents.get_size () == bytes.length &&
+                Memory.cmp (contents.get_data (), bytes, bytes.length) == 0) {
+                return snapshot;
+            }
+            return null;
+        }
+
+        internal void remember (Bytes bytes, T value) {
+            if (bytes.get_size () > LIMIT) {
+                contents = null;
+                snapshot = null;
+                return;
+            }
+            contents = bytes;
+            snapshot = value;
+        }
+    }
+
     internal class StorageJson : Object {
+        // A local GIO ETag may be identical for two quick replacements.
+        // Compare the actual bytes that were parsed, including the distinction
+        // between a missing file and one that was empty.
+        internal static void check_revision (File target, Bytes? expected) throws Error {
+            try {
+                var current = target.load_bytes (null, null);
+                if (expected != null && current.compare (expected) == 0) {
+                    return;
+                }
+            } catch (IOError.NOT_FOUND error) {
+                if (expected == null) {
+                    return;
+                }
+            }
+            throw new IOError.WRONG_ETAG ("Stored JSON changed since it was read");
+        }
+
         internal static Json.Node deep_copy (Json.Node source) {
             var generator = new Json.Generator ();
             generator.set_root (source);

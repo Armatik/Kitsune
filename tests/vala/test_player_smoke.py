@@ -15,20 +15,23 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from test_slice_smoke import X11, XWindowAttributes, wait_for
+from test_slice_smoke import COMMENTS_PATH, EMPTY_COMMENTS, X11, XWindowAttributes, wait_for
 from test_auth_sync_smoke import (
     APPLICATION_ID, PrivateBus, make_profile, launch_app, stop_app,
     credentials_login, position_entries, queue_ops, click, press, drive_until,
-    wait_window, screenshot,
+    wait_window, screenshot, request_path, HISTORY_PATH, EMPTY_HISTORY, RATING_PATH, NO_RATING,
+    CONTROL_ALLOWED, LOGIN_ALLOWED, assert_allowlist,
 )
 
 MEDIA_DIR = HERE.parent / "fixtures" / "media"
+MEDIA_FILES = {"/media/" + file.relative_to(MEDIA_DIR).as_posix(): file
+               for file in MEDIA_DIR.rglob("*") if file.is_file()}
 WIDE_EPISODE_ROW = (400, 557)
-NARROW_EPISODE_ROW = (240, 450)
+# In the narrow layout the search field occupies a separate row above e1.
+NARROW_EPISODE_ROW = (240, 500)
 WIDE_LOGIN_ROW = (110, 600 - 37)
 WIDE_CATALOG_ROW = (110, 81)
 PLAY_TIME = 6
@@ -70,9 +73,10 @@ class PlayerFixture:
 
         class Handler(BaseHTTPRequestHandler):
             def record(self):
+                path = request_path(self.path)
                 with outer.lock:
-                    outer.requests.append((self.command, urlsplit(self.path).path,
-                                           self.headers.get("Host", "")))
+                    outer.requests.append((self.command, path, self.headers.get("Host", "")))
+                return path
 
             def send_bytes(self, body, content_type, code=200, headers=None):
                 self.send_response(code)
@@ -85,19 +89,24 @@ class PlayerFixture:
                     self.wfile.write(body)
 
             def do_GET(self):
-                self.record()
-                path = urlsplit(self.path).path
+                path = self.record()
                 if path == "/anime/catalog/releases":
                     self.send_bytes(outer.catalog_body(), "application/json")
                 elif path in ("/anime/releases/smoke-release", "/anime/releases/1"):
                     self.send_bytes(outer.release_body(), "application/json")
+                elif path == COMMENTS_PATH:
+                    self.send_bytes(EMPTY_COMMENTS, "application/json")
+                elif path == RATING_PATH:
+                    self.send_bytes(NO_RATING, "application/json")
+                elif path == HISTORY_PATH:
+                    self.send_bytes(EMPTY_HISTORY, "application/json")
                 elif path.startswith("/anime/franchises/release/"):
                     self.send_bytes(b"[]", "application/json")
                 elif path == "/poster.png":
                     self.send_bytes((outer.fixture_dir / "poster.png").read_bytes(), "image/png")
-                elif path.startswith("/media/"):
-                    name = path[len("/media/"):]
-                    file = MEDIA_DIR / name
+                elif path in MEDIA_FILES:
+                    file = MEDIA_FILES[path]
+                    name = file.name
                     if file.is_file():
                         ctype = "application/vnd.apple.mpegurl" if name.endswith(".m3u8") \
                             else "video/MP2T" if name.endswith(".ts") else "application/octet-stream"
@@ -129,10 +138,9 @@ class PlayerFixture:
                     self.send_error(404)
 
             def do_POST(self):
-                self.record()
+                path = self.record()
                 length = int(self.headers.get("Content-Length", 0) or 0)
                 body = self.rfile.read(length) if length else b""
-                path = urlsplit(self.path).path
                 if path == "/accounts/users/auth/login":
                     self.send_bytes(b'{"token":"fixture-token"}', "application/json")
                 elif path == "/accounts/users/me/views/timecodes":
@@ -206,9 +214,9 @@ def open_release_and_play(x11, fixture, narrow, from_profile=False):
             min(180, attrs.height // 3))
     row = NARROW_EPISODE_ROW if narrow else WIDE_EPISODE_ROW
     steps = ([WIDE_CATALOG_ROW] if from_profile else []) + [card, row]
-    drive_until(x11, steps,
-                lambda: fixture.count("GET", "/media/hls/master.m3u8") > 0
-                or fixture.count("GET", "/media/clip-eos.ogg") > 0,
+    media = "/media/clip-eos.ogg" if narrow else "/media/hls/master.m3u8"
+    previous = fixture.count("GET", media)
+    drive_until(x11, steps, lambda: fixture.count("GET", media) > previous,
                 fixture.snapshot, timeout=25)
 
 
@@ -227,8 +235,15 @@ def credentials_login_until(proc, x11, fixture, geometry):
 
 def assert_clean_run(fixture, bus, output, scenario):
     assert "CRITICAL" not in output, f"{scenario} logged CRITICAL:\n{output}"
-    for method, path, host in fixture.snapshot():
-        assert host == fixture.host, f"{scenario}: non-loopback request {method} {path} ({host})"
+    if scenario == "wide-logged-in-flush":
+        allowed = LOGIN_ALLOWED | {
+            ("POST", "/accounts/users/me/collections"),
+            ("POST", "/accounts/users/me/views/timecodes"),
+        }
+    else:
+        allowed = CONTROL_ALLOWED
+    allowed = allowed | {("GET", path) for path in MEDIA_FILES}
+    assert_allowlist(fixture, allowed, scenario)
     services = bus.audit_services()
     assert all(service in (None, APPLICATION_ID) for service in services), services
 
@@ -238,9 +253,10 @@ def scenario_wide_hls(binary, fixture_dir, x11, root):
     home = make_profile(root, "wide-hls")
     fixture = PlayerFixture(fixture_dir)
     bus = PrivateBus(root)
-    bus.start()
-    proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=False)
+    proc = None
     try:
+        bus.start()
+        proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=False)
         try:
             wait_window(x11)
             open_release_and_play(x11, fixture, False)
@@ -263,7 +279,7 @@ def scenario_wide_hls(binary, fixture_dir, x11, root):
             screenshot(x11, root, scenario)
             raise
     finally:
-        output = stop_app(proc)
+        output = stop_app(proc) if proc else ""
         fixture.close()
         bus.cleanup()
     assert_clean_run(fixture, bus, output, scenario)
@@ -285,9 +301,10 @@ def scenario_narrow_eos(binary, fixture_dir, x11, root):
              "hls_720": fixture.base_url + "/media/clip.ogg"},
         ]}).encode()
     bus = PrivateBus(root)
-    bus.start()
-    proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=True)
+    proc = None
     try:
+        bus.start()
+        proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=True)
         try:
             wait_window(x11)
             open_release_and_play(x11, fixture, True)
@@ -302,7 +319,7 @@ def scenario_narrow_eos(binary, fixture_dir, x11, root):
             screenshot(x11, root, scenario)
             raise
     finally:
-        output = stop_app(proc)
+        output = stop_app(proc) if proc else ""
         if sys.exc_info()[0] is not None:
             print(f"{scenario} output:\n{output}", flush=True)
         fixture.close()
@@ -430,10 +447,11 @@ def scenario_wide_logged_in_flush(binary, fixture_dir, x11, root):
     home = make_profile(root, "wide-flush")
     fixture = PlayerFixture(fixture_dir)
     bus = PrivateBus(root)
-    bus.start()
-    wm = start_wm()
-    proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=False)
+    proc = wm = None
     try:
+        bus.start()
+        wm = start_wm()
+        proc = launch_app(binary, home, fixture.base_url, bus.address, narrow=False)
         try:
             _, attrs = wait_window(x11)
             geometry = (attrs.width, attrs.height)
@@ -458,10 +476,11 @@ def scenario_wide_logged_in_flush(binary, fixture_dir, x11, root):
             screenshot(x11, root, scenario)
             raise
     finally:
-        output = stop_app(proc)
+        output = stop_app(proc) if proc else ""
         if sys.exc_info()[0] is not None:
             print(f"{scenario} output:\n{output}", flush=True)
-        stop_wm(wm)
+        if wm is not None:
+            stop_wm(wm)
         fixture.close()
         bus.cleanup()
     assert_clean_run(fixture, bus, output, scenario)

@@ -14,9 +14,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 
+COMMENTS_PATH = "/anime/releases/1/comments"
+EMPTY_COMMENTS = json.dumps({
+    "data": [],
+    "meta": {"comments_count": 0, "cursor": {"next": None, "has_more": False}},
+}).encode()
+
+
 class FixtureServer:
-    def __init__(self, fixture_dir):
+    def __init__(self, fixture_dir, send_body=None):
         self.fixture_dir = Path(fixture_dir)
+        self.send_body = send_body
         self.requests = []
         self.lock = threading.Lock()
         self.server = None
@@ -24,8 +32,21 @@ class FixtureServer:
 
     def __enter__(self):
         fixture_dir = self.fixture_dir
+        send_body = self.send_body
         requests = self.requests
         lock = self.lock
+
+        # Give each card its own cache key. Repeated downloads of one URL
+        # can be previews or cache misses and cannot prove that six cards loaded.
+        pages = {}
+        posters = set()
+        for page in ("1", "2"):
+            catalog = json.loads((fixture_dir / f"catalog-page-{page}.json").read_bytes())
+            for release in catalog["data"]:
+                poster = f"/posters/{release['id']}.png"
+                release["poster"] = {"src": poster, "preview": poster}
+                posters.add(poster)
+            pages[page] = json.dumps(catalog).encode()
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -34,13 +55,17 @@ class FixtureServer:
                     requests.append(self.path)
                 if parsed.path == "/anime/catalog/releases":
                     page = parse_qs(parsed.query).get("page", ["1"])[0]
-                    name = "catalog-page-2.json" if page == "2" else "catalog-page-1.json"
-                    self.respond((fixture_dir / name).read_bytes(), "application/json")
+                    if page not in pages:
+                        self.send_error(404)
+                        return
+                    self.respond(pages[page], "application/json")
                 elif parsed.path == "/anime/releases/smoke-release":
                     self.respond((fixture_dir / "release.json").read_bytes(), "application/json")
+                elif parsed.path == COMMENTS_PATH:
+                    self.respond(EMPTY_COMMENTS, "application/json")
                 elif parsed.path.startswith("/anime/franchises/release/"):
                     self.respond(b"[]", "application/json")
-                elif parsed.path == "/poster.png":
+                elif parsed.path == "/poster.png" or parsed.path in posters:
                     self.respond((fixture_dir / "poster.png").read_bytes(), "image/png")
                 else:
                     self.send_error(404)
@@ -50,7 +75,10 @@ class FixtureServer:
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                if send_body is None:
+                    self.wfile.write(body)
+                else:
+                    send_body(self.wfile, body)
 
             def log_message(self, format, *args):
                 pass
@@ -253,9 +281,12 @@ def run_mode(binary, fixture, mode, narrow):
                 lambda: any(urlsplit(request).path == "/anime/catalog/releases" and
                     parse_qs(urlsplit(request).query).get("page") == ["1"]
                     for request in fixture.snapshot()), fixture.snapshot)
+            first_page_posters = {f"/posters/{release_id}.png" for release_id in range(1, 7)}
+            cache = Path(home) / "cache" / storage_profile / "posters"
+            wait_for(process, f"{mode} first six catalog posters downloaded and decoded",
+                lambda: first_page_posters.issubset(fixture.snapshot())
+                and len(list(cache.glob("*.png"))) >= 6, fixture.snapshot)
             if narrow:
-                wait_for(process, "narrow catalog cards",
-                    lambda: fixture.snapshot().count("/poster.png") >= 6, fixture.snapshot)
                 x11.scroll(5)
             wait_for(process, f"{mode} catalog page 2",
                 lambda: any(urlsplit(request).path == "/anime/catalog/releases" and

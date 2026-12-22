@@ -275,8 +275,8 @@ private bool card_has_fallback (Gtk.Widget card) {
 private bool card_check_visible (Gtk.Widget card) {
     for (unowned Gtk.Widget child = card_surface (card).get_first_child ();
         child != null; child = child.get_next_sibling ()) {
-        var image = child as Gtk.Image ?? child.get_first_child () as Gtk.Image;
-        if (child.visible && image != null &&
+        var image = child as Gtk.Image ?? child.get_last_child () as Gtk.Image;
+        if (child.visible && image != null && image.visible &&
             image.get_icon_name () == "net.armatik.Kitsune.object-select-symbolic" &&
             has_class (image.get_css_classes (), "episode-check")) {
             return true;
@@ -415,6 +415,45 @@ private void assert_inside_surface_bottom_and_width (Gtk.Widget widget, Gtk.Widg
             surface_bounds.origin.x + surface_bounds.size.width + 0.01);
     assert (bounds.origin.y + bounds.size.height <=
             surface_bounds.origin.y + surface_bounds.size.height + 0.01);
+}
+
+private void test_card_time_fits_with_large_text () {
+    var settings = Gtk.Settings.get_default ();
+    int dpi = settings.gtk_xft_dpi;
+    var card = new Kitsune.EpisodePreviewCard ();
+    var window = new Gtk.Window () { decorated = false, child = card, default_width = 240, default_height = 135 };
+    try {
+        settings.gtk_xft_dpi = 192 * 1024;
+        var ep = episode ("A long name for a partially watched episode", 13, 1440);
+        ep.id = "73fb165a-044e-4392-8dcb-e8ff4bfb1958";
+        var parser = new Json.Parser ();
+        parser.load_from_data ("""{"page":99,"watching":15,"episodes":{"%s":12}}""".printf (ep.id));
+        var counts = new Kitsune.WatchingCounts.from_json (parser.get_root ());
+        window.present ();
+        for (int i = 0; i < 2; i++) {
+            if (i == 1) {
+                ep.name = null;
+            }
+            card.set_episode (ep, 540, false);
+            card.viewers.update (counts);
+            pump (80);
+            assert (card_has_label (card, "Episode 13") && card_has_label (card, "−15:00"));
+            Graphene.Rect surface, labels, badge;
+            assert (card_surface (card).compute_bounds (card, out surface));
+            assert (surface.size.width == 240);
+            assert_inside_surface_bottom_and_width (card_label_box (card), card, surface);
+            assert (card_label_box (card).compute_bounds (card, out labels));
+            assert (card.viewers.compute_bounds (card, out badge));
+            assert (labels.origin.y >= badge.origin.y + badge.size.height);
+        }
+        settings.gtk_xft_dpi = 96 * 1024;
+        assert (card_has_label (card, "Remaining: 15 min"));
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        window.destroy ();
+        settings.gtk_xft_dpi = dpi;
+    }
 }
 
 private void test_card_inner_surface_clips_progress_bounds () {
@@ -641,14 +680,14 @@ private class E3Fixture : Object {
     internal GLib.Settings settings;
 
     internal E3Fixture (GLib.Settings? settings = null,
-                        Kitsune.Library? library = null) {
+                        Kitsune.Library? library = null, string document = E3_RELEASE_JSON) {
         endpoints = new E3Endpoints ();
         client = new Kitsune.ApiClient (new Kitsune.ApiTransport (endpoints.base_url));
         data_dir = e3_temp_dir ("kitsune-e3-data-XXXXXX");
         cache_dir = e3_temp_dir ("kitsune-e3-cache-XXXXXX");
         loader = new Kitsune.ImageLoader (GLib.File.new_for_path (cache_dir));
         this.settings = settings ?? e3_settings ();
-        release = release_from_string (E3_RELEASE_JSON);
+        release = release_from_string (document);
         view = new Kitsune.ReleaseView (release, client, loader, library,
                                         this.settings, loader);
         window = new Adw.ApplicationWindow (null);
@@ -951,10 +990,13 @@ private void test_view_mode_persistence_and_fallback () {
     assert (!e3_list (fixture.view).get_visible ());
     assert (e3_grid (fixture.view).get_visible ());
     assert (e3_find_view_toggle (fixture.view, "grid").active);
+    var grid_width = e3_grid (fixture.view).get_width ();
+    assert (grid_width > 830);
 
     e3_find_view_toggle (fixture.view, "list").set_active (true);
     pump (100);
     assert (settings.get_string ("episodes-view") == "list");
+    assert (e3_list (fixture.view).get_width () == grid_width);
     assert (e3_list (fixture.view).get_visible ());
     assert (e3_list_row_count (fixture.view) == 3);
 
@@ -985,6 +1027,7 @@ private void test_view_mode_persistence_and_fallback () {
 
 private void test_view_empty_filter_label () {
     var fixture = new E3Fixture ();
+    fixture.window.set_default_size (360, 740);
     e3_show_view (fixture);
     var search = e3_search (fixture.view);
     search.set_text ("нет такого");
@@ -993,6 +1036,14 @@ private void test_view_empty_filter_label () {
     assert (label != null && label.get_visible ());
     assert (label.get_label () == "No episodes match your search or filter");
     assert (!e3_list (fixture.view).get_visible ());
+    var viewport = label.get_ancestor (typeof (Gtk.Viewport));
+    assert (fixture.view.get_width () == 360 && viewport.get_width () <= fixture.view.get_width ());
+    assert (label.get_layout ().is_wrapped ());
+    e3_find_view_toggle (fixture.view, "grid").active = true;
+    pump (100);
+    assert (label.get_mapped () && !e3_grid (fixture.view).get_visible ());
+    assert (viewport.get_width () <= fixture.view.get_width ());
+    e3_find_view_toggle (fixture.view, "list").active = true;
     search.set_text ("");
     pump (100);
     assert (!label.get_visible ());
@@ -1038,6 +1089,86 @@ private void test_view_preview_cards_and_ownership () {
     // preview request dangling on a disposed card.
     fixture.cleanup ();
     pump (200);
+}
+
+private void test_episode_viewers_in_both_layouts () {
+    const string first_id = "73fb165a-044e-4392-8dcb-e8ff4bfb1958";
+    const string second_id = "4cdc4fa3-d07b-4af9-9b2b-a03de21d260a";
+    var directory = e3_temp_dir ("kitsune-episode-viewers-XXXXXX");
+    var library = e3_library (directory);
+    try {
+        library.positions.mark_completed (42, 1, first_id);
+        library.positions.save_position (42, 2, 60, second_id);
+        var fixture = new E3Fixture (e3_settings (), library, E3_RELEASE_JSON
+            .replace ("episode-1", first_id).replace ("episode-2", second_id));
+        e3_show_view (fixture);
+        var view = fixture.view;
+        var list = e3_list (view);
+        var row = list.get_row_at_index (0);
+        var badge = find_descendant_type (row, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+        assert (badge != null && !badge.visible);
+        var parser = new Json.Parser ();
+        parser.load_from_data ("""{"page":99,"watching":15,"episodes":{"%s":12,"%s":3}}"""
+            .printf (first_id, second_id));
+        var counts = new Kitsune.WatchingCounts.from_json (parser.get_root ());
+        view.set_watching_counts (counts);
+        assert (list.get_row_at_index (0) == row && badge.viewer_count == 12);
+        var check = badge.get_next_sibling () as Gtk.Image;
+        assert (check != null && check.icon_name == "net.armatik.Kitsune.object-select-symbolic");
+        var partial = list.get_row_at_index (1);
+        var progress = find_descendant_type (partial, typeof (Gtk.ProgressBar));
+        var other = find_descendant_type (partial, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+        assert (other.viewer_count == 3 && progress != null);
+        pump_until (() => other.get_width () > 0 && progress.get_width () > 0 && !other.has_css_class ("viewer-enter"), 1000);
+        Graphene.Rect viewers, bar;
+        assert (other.compute_bounds (partial, out viewers));
+        assert (progress.compute_bounds (partial, out bar));
+        assert (viewers.origin.x + viewers.size.width < bar.origin.x);
+        assert (Math.fabs (viewers.origin.y + viewers.size.height / 2 -
+            bar.origin.y - bar.size.height / 2) <= 1);
+        assert (!find_descendant_type (list.get_row_at_index (2), typeof (Kitsune.WatchingIndicator)).visible);
+
+        // A phone keeps the same row and the viewer count to the left
+        // while leaving more room for the episode title.
+        fixture.window.set_default_size (360, 740);
+        pump_until (() => view.get_width () == 360, 1500);
+        pump (100);
+        assert (list.get_row_at_index (1) == partial && other.viewer_count == 3);
+        assert (progress.get_width () > 0 && progress.get_width () < bar.size.width);
+        assert (other.compute_bounds (partial, out viewers));
+        assert (progress.compute_bounds (partial, out bar));
+        assert (viewers.origin.x + viewers.size.width < bar.origin.x);
+        assert (bar.origin.x + bar.size.width <= partial.get_width ());
+        fixture.window.set_default_size (1200, 900);
+        pump (100);
+
+        e3_find_view_toggle (view, "grid").active = true;
+        var grid = e3_grid (view);
+        var first = grid_card_for_ordinal (grid, 1);
+        var second = grid_card_for_ordinal (grid, 2);
+        assert (first.viewers.viewer_count == 12 && card_check_visible (first));
+        assert (second.viewers.viewer_count == 3 && !card_check_visible (second));
+        pump_until (() => first.viewers.get_width () > 0, 1000);
+        Graphene.Rect number, tick;
+        assert (first.viewers.compute_bounds (first, out number));
+        assert (first.viewers.get_next_sibling ().compute_bounds (first, out tick));
+        assert (number.origin.x + number.size.width < tick.origin.x);
+        assert (Math.fabs (number.origin.y - tick.origin.y) < 1);
+        view.set_watching_counts (null);
+        assert (!first.viewers.visible && !second.viewers.visible && card_check_visible (first));
+        assert (grid_card_for_ordinal (grid, 1) == first);
+        view.set_watching_counts (counts);
+        e3_search (view).set_text ("Middle");
+        assert (grid_card_for_ordinal (grid, 2).viewers.viewer_count == 3);
+        e3_find_view_toggle (view, "list").active = true;
+        var filtered = find_descendant_type (e3_list (view), typeof (Kitsune.WatchingIndicator));
+        assert (((Kitsune.WatchingIndicator) filtered).viewer_count == 3);
+        fixture.cleanup ();
+    } catch (Error error) {
+        Test.fail_printf ("%s", error.message);
+    } finally {
+        remove_tree (File.new_for_path (directory));
+    }
 }
 
 private void test_view_grid_cards_keep_upstream_bounds () {
@@ -1226,6 +1357,7 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/gettext-msgids", test_gettext_msgids);
     Test.add_func ("/episode-flows/card-geometry-overlays-blur", test_card_geometry_overlays_and_blur);
     Test.add_func ("/episode-flows/card-inner-surface-clips-progress-bounds", test_card_inner_surface_clips_progress_bounds);
+    Test.add_func ("/episode-flows/card-large-text", test_card_time_fits_with_large_text);
     Test.add_func ("/episode-flows/card-stale-replacement-cancellation", test_card_stale_replacement_and_cancellation);
     Test.add_func ("/episode-flows/loader-cancellation", test_loader_cancellation);
     Test.add_func ("/episode-flows/view-search-filter-composition", test_view_search_and_filter_composition);
@@ -1233,6 +1365,7 @@ public int main (string[] args) {
     Test.add_func ("/episode-flows/view-mode-persistence-fallback", test_view_mode_persistence_and_fallback);
     Test.add_func ("/episode-flows/view-empty-filter-label", test_view_empty_filter_label);
     Test.add_func ("/episode-flows/view-preview-cards-ownership", test_view_preview_cards_and_ownership);
+    Test.add_func ("/episode-flows/viewers", test_episode_viewers_in_both_layouts);
     Test.add_func ("/episode-flows/view-grid-upstream-bounds", test_view_grid_cards_keep_upstream_bounds);
     Test.add_func ("/episode-flows/view-empty-library-grid-zero-positions", test_view_empty_library_grid_has_zero_positions);
     Test.add_func ("/episode-flows/view-positions-settings-refresh", test_view_positions_and_settings_live_refresh);

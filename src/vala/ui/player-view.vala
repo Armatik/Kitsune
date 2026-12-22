@@ -2,7 +2,7 @@
 
 namespace Kitsune {
     [GtkTemplate (ui = "/net/armatik/Kitsune/player_view.ui")]
-    public class PlayerView : Adw.NavigationPage {
+    public class PlayerView : Adw.NavigationPage, WatchingPage {
         private const string PLAYER_CSS = """
             .player-bg { background: black; }
             .player-shade {
@@ -32,6 +32,7 @@ namespace Kitsune {
         [GtkChild] private unowned Gtk.Overlay main_overlay;
         [GtkChild] private unowned Gtk.Picture picture;
         [GtkChild] private unowned Gtk.Overlay controls_box;
+        [GtkChild] private unowned Adw.BreakpointBin controls_layout;
         [GtkChild] private unowned Gtk.Box top_bar;
         [GtkChild] private unowned Gtk.Label title_label;
         [GtkChild] private unowned Gtk.Button fullscreen_btn;
@@ -42,6 +43,7 @@ namespace Kitsune {
         [GtkChild] private unowned Gtk.Box bottom_box;
         [GtkChild] private unowned Gtk.Scale progress;
         [GtkChild] private unowned Gtk.Label position_label;
+        [GtkChild] private unowned Gtk.Box viewers_slot;
         [GtkChild] private unowned Gtk.Label duration_label;
         [GtkChild] private unowned Gtk.Button volume_btn;
         [GtkChild] private unowned Gtk.Scale volume_scale;
@@ -56,8 +58,15 @@ namespace Kitsune {
 
         private Release release;
         private Episode episode;
+        private WatchingIndicator viewers;
+        private WatchingCounts? watching_counts;
+        public int watching_release_id {
+            get { return Uuid.string_is_valid (episode.id) ? release.id : 0; }
+        }
         private Library? library;
         private SyncEngine? sync;
+        private uint64 playback_epoch;
+        private int playback_uid;
         private GLib.Settings settings;
         private PlayerBackend player;
         public PlayerBackend? player_backend { get { return player; } }
@@ -85,6 +94,10 @@ namespace Kitsune {
         private bool rotate_setting_on = false;
         private double last_known_position = 0.0;
         private double? restore_position = null;
+        // A backward save is valid only for the position from which the
+        // user chose to rewind or reopen a completed episode.
+        private double? rewind_source = null;
+        private double? pending_rewind_from = null;
         private bool buffering = false;
         private uint start_idle = 0;
         private bool playback_started = false;
@@ -95,6 +108,9 @@ namespace Kitsune {
         private string[] available_qualities = {};
         private ulong[] settings_handlers = {};
         private bool rotation_available = false;
+#if DARWIN
+        private MacOsMediaKeys? media_keys = null;
+#endif
 
         public PlayerView (Release release, Episode episode, Library? library,
                            SyncEngine? sync, GLib.Settings settings,
@@ -102,8 +118,15 @@ namespace Kitsune {
             Object (title: release.name.main);
             this.release = release;
             this.episode = episode;
+            viewers = new WatchingIndicator (episode.id, viewers_slot);
+            viewers_slot.append (viewers);
+            viewers.bind_property ("visible", viewers_slot, "visible", BindingFlags.SYNC_CREATE);
             this.library = library;
             this.sync = sync;
+            if (sync != null) {
+                playback_epoch = sync.epoch;
+                playback_uid = sync.current_uid ();
+            }
             this.settings = settings;
             try {
                 this.player = backend ?? new GstPlayer ();
@@ -128,6 +151,7 @@ namespace Kitsune {
                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
                 css_registered = true;
             }
+            controls_layout.notify["current-breakpoint"].connect (setup_title);
             setup_title ();
             setup_paintable ();
             setup_rotation ();
@@ -137,6 +161,9 @@ namespace Kitsune {
             setup_nav_buttons ();
             setup_input ();
             connect_player_signals ();
+#if DARWIN
+            setup_media_keys ();
+#endif
             close_btn.visible = settings.get_boolean ("player-show-close-button");
             connect_settings ();
             buffering = true;
@@ -144,11 +171,20 @@ namespace Kitsune {
             map.connect (on_first_map);
         }
 
+        public void set_watching_counts (WatchingCounts? counts) {
+            watching_counts = counts;
+            viewers.update (counts);
+        }
+
         private void setup_title () {
             string ordinal = episode.ordinal == (int) episode.ordinal
                 ? ((int) episode.ordinal).to_string ()
                 : episode.ordinal.to_string ();
-            title_label.label = _("%s — Episode %s").printf (release.name.main, ordinal);
+            // Keep the episode number next to the viewing stats when
+            // there is only enough room for part of the title.
+            title_label.label = controls_layout.current_breakpoint != null
+                ? _("Episode %s — %s").printf (ordinal, release.name.main)
+                : _("%s — Episode %s").printf (release.name.main, ordinal);
         }
 
         private void setup_paintable () {
@@ -216,6 +252,44 @@ namespace Kitsune {
             player.buffering.connect (on_buffering_signal);
         }
 
+#if DARWIN
+        private void setup_media_keys () {
+            media_keys = new MacOsMediaKeys ();
+            if (!media_keys.available) {
+                media_keys = null;
+                return;
+            }
+            media_keys.init (
+                () => { player.play (); },
+                () => { player.pause (); },
+                () => { player.toggle_play_pause (); },
+                () => {
+                    if (current_idx >= 0 && current_idx < episodes.length - 1) {
+                        switch_episode (episodes[current_idx + 1]);
+                    }
+                },
+                () => {
+                    if (current_idx > 0) {
+                        switch_episode (episodes[current_idx - 1]);
+                    }
+                },
+                (pos) => { player.seek (pos); });
+        }
+
+        private void update_now_playing (double position, double duration, bool is_playing) {
+            if (media_keys == null) {
+                return;
+            }
+            string ordinal = episode.ordinal == (int) episode.ordinal
+                ? ((int) episode.ordinal).to_string ()
+                : episode.ordinal.to_string ();
+            media_keys.update (release.name.main,
+                _("Episode %s").printf (ordinal),
+                release.name.english ?? "",
+                duration, position, is_playing, release.poster);
+        }
+#endif
+
         private void on_first_map () {
             if (playback_started || start_idle != 0) {
                 return;
@@ -225,6 +299,12 @@ namespace Kitsune {
                 start_playback ();
                 return GLib.Source.REMOVE;
             });
+        }
+
+        // The player can outlive logout or account replacement. Even the
+        // same UID after a new login must not inherit late backend events.
+        private bool current_playback_account () {
+            return sync == null || !sync.late_completion (playback_epoch, playback_uid);
         }
 
         private void start_playback () {
@@ -244,8 +324,9 @@ namespace Kitsune {
                 on_error (player, _("No playable stream for this episode"));
                 return;
             }
-            if (library != null) {
+            if (library != null && current_playback_account ()) {
                 double saved = library.positions.get_position (release.id, episode.ordinal);
+                rewind_source = saved == -1 ? (double?) saved : null;
                 if (saved > 5) {
                     restore_position = saved;
                     seeking = true;
@@ -254,6 +335,9 @@ namespace Kitsune {
             player.play_uri (url);
             player.set_volume (volume_scale.get_value ());
             schedule_hide ();
+#if DARWIN
+            update_now_playing (0, 0, true);
+#endif
         }
 
         private void reveal_controls () {
@@ -345,7 +429,7 @@ namespace Kitsune {
             if (restore_position != null && duration > 0) {
                 double pos = restore_position;
                 restore_position = null;
-                do_seek (pos);
+                do_seek (pos, false);
                 return;
             }
             if (!seeking) {
@@ -369,6 +453,9 @@ namespace Kitsune {
                 progress.set_fill_level (buffered);
             }
             update_skip_button (position);
+#if DARWIN
+            update_now_playing (position, duration, player.is_playing);
+#endif
             save_counter += 1;
             if (save_counter >= 60) {
                 save_counter = 0;
@@ -387,6 +474,15 @@ namespace Kitsune {
                     save_watch_position ();
                 }
             }
+#if DARWIN
+            if (media_keys != null && player != null) {
+                if (state == "playing" || state == "paused") {
+                    media_keys.update_state (player.get_position (), state == "playing");
+                } else if (state == "stopped") {
+                    media_keys.clear ();
+                }
+            }
+#endif
         }
 
         private void on_eos () {
@@ -394,7 +490,12 @@ namespace Kitsune {
                 return;
             }
             eos_handled = true;
-            if (library != null) {
+#if DARWIN
+            if (media_keys != null) {
+                media_keys.clear ();
+            }
+#endif
+            if (library != null && current_playback_account ()) {
                 library.mark_completed (release.id, episode.ordinal, episode.id, release);
             }
             if (current_idx >= 0 && current_idx < episodes.length - 1) {
@@ -425,14 +526,29 @@ namespace Kitsune {
         }
 
         private void save_watch_position () {
-            if (eos_handled || library == null || player == null) {
+            if (eos_handled || library == null || player == null || !current_playback_account ()) {
                 return;
             }
             double pos = player.get_position ();
+            // A flushing seek is asynchronous. A pause can still return the
+            // pre-seek position and consume the user's rewind prematurely.
+            if (pending_rewind_from != null && pos >= pending_rewind_from) {
+                return;
+            }
             double dur = player.get_duration ();
             if (dur > 0 && pos > 5 && !WatchPositions.is_completed (pos, dur)) {
-                library.save_position (release.id, episode.ordinal, pos, episode.id, release);
+                double stored = library.positions.get_position (release.id, episode.ordinal);
+                // A background pull can advance or finish this episode
+                // without seeking the open player. Do not undo it on pause,
+                // the next timer tick or close.
+                if ((stored == -1 || stored > pos) && (rewind_source == null || rewind_source != stored)) {
+                    return;
+                }
+                if (library.save_position (release.id, episode.ordinal, pos, episode.id, release)) {
+                    rewind_source = null;
+                }
             } else if (dur > 0 && WatchPositions.is_completed (pos, dur)) {
+                rewind_source = null;
                 library.mark_completed (release.id, episode.ordinal, episode.id, release);
             }
         }
@@ -459,6 +575,12 @@ namespace Kitsune {
             if (seek_debounce != 0) { GLib.Source.remove (seek_debounce); seek_debounce = 0; }
             if (fade_anim != null) { fade_anim.skip (); fade_anim = null; }
             cleanup_player ();
+#if DARWIN
+            if (media_keys != null) {
+                media_keys.clear ();
+                media_keys = null;
+            }
+#endif
             base.dispose ();
         }
 
@@ -510,9 +632,14 @@ namespace Kitsune {
             if (seek_debounce != 0) { GLib.Source.remove (seek_debounce); seek_debounce = 0; }
             if (fade_anim != null) { fade_anim.skip (); fade_anim = null; }
             save_watch_position ();
-            if (sync != null) {
+            if (sync != null && current_playback_account ()) {
                 sync.flush_timecodes (release.id);
             }
+#if DARWIN
+            if (media_keys != null) {
+                media_keys.clear ();
+            }
+#endif
             base.unmap ();
         }
 
@@ -620,6 +747,7 @@ namespace Kitsune {
         private void switch_episode (Episode next_episode) {
             save_watch_position ();
             restore_position = null;
+            pending_rewind_from = null;
             seeking = false;
             if (seek_debounce != 0) {
                 GLib.Source.remove (seek_debounce);
@@ -633,7 +761,12 @@ namespace Kitsune {
             seek_base = 0;
             seek_label.visible = false;
             last_known_position = 0;
+            int previous_channel = watching_release_id;
             episode = next_episode;
+            viewers.set_episode (episode.id, watching_counts);
+            if (previous_channel != watching_release_id) {
+                notify_property ("watching-release-id");
+            }
             current_idx = -1;
             for (int i = 0; i < episodes.length; i++) {
                 if (episodes[i].ordinal == next_episode.ordinal) {
@@ -736,13 +869,19 @@ namespace Kitsune {
             return false;
         }
 
-        private void do_seek (double position) {
+        private void do_seek (double position, bool user_action = true) {
+            pending_rewind_from = null;
+            if (user_action && position < last_known_position && library != null && current_playback_account ()) {
+                pending_rewind_from = last_known_position;
+                rewind_source = library.positions.get_position (release.id, episode.ordinal);
+            }
             seeking = true;
             last_known_position = position;
             if (player != null) { player.seek (position); }
             if (seek_reset_timer != 0) { GLib.Source.remove (seek_reset_timer); }
             seek_reset_timer = GLib.Timeout.add (1000, () => {
                 seeking = false;
+                pending_rewind_from = null;
                 seek_reset_timer = 0;
                 return GLib.Source.REMOVE;
             });

@@ -114,12 +114,16 @@ private class GatedSaveTokenStore : Object, Kitsune.TokenStore {
     public int clear_count = 0;
     public bool save_started = false;
     public bool release_save = false;
+    public bool fail_repair = false;
 
     public async string? load () throws Kitsune.TokenStoreError {
         return value;
     }
 
     public async void save (string token) throws Kitsune.TokenStoreError {
+        if (fail_repair && save_count >= 2) {
+            throw new Kitsune.TokenStoreError.BACKEND ("injected keyring repair failure");
+        }
         if (!save_started) {
             save_started = true;
             while (!release_save) {
@@ -219,6 +223,7 @@ private class SessionTestServer : Object {
     internal string profile_response = "{\"id\":7,\"login\":\"u\",\"nickname\":\"Fox\"}";
     internal uint profile_status = 200;
     internal uint logout_status = 204;
+    internal uint otp_login_status = 200;
     internal bool hold_login = false;
     internal bool login_arrived = false;
     internal bool hold_profile = false;
@@ -339,7 +344,7 @@ private class SessionTestServer : Object {
                 last_otp_code = object.get_string_member ("code");
                 last_otp_device = object.get_string_member ("device_id");
             }
-            respond_json (message, 200, token_response);
+            respond_json (message, otp_login_status, token_response);
             return;
         }
         if (path == "/accounts/otp/get") {
@@ -525,6 +530,12 @@ private class InitializeLoggedOutCase : SessionCase {
         yield broken.session.initialize ();
         assert (!broken.session.is_logged_in);
         assert (broken.transport.token == null);
+        assert (!broken.transport.offline);
+        broken.settings.set_int ("last-user-id", 7);
+        broken.server.profile_response = """{"id":8,"login":"other","nickname":"Other"}""";
+        yield broken.login ();
+        assert (broken.wiper.cleared_old_uid == 7);
+        assert (broken.wiper.uid == 8);
 
         var stored = new SessionFixture ();
         stored.store.value = "stored-token";
@@ -533,6 +544,32 @@ private class InitializeLoggedOutCase : SessionCase {
         assert (stored.transport.token == "stored-token");
         assert (stored.session.user == null);
         assert (stored.logged_in_count == 0);
+    }
+}
+
+private class BackendLogProbeCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var fixture = new SessionFixture ();
+        fixture.store.fail_load = true;
+        yield fixture.session.initialize ();
+        assert (!fixture.session.is_logged_in);
+    }
+}
+
+private void test_backend_load_has_no_warning () {
+    try {
+        string executable = GLib.FileUtils.read_link ("/proc/self/exe");
+        string standard_output = "";
+        string standard_error = "";
+        int status = 0;
+        GLib.Process.spawn_sync (null,
+            { executable, "-p", "/session/backend-log-probe" }, null,
+            (GLib.SpawnFlags) 0, null, out standard_output, out standard_error, out status);
+        assert (status == 0);
+        assert (!standard_output.contains ("WARNING"));
+        assert (!standard_error.contains ("WARNING"));
+    } catch (GLib.Error error) {
+        GLib.error ("Unexpected test error: %s", error.message);
     }
 }
 
@@ -1138,6 +1175,37 @@ private class OtpFlowCase : SessionCase {
     }
 }
 
+private class OtpStatusCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        f.server.otp_login_status = 401;
+        try {
+            yield f.session.login_with_otp ("058701");
+            assert_not_reached ();
+        } catch (Kitsune.SessionError error) {
+            assert (error is Kitsune.SessionError.OTP_PENDING);
+        }
+        f.server.otp_login_status = 404;
+        try {
+            yield f.session.login_with_otp ("058701");
+            assert_not_reached ();
+        } catch (Kitsune.SessionError error) {
+            assert (error is Kitsune.SessionError.OTP_EXPIRED);
+        }
+        assert (f.store.save_count == 0 && !f.session.is_expired);
+        f.server.otp_login_status = 200;
+        f.server.profile_status = 401;
+        try {
+            yield f.session.login_with_otp ("058701");
+            assert_not_reached ();
+        } catch (Kitsune.ApiError error) {
+            assert (error is Kitsune.ApiError.AUTHORIZATION);
+        }
+        assert (!f.session.is_expired && f.store.value == null);
+        assert (!f.session.is_logged_in && f.logged_in_count == 0);
+    }
+}
+
 private class NewLoginSupersedesCase : SessionCase {
     public override async void run () throws GLib.Error {
         var f = new SessionFixture ();
@@ -1311,11 +1379,327 @@ private class LateSaveSupersededLoginCase : SessionCase {
     }
 }
 
+private class OperationLifetimeCase : SessionCase {
+    private static void assert_disconnected (GLib.Cancellable parent) {
+        uint signal_id = Signal.lookup ("cancelled", typeof (Cancellable));
+        assert (signal_id != 0);
+        assert (SignalHandler.find (parent, SignalMatchType.ID, signal_id, 0, null, null, null) == 0);
+    }
+
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        var caller = new Cancellable ();
+        Kitsune.SessionManager? manager = new Kitsune.SessionManager (
+            f.client, f.store, f.device_path, f.settings, f.wiper);
+        var reference = WeakRef (manager);
+        yield manager.initialize ();
+        yield manager.start_otp (caller);
+        assert_disconnected (caller);
+        f.store.fail_save = true;
+        try {
+            yield manager.login_with_credentials ("first", "pw", caller);
+            assert_not_reached ();
+        } catch (Kitsune.TokenStoreError error) {
+            assert (error is Kitsune.TokenStoreError.BACKEND);
+        }
+        assert_disconnected (caller);
+        f.store.fail_save = false;
+        yield manager.login_with_otp ("058701", caller);
+        assert_disconnected (caller);
+        f.server.profile_status = 500;
+        try {
+            yield manager.validate_session (caller);
+            assert_not_reached ();
+        } catch (Kitsune.ApiError error) {
+            assert (error is Kitsune.ApiError.HTTP_SERVER);
+        }
+        assert_disconnected (caller);
+        yield manager.logout (caller);
+        assert_disconnected (caller);
+        manager.close ();
+        manager = null;
+        Idle.add (() => { run.callback (); return Source.REMOVE; });
+        yield;
+        assert (reference.get () == null);
+        assert (!caller.is_cancelled ());
+    }
+}
+
+private class ProvisionalLoginCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        f.server.hold_profile = true;
+        bool done = false;
+        GLib.Error? failure = null;
+        f.session.login_with_credentials.begin ("first", "pw", null, (source, result) => {
+            try {
+                f.session.login_with_credentials.end (result);
+            } catch (GLib.Error error) {
+                failure = error;
+            }
+            done = true;
+        });
+        yield wait_until (() => f.server.profile_arrived);
+        assert (f.transport.account_pending && f.session.is_logged_in);
+        assert (f.session.user == null && f.logged_in_count == 0);
+        assert ((yield f.session.validate_session ()) == null);
+        assert (f.server.requests.length == 2);
+        f.server.profile_status = 401;
+        f.server.release_profile ();
+        yield wait_until (() => done);
+        assert (failure is Kitsune.ApiError.AUTHORIZATION);
+        assert (f.expired_count == 0 && !f.session.is_expired);
+        assert (!f.transport.account_pending && !f.session.is_logged_in);
+        assert (f.transport.token == null && f.store.value == null);
+    }
+}
+
+private class SupersededProfileCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        f.server.hold_profile = true;
+        bool first_done = false;
+        GLib.Error? failure = null;
+        f.session.login_with_credentials.begin ("first", "pw", null, (source, result) => {
+            try {
+                f.session.login_with_credentials.end (result);
+            } catch (GLib.Error error) {
+                failure = error;
+            }
+            first_done = true;
+        });
+        yield wait_until (() => f.server.profile_arrived);
+        f.store.fail_save = true;
+        try {
+            yield f.session.login_with_otp ("058701");
+            assert_not_reached ();
+        } catch (Kitsune.TokenStoreError error) {
+            assert (error is Kitsune.TokenStoreError.BACKEND);
+        }
+        f.server.release_profile ();
+        yield wait_until (() => first_done);
+        assert (failure is Kitsune.ApiError.CANCELLED);
+        assert (!f.session.is_logged_in && f.session.user == null && !f.transport.account_pending);
+        assert (f.transport.token == null && f.store.value == null && f.logged_in_count == 0);
+        f.store.fail_save = false;
+        f.server.hold_profile = false;
+        assert ((yield f.login ()).id == 7);
+        assert (f.logged_in_count == 1 && !f.transport.account_pending);
+    }
+}
+
+private class FailedRollbackCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        f.store.fail_clear = true;
+        f.server.profile_status = 500;
+        try {
+            yield f.login ();
+            assert_not_reached ();
+        } catch (Kitsune.ApiError error) {
+            assert (error is Kitsune.ApiError.HTTP_SERVER);
+        }
+        assert (f.store.value != null && !f.session.is_logged_in);
+        f.session.close ();
+        var restarted = new Kitsune.SessionManager (f.client, f.store, f.device_path, f.settings, f.wiper);
+        yield restarted.initialize ();
+        assert (!restarted.is_logged_in && f.transport.token == null);
+        f.server.profile_status = 200;
+        var user = yield restarted.login_with_credentials ("another", "pw");
+        assert (user.id == 7 && restarted.is_logged_in && !f.transport.account_pending);
+        assert (!f.settings.get_boolean ("session-logged-out"));
+        restarted.close ();
+    }
+}
+
+private class LogoutCancelledCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        yield f.login ();
+        var cancel = new Cancellable ();
+        cancel.cancel ();
+        yield f.session.logout (cancel);
+        assert (f.journal.index_of ("http:logout") == -1);
+        assert (!f.session.is_logged_in && f.store.value == null);
+        assert (!f.transport.account_pending && f.logged_out_count == 1);
+    }
+}
+
+private class StaleValidationCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        yield f.login ();
+        f.wiper.clear_account_result = false;
+        f.server.profile_response = """{"id":8,"login":"other","nickname":"Other"}""";
+        try {
+            yield f.session.validate_session ();
+            assert_not_reached ();
+        } catch (Kitsune.SessionError error) {
+            assert (error is Kitsune.SessionError.CLEANUP);
+        }
+        assert (f.transport.account_pending && f.session.user == null);
+        assert (f.wiper.uid == 7 && f.settings.get_int ("last-user-id") == 7);
+        f.wiper.clear_account_result = true;
+        f.server.profile_response = """{"id":7,"login":"fox","nickname":"Fox"}""";
+        var user = yield f.session.validate_session ();
+        assert (user != null && user.id == 7 && !f.transport.account_pending);
+        assert (f.wiper.resume_count == 1);
+    }
+}
+
+private class LateLoadFailureCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        f.settings.set_int ("last-user-id", 7);
+        yield f.session.initialize ();
+        assert (f.transport.account_pending && !f.session.is_logged_in);
+        assert (!f.session.credentials_unavailable && !f.transport.offline);
+        f.server.profile_response = """{"id":8,"login":"other","nickname":"Other"}""";
+        yield f.login ();
+        assert (f.wiper.cleared_old_uid == 7 && f.wiper.uid == 8);
+        assert (!f.transport.account_pending && f.session.user.id == 8);
+    }
+}
+
+private class GuestLogoutCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        yield f.session.initialize ();
+        yield f.session.logout ();
+        assert (f.pre_logout_count == 0 && f.logged_out_count == 0);
+        assert (f.wiper.pause_count == 0 && f.journal.index_of ("wipe") == -1);
+        assert (f.journal.index_of ("http:logout") == -1);
+        assert (!f.transport.account_pending);
+        assert ((yield f.login ()).id == 7);
+    }
+}
+
+private class CloseProfileCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        f.server.hold_profile = true;
+        bool done = false;
+        GLib.Error? failure = null;
+        f.session.login_with_credentials.begin ("first", "pw", null, (source, result) => {
+            try {
+                f.session.login_with_credentials.end (result);
+            } catch (GLib.Error error) {
+                failure = error;
+            }
+            done = true;
+        });
+        yield wait_until (() => f.server.profile_arrived);
+        f.session.close ();
+        f.server.release_profile ();
+        yield wait_until (() => done);
+        assert (failure is Kitsune.ApiError.CANCELLED);
+        assert (!f.session.is_logged_in && f.store.value == null);
+        assert (f.transport.token == null && f.logged_in_count == 0);
+    }
+}
+
+private class BackendRedactionCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        yield f.login ();
+        f.store.fail_clear = true;
+        Test.expect_message (null, LogLevelFlags.LEVEL_WARNING, "*token backend clear failed (0)");
+        yield f.session.logout ();
+        Test.assert_expected_messages ();
+        assert (!f.transport.account_pending && !f.session.is_logged_in);
+        f.session.close ();
+        var restarted = new Kitsune.SessionManager (f.client, f.store, f.device_path, f.settings, f.wiper);
+        yield restarted.initialize ();
+        assert (!restarted.is_logged_in && !f.transport.account_pending);
+        assert (!restarted.credentials_unavailable);
+        restarted.close ();
+    }
+}
+
+private class FailedReconciliationCase : SessionCase {
+    public bool delay_profile;
+
+    public override async void run () throws GLib.Error {
+        var gated = new GatedSaveTokenStore ();
+        var f = new SessionFixture (gated);
+        yield f.session.initialize ();
+        bool first_done = false;
+        GLib.Error? failure = null;
+        f.session.login_with_credentials.begin ("first", "pw", null, (source, result) => {
+            try {
+                f.session.login_with_credentials.end (result);
+            } catch (GLib.Error error) {
+                failure = error;
+            }
+            first_done = true;
+        });
+        yield wait_until (() => gated.save_started);
+        f.server.token_response = """{"token":"newer-token"}""";
+        f.server.hold_profile = delay_profile;
+        bool second_done = false;
+        f.login.begin ("second", "pw", (source, result) => {
+            try {
+                assert (f.login.end (result).id == 7);
+            } catch (GLib.Error error) {
+                Test.fail_printf ("New login failed (%d)", error.code);
+            }
+            second_done = true;
+        });
+        yield wait_until (() => delay_profile ? f.server.profile_arrived : second_done);
+        gated.fail_repair = true;
+        gated.release_save = true;
+        yield wait_until (() => first_done);
+        assert (failure is Kitsune.ApiError.CANCELLED);
+        f.server.hold_profile = false;
+        f.server.release_profile ();
+        yield wait_until (() => second_done);
+        assert (gated.value != f.transport.token);
+        assert (f.session.is_logged_in && f.transport.token == "newer-token");
+        // Validating the live token cannot prove the identity of the
+        // different value left behind in the keyring.
+        yield f.session.validate_session ();
+        f.session.close ();
+        var restarted = new Kitsune.SessionManager (f.client, gated, f.device_path, f.settings, f.wiper);
+        yield restarted.initialize ();
+        assert (!restarted.is_logged_in && f.transport.account_pending);
+        assert (f.transport.token == null);
+        restarted.close ();
+    }
+}
+
+private class TransientStoreFailureCase : SessionCase {
+    public override async void run () throws GLib.Error {
+        var f = new SessionFixture ();
+        f.settings.set_int ("last-user-id", 7);
+        f.store.value = "previous-token";
+        f.store.fail_load = true;
+        yield f.session.initialize ();
+        f.store.fail_save = true;
+        try {
+            yield f.login ();
+            assert_not_reached ();
+        } catch (Kitsune.TokenStoreError error) {
+            assert (error is Kitsune.TokenStoreError.BACKEND);
+        }
+        f.session.close ();
+        f.store.fail_load = false;
+        var restarted = new Kitsune.SessionManager (f.client, f.store, f.device_path, f.settings, f.wiper);
+        yield restarted.initialize ();
+        assert (restarted.is_logged_in && f.transport.account_pending);
+        assert (f.transport.token == "previous-token");
+        yield restarted.validate_session ();
+        assert (!f.transport.account_pending && restarted.user.id == 7);
+        restarted.close ();
+    }
+}
+
 public int main (string[] args) {
     Test.init (ref args);
     // Injected backend/cleanup failures are logged as warnings by design.
     GLib.Log.set_always_fatal (0);
     Test.add_func ("/session/initialize-logged-out", () => { new InitializeLoggedOutCase ().execute (); });
+    Test.add_func ("/session/backend-log-probe", () => { new BackendLogProbeCase ().execute (); });
+    Test.add_func ("/session/backend-load-no-warning", test_backend_load_has_no_warning);
     Test.add_func ("/session/device-id-stable-atomic", () => { new DeviceIdCase ().execute (); });
     Test.add_func ("/session/login-success", () => { new LoginSuccessCase ().execute (); });
     Test.add_func ("/session/login-save-error", () => { new LoginSaveErrorCase ().execute (); });
@@ -1333,6 +1717,7 @@ public int main (string[] args) {
     Test.add_func ("/session/late-login-after-logout", () => { new LateLoginCase ().execute (); });
     Test.add_func ("/session/late-rejection", () => { new LateRejectionCase ().execute (); });
     Test.add_func ("/session/close-pending", () => { new ClosePendingCase ().execute (); });
+    Test.add_func ("/session/otp-status", () => { new OtpStatusCase ().execute (); });
     Test.add_func ("/session/otp-flow", () => { new OtpFlowCase ().execute (); });
     Test.add_func ("/session/early-otp-while-token-load-pending",
         () => { new EarlyOtpWhileLoadingCase ().execute (); });
@@ -1340,5 +1725,22 @@ public int main (string[] args) {
     Test.add_func ("/session/rollback-clear-superseded", () => { new RollbackClearSupersededCase ().execute (); });
     Test.add_func ("/session/late-save-after-logout", () => { new LateSaveAfterLogoutCase ().execute (); });
     Test.add_func ("/session/late-save-superseded-login", () => { new LateSaveSupersededLoginCase ().execute (); });
+    Test.add_func ("/session/operation-lifetime", () => { new OperationLifetimeCase ().execute (); });
+    Test.add_func ("/session/provisional-login", () => { new ProvisionalLoginCase ().execute (); });
+    Test.add_func ("/session/superseded-profile", () => { new SupersededProfileCase ().execute (); });
+    Test.add_func ("/session/failed-rollback", () => { new FailedRollbackCase ().execute (); });
+    Test.add_func ("/session/logout-cancelled", () => { new LogoutCancelledCase ().execute (); });
+    Test.add_func ("/session/stale-validation", () => { new StaleValidationCase ().execute (); });
+    Test.add_func ("/session/late-load-failure", () => { new LateLoadFailureCase ().execute (); });
+    Test.add_func ("/session/guest-logout", () => { new GuestLogoutCase ().execute (); });
+    Test.add_func ("/session/close-profile", () => { new CloseProfileCase ().execute (); });
+    Test.add_func ("/session/backend-redaction", () => { new BackendRedactionCase ().execute (); });
+    Test.add_func ("/session/failed-reconciliation", () => { new FailedReconciliationCase ().execute (); });
+    Test.add_func ("/session/failed-reconciliation-during-profile", () => {
+        var scenario = new FailedReconciliationCase ();
+        scenario.delay_profile = true;
+        scenario.execute ();
+    });
+    Test.add_func ("/session/transient-store-failure", () => { new TransientStoreFailureCase ().execute (); });
     return Test.run ();
 }

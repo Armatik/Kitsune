@@ -27,6 +27,30 @@ namespace Kitsune {
             return dialog;
         }
 
+        // A response can arrive after a new account has taken ownership of
+        // the same GTK tree. Bind a destructive action to the original owner.
+        internal static void confirm_for_account (Gtk.Window? parent, SessionManager? session,
+                                                  string title, string body, owned ConfirmCallback callback) {
+            uint64 generation = session == null ? 0 : session.generation;
+            var user = session?.user;
+            bool signed_in = session != null && session.is_logged_in;
+            confirm (parent, title, body, () => {
+                // Initial token loading and profile validation can complete
+                // without a new interactive login generation.
+                if (session == null || (session.generation == generation && session.user == user &&
+                                        session.is_logged_in == signed_in)) {
+                    callback ();
+                }
+            });
+        }
+
+        internal static void confirm_logout (Gtk.Window? parent, SessionManager session) {
+            confirm_for_account (parent, session, _("Log Out?"),
+                _("Your watch progress, favorites and collections will be removed from this device. Anything not yet synced to the server will be lost."), () => {
+                    session.logout.begin ();
+                });
+        }
+
         public static void confirm (Gtk.Window? parent, string title, string body,
                                     owned ConfirmCallback callback) {
             build (title, body, (owned) callback).present (parent);

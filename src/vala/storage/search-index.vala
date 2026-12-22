@@ -38,12 +38,18 @@ namespace Kitsune {
         private AtomicFileWriter writer;
         private SearchIndexClock clock;
         private Json.Object cache;
+        private Bytes? contents;
+        private bool unsupported;
+        internal uint64 revision { get; private set; }
 
-        public SearchIndex (GLib.File file, AtomicFileWriter writer, SearchIndexClock? clock = null) {
+        public SearchIndex (GLib.File file, AtomicFileWriter writer, owned SearchIndexClock? clock = null) {
             target = file;
             this.writer = writer;
-            SearchIndexClock default_clock = realtime_seconds;
-            this.clock = clock ?? default_clock;
+            if (clock == null) {
+                this.clock = realtime_seconds;
+            } else {
+                this.clock = (owned) clock;
+            }
             cache = load_cache ();
         }
 
@@ -51,17 +57,22 @@ namespace Kitsune {
             return GLib.get_real_time () / 1000000;
         }
 
-        private static Json.Object clone_object (Json.Object object) {
-            var generator = new Json.Generator ();
-            generator.set_root (JsonUtils.node_from_object (object));
-            var serialized = generator.to_data (null);
-            var parser = new Json.Parser ();
-            try {
-                parser.load_from_data (serialized);
-            } catch (GLib.Error error) {
-                assert_not_reached ();
-            }
-            return parser.get_root ().get_object ();
+        // Copy only the objects on the path to the edited section. Children
+        // remain shared and read-only until the atomic write has succeeded.
+        private static Json.Object copy_members (Json.Object object) {
+            var result = new Json.Object ();
+            object.foreach_member ((source, key, value) => {
+                result.set_member (key, value.copy ());
+            });
+            return result;
+        }
+
+        private Json.Object editing_releases (out Json.Object releases) {
+            var next = copy_members (cache);
+            var current = JsonUtils.object_member (cache, "releases");
+            releases = current == null ? new Json.Object () : copy_members (current);
+            next.set_object_member ("releases", releases);
+            return next;
         }
 
         private static Json.Object empty_cache () {
@@ -75,17 +86,15 @@ namespace Kitsune {
 
         private Json.Object load_cache () {
             try {
-                uint8[] contents;
-                string etag;
-                target.load_contents (null, out contents, out etag);
-                var parser = new Json.Parser ();
-                parser.load_from_data (((string) contents).substring (0, contents.length));
-                var root = parser.get_root ();
-                if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
+                contents = target.load_bytes (null, null);
+                var root = JsonUtils.parse_document (contents.get_data ());
+                if (root.get_node_type () != Json.NodeType.OBJECT) {
                     return empty_cache ();
                 }
-                var object = clone_object (root.get_object ());
-                if (JsonUtils.int_member (object, "version", -1) != VERSION) {
+                var object = root.get_object ();
+                if (!JsonUtils.has_type (object, "version", typeof (int64)) ||
+                    object.get_int_member ("version") != VERSION) {
+                    unsupported = object.has_member ("version");
                     return empty_cache ();
                 }
                 return object;
@@ -95,14 +104,21 @@ namespace Kitsune {
         }
 
         private void save_cache (Json.Object next) throws GLib.Error {
+            if (unsupported) {
+                throw new IOError.NOT_SUPPORTED ("Unsupported search index version");
+            }
             var node = JsonUtils.node_from_object (next);
             var generator = new Json.Generator ();
             generator.set_root (node);
             generator.set_pretty (true);
             size_t length;
             var data = generator.to_data (out length);
-            writer.write_bytes (target, new GLib.Bytes (data.data[0:length]));
+            var bytes = new GLib.Bytes (data.data[0:length]);
+            StorageJson.check_revision (target, contents);
+            writer.write_bytes (target, bytes);
             cache = next;
+            contents = bytes;
+            revision++;
         }
 
         private static Json.Object? release_entry (Json.Object object, int release_id) {
@@ -129,7 +145,7 @@ namespace Kitsune {
             meta.name.english = JsonUtils.nullable_string_member (entry, "english");
             meta.name.alternative = JsonUtils.nullable_string_member (entry, "alternative");
             meta.description = JsonUtils.nullable_string_member (entry, "description");
-            meta.poster_preview = JsonUtils.nullable_string_member (entry, "poster_preview");
+            meta.poster_preview = MediaUrl.persistent_url (JsonUtils.nullable_string_member (entry, "poster_preview"));
             meta.type = JsonUtils.string_member (entry, "type");
             meta.year = JsonUtils.int_member (entry, "year");
             meta.is_ongoing = JsonUtils.bool_member (entry, "is_ongoing");
@@ -188,20 +204,20 @@ namespace Kitsune {
             return meta;
         }
 
-        public void index_release (int release_id, Json.Node raw) throws GLib.Error {
-            var release = new Release.from_json (raw);
+        internal static Json.Object build_entry (Release release) {
             var entry = new Json.Object ();
             entry.set_string_member ("main", release.name.main);
+            entry.set_string_member ("alias", release.alias);
+            JsonUtils.set_nullable_string (entry, "poster", MediaUrl.persistent_url (release.poster));
             JsonUtils.set_nullable_string (entry, "english", release.name.english);
             JsonUtils.set_nullable_string (entry, "alternative", release.name.alternative);
             JsonUtils.set_nullable_string (entry, "description", release.description);
-            JsonUtils.set_nullable_string (entry, "poster_preview", release.poster_preview);
+            JsonUtils.set_nullable_string (entry, "poster_preview", MediaUrl.persistent_url (release.poster_preview));
             entry.set_string_member ("type", release.type);
             entry.set_int_member ("year", release.year);
             entry.set_boolean_member ("is_ongoing", release.is_ongoing);
             entry.set_boolean_member ("is_adult", release.is_adult);
             JsonUtils.set_nullable_int (entry, "episodes_total", release.episodes_total);
-            entry.set_int_member ("cached_at", clock ());
 
             var genre_array = new Json.Array ();
             foreach (var genre in release.genres) {
@@ -218,17 +234,30 @@ namespace Kitsune {
             }
             entry.set_array_member ("episodes", episode_array);
 
-            var previous = release_entry (cache, release_id);
-            if (previous != null && previous.has_member ("colors")) {
-                entry.set_member ("colors", previous.get_member ("colors").copy ());
+            return entry;
+        }
+
+        public void index_release (int release_id, Json.Node raw) throws Error {
+            var batch = new HashTable<int, Json.Object> (direct_hash, direct_equal);
+            batch[release_id] = build_entry (new Release.from_json (raw));
+            index_batch (batch);
+        }
+
+        internal void index_batch (HashTable<int, Json.Object> batch) throws Error {
+            if (batch.size () == 0) {
+                return;
             }
-            var next = clone_object (cache);
-            var releases = JsonUtils.object_member (next, "releases");
-            if (releases == null) {
-                releases = new Json.Object ();
-                next.set_object_member ("releases", releases);
-            }
-            releases.set_object_member (release_id.to_string (), entry);
+            Json.Object releases;
+            var next = editing_releases (out releases);
+            int64 now = clock ();
+            batch.foreach ((id, entry) => {
+                var previous = release_entry (cache, id);
+                if (previous != null && previous.has_member ("colors")) {
+                    entry.set_member ("colors", previous.get_member ("colors").copy ());
+                }
+                entry.set_int_member ("cached_at", now);
+                releases.set_object_member (id.to_string (), entry);
+            });
             save_cache (next);
         }
 
@@ -245,19 +274,45 @@ namespace Kitsune {
                 }
                 array.add_array_element (channel_array);
             }
-            var next = clone_object (cache);
-            var target_entry = release_entry (next, release_id);
+            Json.Object releases;
+            var next = editing_releases (out releases);
+            var target_entry = copy_members (entry);
             target_entry.set_array_member ("colors", array);
+            releases.set_object_member (release_id.to_string (), target_entry);
             save_cache (next);
         }
 
         public void remove_release (int release_id) throws GLib.Error {
-            var next = clone_object (cache);
-            var releases = JsonUtils.object_member (next, "releases");
-            if (releases != null) {
+            Json.Object releases;
+            var next = editing_releases (out releases);
+            if (releases.has_member (release_id.to_string ())) {
                 releases.remove_member (release_id.to_string ());
             }
             save_cache (next);
+        }
+
+        // Cards and background rating checks need a small title summary,
+        // never the episode array or the full cached release JSON.
+        internal Release? summary (int release_id) {
+            var entry = release_entry (cache, release_id);
+            if (entry == null) {
+                return null;
+            }
+            var release = new Release () { id = release_id };
+            release.name.main = JsonUtils.string_member (entry, "main");
+            release.alias = JsonUtils.string_member (entry, "alias");
+            release.name.english = JsonUtils.nullable_string_member (entry, "english");
+            release.description = JsonUtils.nullable_string_member (entry, "description");
+            release.poster_preview = MediaUrl.persistent_url (JsonUtils.nullable_string_member (entry, "poster_preview"));
+            // Older version 1 entries only contain poster_preview.
+            release.poster = MediaUrl.persistent_url (JsonUtils.nullable_string_member (entry, "poster"))
+                ?? release.poster_preview;
+            release.year = JsonUtils.int_member (entry, "year");
+            release.type = JsonUtils.string_member (entry, "type");
+            release.is_ongoing = JsonUtils.bool_member (entry, "is_ongoing");
+            release.is_adult = JsonUtils.bool_member (entry, "is_adult");
+            release.episodes_total = JsonUtils.nullable_int_member (entry, "episodes_total");
+            return release;
         }
 
         public ReleaseMeta? get_release_meta (int release_id) {
@@ -280,12 +335,12 @@ namespace Kitsune {
                 var object = new Json.Object ();
                 object.set_int_member ("id", item.id);
                 object.set_string_member ("name", item.name);
-                JsonUtils.set_nullable_string (object, "image", item.image);
+                JsonUtils.set_nullable_string (object, "image", MediaUrl.persistent_url (item.image));
                 object.set_int_member ("total_releases", item.total_releases);
                 array.add_object_element (object);
             }
             section.set_array_member ("items", array);
-            var next = clone_object (cache);
+            var next = copy_members (cache);
             next.set_object_member ("genres", section);
             save_cache (next);
         }
@@ -299,16 +354,24 @@ namespace Kitsune {
                 object.set_string_member ("id", item.id);
                 object.set_string_member ("name", item.name);
                 JsonUtils.set_nullable_string (object, "name_english", item.name_english);
-                JsonUtils.set_nullable_string (object, "image", item.image);
+                JsonUtils.set_nullable_string (object, "image", MediaUrl.persistent_url (item.image));
                 JsonUtils.set_nullable_int (object, "first_year", item.first_year);
                 JsonUtils.set_nullable_int (object, "last_year", item.last_year);
                 JsonUtils.set_nullable_int (object, "total_releases", item.total_releases);
                 array.add_object_element (object);
             }
             section.set_array_member ("items", array);
-            var next = clone_object (cache);
+            var next = copy_members (cache);
             next.set_object_member ("franchises", section);
             save_cache (next);
+        }
+
+        private static bool fresh (Json.Object section, int64 now, int64 ttl) {
+            double timestamp;
+            if (!StorageJson.number_member (section, "fetched_at", out timestamp)) {
+                return false;
+            }
+            return timestamp.is_finite () && timestamp >= 0 && timestamp <= now && now - timestamp <= ttl;
         }
 
         private static Genre[]? decode_genres (Json.Object object, int64 now, bool check_ttl) {
@@ -316,7 +379,7 @@ namespace Kitsune {
             if (section == null) {
                 return null;
             }
-            if (check_ttl && now - (int64) JsonUtils.double_member (section, "fetched_at") > GENRES_TTL) {
+            if (check_ttl && !fresh (section, now, GENRES_TTL)) {
                 return null;
             }
             var items = JsonUtils.array_member (section, "items");
@@ -328,7 +391,9 @@ namespace Kitsune {
                 var element = items.get_element (index);
                 if (element.get_node_type () == Json.NodeType.OBJECT) {
                     try {
-                        result += new Genre.from_json (element);
+                        var genre = new Genre.from_json (element);
+                        genre.image = MediaUrl.persistent_url (genre.image);
+                        result += genre;
                     } catch (GLib.Error error) {
                     }
                 }
@@ -341,7 +406,7 @@ namespace Kitsune {
             if (section == null) {
                 return null;
             }
-            if (check_ttl && now - (int64) JsonUtils.double_member (section, "fetched_at") > FRANCHISES_TTL) {
+            if (check_ttl && !fresh (section, now, FRANCHISES_TTL)) {
                 return null;
             }
             var items = JsonUtils.array_member (section, "items");
@@ -353,7 +418,9 @@ namespace Kitsune {
                 var element = items.get_element (index);
                 if (element.get_node_type () == Json.NodeType.OBJECT) {
                     try {
-                        result += new Franchise.from_json (element);
+                        var franchise = new Franchise.from_json (element);
+                        franchise.image = MediaUrl.persistent_url (franchise.image);
+                        result += franchise;
                     } catch (GLib.Error error) {
                     }
                 }
@@ -365,8 +432,8 @@ namespace Kitsune {
             return decode_genres (cache, clock (), check_ttl);
         }
 
-        public Franchise[]? get_franchises () {
-            return decode_franchises (cache, clock (), true);
+        public Franchise[]? get_franchises (bool check_ttl = true) {
+            return decode_franchises (cache, clock (), check_ttl);
         }
 
         public ReleaseMeta[] search_releases (string query) {
@@ -452,7 +519,7 @@ namespace Kitsune {
         }
 
         public void clear_releases () throws GLib.Error {
-            var next = clone_object (cache);
+            var next = copy_members (cache);
             next.set_object_member ("releases", new Json.Object ());
             save_cache (next);
         }

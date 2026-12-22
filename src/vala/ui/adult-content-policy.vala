@@ -21,7 +21,7 @@ namespace Kitsune {
 
         public signal void changed ();
 
-        private Gtk.Window parent;
+        private GLib.WeakRef parent;
         private GLib.Settings settings;
         private int[] accepted = {};
         private PendingAccess[] pending = {};
@@ -32,13 +32,9 @@ namespace Kitsune {
         private bool suppress_settings_changed = false;
 
         public AdultContentPolicy (Gtk.Window parent, GLib.Settings settings) {
-            this.parent = parent;
+            this.parent = GLib.WeakRef (parent);
             this.settings = settings;
             settings.changed.connect (on_settings_changed);
-        }
-
-        ~AdultContentPolicy () {
-            dispose ();
         }
 
         public bool is_accepted (int release_id) {
@@ -74,11 +70,22 @@ namespace Kitsune {
                 callback ();
                 return;
             }
+            var window = parent.get () as Gtk.Window;
+            if (window == null) {
+                return;
+            }
             pending += new PendingAccess (release.id, (owned) callback);
-            ensure_dialog ();
+            ensure_dialog (window);
         }
 
-        public void dispose () {
+        public override void dispose () {
+            close ();
+            base.dispose ();
+        }
+
+        // Child views can still hold subscriptions while the window closes.
+        // Leave those signals intact until the last reference is released.
+        public void close () {
             if (disposed) {
                 return;
             }
@@ -122,7 +129,7 @@ namespace Kitsune {
             picture.set_data ("kitsune-adult-blur-provider", provider);
         }
 
-        private void ensure_dialog () {
+        private void ensure_dialog (Gtk.Window window) {
             if (dialog != null) {
                 return;
             }
@@ -142,7 +149,7 @@ namespace Kitsune {
             check.toggled.connect (on_check_toggled);
             current.response.connect (on_response);
             dialog = current;
-            current.present (parent);
+            current.present (window);
         }
 
         private void on_check_toggled (Gtk.CheckButton check) {

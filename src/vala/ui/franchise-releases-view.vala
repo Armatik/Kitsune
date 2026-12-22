@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Nested release list for one franchise. Port of
-// src/kitsune/ui/franchise_releases_view.py: preloaded releases render
-// immediately without a detail request, otherwise the franchise detail is
-// fetched once and populated exactly once.
-
 public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
     private const int BATCH_SIZE = 4;
 
@@ -14,8 +9,9 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
     private Library? library;
     private ContentGrid grid;
     private Release[] batch = {};
+    private int next_card;
     private uint batch_idle = 0;
-    private bool populated = false;
+    private bool refresh_failed;
     private GLib.Cancellable? fetch_cancellable = null;
     private uint fetch_generation = 0;
 
@@ -43,12 +39,10 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
     }
 
     public override void retry () {
-        cancel_fetch ();
-        cancel_batch ();
-        batch = {};
-        populated = false;
+        // An existing preloaded batch may still be rendering.
+        cancel_request ();
+        refresh_failed = false;
         grid.clear_error ();
-        grid.clear ();
         load_franchise ();
     }
 
@@ -58,7 +52,6 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
 
     public override void dispose () {
         cancel_fetch ();
-        cancel_batch ();
         base.dispose ();
     }
 
@@ -69,43 +62,42 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
 
     private void load_franchise () {
         grid.set_spinner_visible (true);
-        fetch_generation++;
-        uint generation = fetch_generation;
-        var cancellable = new GLib.Cancellable ();
-        fetch_cancellable = cancellable;
-        // The view can be disposed before the reply lands, so the callback
-        // must not touch fields through a captured `this`.
-        var reference = GLib.WeakRef (this);
-        client.get_franchise.begin (franchise.id, cancellable, (source, result) => {
-            var view = (Kitsune.FranchiseReleasesView) reference.get ();
+        fetch_cancellable = new Cancellable ();
+        client.get_franchise.begin (franchise.id, fetch_cancellable, detail_callback (this, fetch_generation));
+    }
+
+    private static AsyncReadyCallback detail_callback (FranchiseReleasesView owner, uint generation) {
+        var reference = WeakRef (owner);
+        return (source, result) => {
+            var view = reference.get () as FranchiseReleasesView;
             if (view == null || generation != view.fetch_generation) {
                 return;
             }
             view.fetch_cancellable = null;
             view.grid.set_spinner_visible (false);
-            Franchise detail = null;
             try {
-                detail = client.get_franchise.end (result);
-            } catch (GLib.Error error) {
+                var detail = view.client.get_franchise.end (result);
+                view.franchise = detail;
+                view.populate (detail.releases);
+            } catch (ApiError error) {
+                view.refresh_failed = true;
                 view.grid.show_error ();
-                return;
             }
-            view.franchise = detail;
-            view.populate (detail.releases);
-        });
+        };
     }
 
     private void populate (Release[] releases) {
-        if (populated) {
-            return;
-        }
-        populated = true;
+        // Replace the visible cards only after a successful response.
+        cancel_batch ();
+        batch = {};
+        grid.clear ();
         grid.set_spinner_visible (false);
         if (releases.length == 0) {
             grid.show_end (_("No releases in this franchise yet"));
             return;
         }
         batch = releases;
+        next_card = 0;
         add_batch ();
     }
 
@@ -114,16 +106,15 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
         if (!get_mapped ()) {
             return GLib.Source.REMOVE;
         }
-        int count = int.min (BATCH_SIZE, batch.length);
-        for (int index = 0; index < count; index++) {
-            grid.append_child (new ReleaseCard (batch[index], image_loader, null, library));
+        bool first = !grid.has_content ();
+        int end = int.min (next_card + BATCH_SIZE, batch.length);
+        while (next_card < end) {
+            grid.append_child (new ReleaseCard (batch[next_card++], image_loader, null, library));
         }
-        if (count < batch.length) {
-            Release[] remaining = {};
-            for (int index = count; index < batch.length; index++) {
-                remaining += batch[index];
-            }
-            batch = remaining;
+        if (first && refresh_failed) {
+            grid.show_error ();
+        }
+        if (next_card < batch.length) {
             batch_idle = GLib.Idle.add (add_batch);
         } else {
             batch = {};
@@ -146,7 +137,13 @@ public class Kitsune.FranchiseReleasesView : Kitsune.NestedReleasesView {
         }
     }
 
-    private void cancel_fetch () {
+    public override void cancel_fetch () {
+        cancel_batch ();
+        batch = {};
+        cancel_request ();
+    }
+
+    private void cancel_request () {
         fetch_generation++;
         if (fetch_cancellable != null) {
             fetch_cancellable.cancel ();

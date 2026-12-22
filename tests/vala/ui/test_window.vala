@@ -10,7 +10,12 @@ private class WindowEndpoints : Object {
     internal int catalog_requests = 0;
     internal bool fail_catalog_transport = false;
     internal bool fail_profile_transport = false;
+    internal bool fail_counts_transport;
     internal bool hold_profile = false;
+    internal bool hold_login = false;
+    private Soup.ServerMessage? pending_login;
+    internal bool hold_favorites;
+    private Soup.ServerMessage? pending_favorites;
     internal bool hold_avatar = false;
     internal string? avatar_authorization = null;
     private Soup.ServerMessage? pending_avatar = null;
@@ -26,9 +31,19 @@ private class WindowEndpoints : Object {
 
     internal WindowEndpoints () throws GLib.Error {
         server = new Soup.Server ("server-header", "Kitsune-Window-Test");
-        server.add_handler (null, handle_request);
+        server.add_handler (null, request_handler (this));
         server.listen_local (0, 0);
         base_url = "http://127.0.0.1:%u".printf (server.get_uris ().data.get_port ());
+    }
+
+    private static Soup.ServerCallback request_handler (WindowEndpoints endpoints) {
+        var reference = GLib.WeakRef (endpoints);
+        return (server, message, path, query) => {
+            var target = reference.get () as WindowEndpoints;
+            if (target != null) {
+                target.handle_request (server, message, path, query);
+            }
+        };
     }
 
     ~WindowEndpoints () {
@@ -63,6 +78,22 @@ private class WindowEndpoints : Object {
             message.set_response ("image/png", Soup.MemoryUse.COPY, avatar_png_bytes ());
             server.unpause_message (message);
         }
+    }
+
+    internal void release_favorites () {
+        var message = pending_favorites;
+        pending_favorites = null;
+        message.set_status (200, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, favorites_json.data);
+        message.unpause ();
+    }
+
+    internal void release_login () {
+        var message = pending_login;
+        pending_login = null;
+        message.set_status (200, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, """{"token":"new-login"}""".data);
+        message.unpause ();
     }
 
     internal void release_profiles () {
@@ -125,6 +156,13 @@ private class WindowEndpoints : Object {
             message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
             return;
         }
+        if (method == "GET" && (path == "/anime/releases/1/rating" || path == "/anime/releases/2/rating")) {
+            string body = path == "/anime/releases/1/rating"
+                ? """{"release_id":1,"score":7}""" : """{"release_id":2,"score":8}""";
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+            return;
+        }
         if (path == "/anime/releases/release-1") {
             string body = "{\"id\":1,\"alias\":\"release-1\",\"name\":{\"main\":\"Release 1\"},\"episodes\":[],\"members\":[],\"torrents\":[]}";
             message.set_status (200, null);
@@ -160,6 +198,11 @@ private class WindowEndpoints : Object {
             return;
         }
         if (path == "/accounts/users/auth/login") {
+            if (hold_login) {
+                pending_login = message;
+                message.pause ();
+                return;
+            }
             message.set_status (200, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY, "{\"token\":\"fixture-token\"}".data);
             return;
@@ -187,12 +230,30 @@ private class WindowEndpoints : Object {
                 message.set_response ("application/json", Soup.MemoryUse.COPY, profile_json.data);
             } else {
                 message.set_status (profile_status, null);
+                if (profile_status == 429) {
+                    message.get_response_headers ().append ("Retry-After", "1");
+                }
                 message.set_response (null, Soup.MemoryUse.COPY, null);
             }
             return;
         }
         if (path == "/accounts/users/me/favorites/ids") {
+            if (hold_favorites) {
+                pending_favorites = message;
+                message.pause ();
+                return;
+            }
+            if (fail_counts_transport) {
+                try {
+                    message.get_socket ().close ();
+                } catch (GLib.Error error) {
+                }
+                return;
+            }
             uint status = favorites_status;
+            if (status == 429) {
+                message.get_response_headers ().append ("Retry-After", "1");
+            }
             favorites_status = 200;
             message.set_status (status, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY,
@@ -204,15 +265,23 @@ private class WindowEndpoints : Object {
             message.set_response ("application/json", Soup.MemoryUse.COPY, collections_json.data);
             return;
         }
+        if (path == "/accounts/users/me/views/history") {
+            message.set_status (200, null);
+            message.set_response ("application/json", Soup.MemoryUse.COPY,
+                """{"data":[],"meta":{"pagination":{"current_page":1,"total_pages":1,"total":0}}}""".data);
+            return;
+        }
         if (path == "/accounts/users/me/views/timecodes") {
             message.set_status (200, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY, "[]".data);
             return;
         }
         if (path.has_prefix ("/anime/releases/")) {
+            int id = int.parse (path.substring ("/anime/releases/".length));
+            string body = """{"id":%d,"alias":"release-%d","name":{"main":"Fixture"},"episodes":[],"members":[],"torrents":[]}""".printf (id, id);
             message.set_status (200, null);
             message.set_response ("application/json", Soup.MemoryUse.COPY,
-                "{\"id\":900,\"alias\":\"release-900\",\"name\":{\"main\":\"Fixture\"},\"episodes\":[],\"members\":[],\"torrents\":[]}".data);
+                body.data);
             return;
         }
         if (method == "POST" || method == "DELETE") {
@@ -339,6 +408,13 @@ private Kitsune.Window show_window (WindowEndpoints endpoints) {
     return window;
 }
 
+private void test_development_window_style () {
+    var endpoints = new WindowEndpoints ();
+    var window = show_window (endpoints);
+    assert (window.has_css_class ("devel") == Kitsune.ApplicationProfile.DEVELOPMENT);
+    window.destroy ();
+}
+
 private void test_catalog_release_related_and_back_navigation () {
     critical_count = 0;
     var endpoints = new WindowEndpoints ();
@@ -373,6 +449,158 @@ private void test_catalog_release_related_and_back_navigation () {
     window.destroy ();
 }
 
+private void test_release_rating_login_opens_auth_dialog () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    var endpoints = f.endpoints;
+    var window = f.show_window ();
+    var nav = navigation_view (window);
+    var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+    assert (catalog != null);
+    assert (spin_until (() => catalog_flowbox (catalog).get_first_child () != null));
+    GLib.Signal.emit_by_name (catalog_flowbox (catalog), "child-activated", catalog_flowbox (catalog).get_first_child ());
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
+    var release = nav.visible_page as Kitsune.ReleaseView;
+    release.login_requested ();
+    assert (spin_until (() => find_auth_dialog () != null));
+    assert (count_auth_dialogs () == 1);
+    find_auth_dialog ().close ();
+    assert (endpoints.non_get_count () == 0);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
+private Gtk.Button? button_by_class (Gtk.Widget root, string css_class) {
+    if (root is Gtk.Button && root.has_css_class (css_class)) {
+        return (Gtk.Button) root;
+    }
+    for (var child = root.get_first_child (); child != null; child = child.get_next_sibling ()) {
+        var found = button_by_class (child, css_class);
+        if (found != null) {
+            return found;
+        }
+    }
+    return null;
+}
+
+private Kitsune.Window open_window_rating_match (WindowSessionFixture f, out Kitsune.ReleaseView source,
+                                                 bool gated = false) {
+    critical_count = 0;
+    f.transport.token = "fixture-token";
+    f.settings.set_int ("window-width", 1200);
+    var match = new Kitsune.Release () { id = 2, is_adult = gated };
+    match.name.main = "Matching release";
+    try {
+        f.library.rating_history.bind_account (7);
+        f.library.rating_history.record (match, 8);
+    } catch (GLib.Error error) {
+        Test.fail_printf ("rating history: %s", error.message);
+    }
+
+    var window = f.show_window ();
+    var nav = navigation_view (window);
+    var main = nav.visible_page;
+    assert (spin_until (() => main.get_mapped () && main.get_width () > 0));
+    var release = new Kitsune.Release () { id = 1, alias = "release-1" };
+    release.name.main = "Release 1";
+    window.show_release (release);
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView && !main.get_mapped ()
+        && f.library.rating_history.score_for (1) == 7));
+    var page = nav.visible_page as Kitsune.ReleaseView;
+    source = page;
+    var control = find_descendant (page, typeof (Kitsune.OwnRatingControl));
+    assert (control != null);
+    var summary = button_by_class (control, "rating-summary-button");
+    assert (summary != null && spin_until (() => summary.get_mapped ()));
+    summary.clicked ();
+    assert (spin_until (() => window.visible_dialog != null && window.visible_dialog.get_mapped ()
+        && window.visible_dialog.child is Kitsune.DesktopRatingEditor));
+    var dialog = window.visible_dialog;
+    var preview = button_by_label (dialog, "8") as Gtk.ToggleButton;
+    assert (preview != null && !preview.active);
+    preview.clicked ();
+    var list = find_descendant (dialog, typeof (Gtk.ListView)) as Gtk.ListView;
+    assert (list != null && spin_until (() => list.get_mapped () && list.model.get_n_items () == 1 &&
+        list.get_allocated_height () > 0));
+    assert (preview.active && ((Kitsune.RatedRelease) list.model.get_item (0)).release.id == 2);
+    assert (list.grab_focus ());
+    list.activate (0);
+    if (gated) {
+        assert (spin_until (() => window.visible_dialog is Adw.AlertDialog && window.visible_dialog.get_mapped ()));
+        button_by_label (window.visible_dialog, "Cancel").clicked ();
+        assert (spin_until (() => window.visible_dialog == dialog));
+        assert (nav.visible_page == page && preview.active);
+        list.activate (0);
+        assert (spin_until (() => window.visible_dialog is Adw.AlertDialog && window.visible_dialog.get_mapped ()));
+        button_by_label (window.visible_dialog, "Continue").clicked ();
+    }
+    assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView && !page.get_mapped ()
+        && ((Kitsune.ReleaseView) nav.visible_page).release.id == 2 && window.visible_dialog == null));
+    return window;
+}
+
+private void assert_rating_stays_closed (Kitsune.Window window, WindowSessionFixture f) {
+    // Let the destination's shown handlers and any deferred dialog presentation run.
+    bool next_frame = false;
+    window.add_tick_callback (() => {
+        next_frame = true;
+        return Source.REMOVE;
+    });
+    assert (spin_until (() => next_frame));
+    assert (window.visible_dialog == null);
+    assert (f.endpoints.non_get_count () == 0 && critical_count == 0);
+    window.destroy ();
+}
+
+private void test_rating_match_back (bool gated = false) {
+    var f = new WindowSessionFixture ();
+    Kitsune.ReleaseView source;
+    var window = open_window_rating_match (f, out source, gated);
+    var nav = navigation_view (window);
+    var match = nav.visible_page as Kitsune.ReleaseView;
+    assert (nav.pop ());
+    assert (spin_until (() => nav.visible_page == source && !match.get_mapped ()));
+    assert (spin_until (() => window.visible_dialog != null && window.visible_dialog.get_mapped ()));
+    var dialog = window.visible_dialog;
+    assert (dialog.child is Kitsune.DesktopRatingEditor && find_label (dialog, source.release.name.main) != null);
+    var selected = button_by_label (dialog, "8") as Gtk.ToggleButton;
+    assert (selected != null && selected.active && f.library.rating_history.score_for (1) == 7);
+    var list = find_descendant (dialog, typeof (Gtk.ListView)) as Gtk.ListView;
+    assert (spin_until (() => list.get_focus_child () != null && window.get_focus () == list.get_focus_child ()));
+
+    var header = find_descendant (dialog.child, typeof (Adw.HeaderBar));
+    assert (header != null && spin_until (() => header.get_mapped ()));
+    var close = button_by_class (header, "close");
+    assert (close != null && close.get_mapped ());
+    close.clicked ();
+    assert (spin_until (() => window.visible_dialog == null));
+    source.related_activated (match.release);
+    assert (spin_until (() => !source.get_mapped () && nav.visible_page is Kitsune.ReleaseView));
+    var related = nav.visible_page as Kitsune.ReleaseView;
+    assert (related.release.id == 2);
+    assert (nav.pop ());
+    assert (spin_until (() => nav.visible_page == source && !related.get_mapped ()));
+    assert_rating_stays_closed (window, f);
+}
+
+private void test_rating_match_abandoned (bool home) {
+    var f = new WindowSessionFixture ();
+    Kitsune.ReleaseView source;
+    var window = open_window_rating_match (f, out source);
+    var nav = navigation_view (window);
+    var match = nav.visible_page;
+    if (home) {
+        assert (nav.pop_to_tag ("main"));
+        assert (spin_until (() => nav.visible_page.tag == "main" && !match.get_mapped ()));
+    } else {
+        f.transport.token = null;
+        f.transport.token = "replacement-token";
+        assert (nav.pop ());
+        assert (spin_until (() => nav.visible_page == source && !match.get_mapped ()));
+    }
+    assert_rating_stays_closed (window, f);
+}
+
 private void test_home_returns_to_main_navigation () {
     critical_count = 0;
     var endpoints = new WindowEndpoints ();
@@ -383,6 +611,9 @@ private void test_home_returns_to_main_navigation () {
 
     GLib.Signal.emit_by_name (catalog_flowbox (catalog), "child-activated", catalog_flowbox (catalog).get_first_child ());
     assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
+    // visible_page changes at the start of the transition. Resizing across a
+    // breakpoint while the previous layout is still mapped snapshots it mid-layout.
+    assert (spin_until (() => !catalog.get_mapped () && nav.visible_page.get_width () > 0));
     var home = home_button (window);
     assert (home != null && !home.visible);
     window.set_default_size (480, 700);
@@ -460,7 +691,7 @@ private Kitsune.Window show_window_with_library (WindowEndpoints endpoints, Kits
 
 private Kitsune.Release playable_release (bool adult = false) {
     try {
-        string json = """{"id":42,"name":{"main":"Playable"},"age_rating":{"value":"%s","is_adult":%s},"episodes":[{"id":"episode-42-1","ordinal":1,"duration":600,"hls":{"fhd":"http://127.0.0.1/video.m3u8"}}]}"""
+        string json = """{"id":42,"name":{"main":"Playable"},"age_rating":{"value":"%s","is_adult":%s},"episodes":[{"id":"episode-42-1","ordinal":1,"duration":600}]}"""
             .printf (adult ? "R18_PLUS" : "R16_PLUS", adult ? "true" : "false");
         var parser = new Json.Parser ();
         parser.load_from_data (json, -1);
@@ -470,73 +701,358 @@ private Kitsune.Release playable_release (bool adult = false) {
     }
 }
 
-private void test_play_episode_push_and_stop () {
-    critical_count = 0;
-    var directory = GLib.DirUtils.make_tmp ("kitsune-window-player-XXXXXX");
-    var library = make_window_library (directory);
-    var settings = new GLib.Settings (Kitsune.ApplicationProfile.ID);
-    var endpoints = new WindowEndpoints ();
-    var window = show_window_with_library (endpoints, library, settings);
+private const string VIEWER_EPISODE = "12345678-9000-4000-8000-123456789012";
+
+private class WindowWatchingTransport : Object, Kitsune.RealtimeTransport {
+    public int current;
+    public int starts;
+    public int stops;
+
+    public async void subscribe_release (int id, GLib.Object? cancellable = null) throws Error {
+        assert (current == 0 && id > 0);
+        current = id;
+        starts++;
+    }
+
+    public void close () {
+        assert (current > 0);
+        stops++;
+        current = 0;
+    }
+
+    public void emit_snapshot (int count) {
+        try {
+            string json = """{"page":321,"watching":123,"episodes":{"%s":%d}}""".printf (VIEWER_EPISODE, count);
+            var parser = new Json.Parser ();
+            parser.load_from_data (json);
+            counts_received (new Kitsune.WatchingCounts.from_json (parser.get_root ()));
+        } catch (Error error) {
+            assert_not_reached ();
+        }
+    }
+}
+
+private class WindowReleaseRequests : Object {
+    internal const string[] PATHS = {
+        "/anime/releases/42", "/anime/franchises/release/42", "/anime/releases/42/comments", "/anime/releases/42/rating"
+    };
+    internal HashTable<string, Soup.ServerMessage> requests = new HashTable<string, Soup.ServerMessage> (str_hash, str_equal);
+
+    internal WindowReleaseRequests (Soup.Server server) {
+        server.add_handler (PATHS[0], hold);
+        server.add_handler (PATHS[1], hold);
+    }
+
+    private void hold (Soup.Server server, Soup.ServerMessage message, string path, HashTable? query) {
+        assert (message.get_method () == "GET" && !requests.contains (path));
+        message.pause ();
+        requests[path] = message;
+    }
+
+    internal void finish (int index, bool fail = false, bool empty = false) {
+        string path = PATHS[index];
+        var message = requests[path];
+        requests.remove (path);
+        string[] payloads = {
+            empty ? """{"id":42,"name":{"main":"Empty"},"episodes":[]}""" :
+                """{"id":42,"name":{"main":"Ready"},"episodes":[{"id":"%s","ordinal":1,"duration":600}]}""".printf (VIEWER_EPISODE),
+            "[]",
+            """{"data":[],"meta":{"next":null,"has_more":false,"comments_count":0}}""",
+            """{"release_id":42,"score":7}"""
+        };
+        message.set_status (fail ? 500 : 200, null);
+        message.set_response ("application/json", Soup.MemoryUse.COPY, payloads[index].data);
+        message.unpause ();
+    }
+}
+
+private void test_watchers_wait_for_release (int last, bool fail = false) {
+    var f = new WindowSessionFixture ();
+    f.transport.token = "fixture-token";
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
     var release = playable_release ();
-    GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", endpoints.base_url, true);
-    release.episodes[0].hls_1080 = endpoints.base_url + "/clip.ogg";
-    window.play_episode (release, release.episodes[0]);
-    var player_view = navigation_view (window).visible_page as Kitsune.PlayerView;
-    assert (player_view != null);
-    var backend = player_view.player_backend;
-    string? playback_error = null;
-    backend.error.connect ((message) => { playback_error = message; });
-    backend.play_uri (release.episodes[0].hls_1080);
-    assert (spin_until (() => backend.get_duration () >= 11.0 && playback_error == null));
-    backend.seek (7.25);
-    assert (spin_until (() => backend.get_position () >= 7.0));
-    backend.pause ();
-    assert (spin_until (() => !backend.is_playing));
-    double expected_position = backend.get_position ();
-    assert (expected_position > 5.0 && expected_position < 9.0);
-    navigation_view (window).pop ();
-    double saved_position = library.positions.get_position (42, 1.0);
-    assert (saved_position == ((int) (expected_position * 10.0)) / 10.0);
-    assert (critical_count == 0);
+    release.episodes[0].id = VIEWER_EPISODE;
+    window.show_release (release);
+    assert (spin_until (() => requests.requests.size () == 4));
+    for (int i = 0; i < 4; i++) {
+        if (i != last) {
+            requests.finish (i);
+        }
+    }
+    assert (!spin_until (() => source.starts != 0, 100));
+    requests.finish (last, fail);
+    assert (spin_until (() => source.current == 42));
+    assert (source.starts == 1);
+    window.close ();
+    assert (spin_until (() => source.stops == 1));
+}
+
+private void test_watchers_refresh_while_waiting () {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    window.show_release (playable_release ());
+    var page = navigation_view (window).visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    requests.finish (0);
+    requests.finish (1);
+    assert (spin_until (() => page.title == "Ready"));
+    assert (!spin_until (() => source.starts != 0, 60));
+    // Supersede the old request before its callback runs.
+    requests.finish (2);
+    page.refresh ();
+    assert (spin_until (() => requests.requests.size () == 2));
+    requests.finish (2);
+    assert (!spin_until (() => source.starts != 0, 60));
+    requests.finish (0);
+    assert (spin_until (() => source.current == 42));
+    assert (source.starts == 1);
     window.destroy ();
-    GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
-    spin_until (() => false, 50);
+}
+
+private void test_watchers_session_refresh_while_waiting (bool verifying = false) {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    window.show_release (playable_release ());
+    var page = navigation_view (window).visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    requests.finish (0);
+    requests.finish (1);
+    assert (spin_until (() => page.title == "Ready" && f.transport.scheduler.active == 1));
+    assert (page.watching_release_id == 0 && source.starts == 0);
+
+    // Replacing a guest request also starts a private rating request.
+    // Wait for both, even if cancellation notifies the page synchronously.
+    requests.finish (2);
+    f.transport.token = "fixture-token";
+    if (verifying) {
+        f.transport.set ("account-pending", true);
+        assert (!spin_until (() => source.starts != 0, 60));
+        f.transport.set ("account-pending", false);
+    }
+    assert (spin_until (() => requests.requests.size () == 2));
+    assert (!spin_until (() => source.starts != 0, 60));
+    requests.finish (2);
+    assert (!spin_until (() => source.starts != 0, 60));
+    requests.finish (3);
+    assert (spin_until (() => source.current == 42));
+    assert (source.starts == 1);
+    window.destroy ();
+}
+
+private void test_watchers_follow_visible_page () {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    var nav = navigation_view (window);
+    nav.animate_transitions = false;
+    var release = playable_release ();
+    release.episodes[0].id = VIEWER_EPISODE;
+    window.show_release (release);
+    var page = nav.visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    requests.finish (0);
+    requests.finish (1);
+    requests.finish (2);
+    assert (spin_until (() => source.current == 42));
+    var card = find_descendant (page, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+    source.emit_snapshot (7);
+    assert (card.visible && card.viewer_count == 7);
+    window.play_episode (page.release, page.release.episodes[0]);
+    var player = nav.visible_page as Kitsune.PlayerView;
+    var badge = find_descendant (player, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+    assert (spin_until (() => badge.visible && badge.viewer_count == 7));
+    assert (!card.visible);
+    source.emit_snapshot (9);
+    assert (badge.viewer_count == 9);
+    nav.pop ();
+    assert (spin_until (() => nav.visible_page == page && card.visible && card.viewer_count == 9));
+    assert (source.starts == 1 && source.stops == 0);
+    window.visible = false;
+    assert (spin_until (() => source.current == 0 && !card.visible));
+    source.emit_snapshot (99);
+    assert (!card.visible);
+    window.present ();
+    assert (spin_until (() => source.current == 42));
+    assert (!card.visible);
+    source.emit_snapshot (12);
+    assert (card.viewer_count == 12);
+    var other = new Kitsune.Release () { id = 1, alias = "release-1" };
+    other.name.main = "Release 1";
+    window.show_release (other);
+    assert (spin_until (() => source.current == 0 && !card.visible));
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/anime/releases/release-1") == 1));
+    assert (source.starts == 2 && source.stops == 2);
+    nav.pop ();
+    assert (spin_until (() => source.current == 42));
+    assert (!card.visible);
+    page.refresh ();
+    assert (spin_until (() => requests.requests.size () == 2));
+    requests.finish (0, false, true);
+    requests.finish (2);
+    assert (spin_until (() => source.current == 0));
+    assert (source.starts == 3 && source.stops == 3);
+    window.destroy ();
+}
+
+private void test_watchers_hidden_page_and_offline () {
+    var f = new WindowSessionFixture ();
+    var requests = new WindowReleaseRequests (f.endpoints.server);
+    var source = new WindowWatchingTransport ();
+    var window = f.show_window (null, null, null, source);
+    var nav = navigation_view (window);
+    nav.animate_transitions = false;
+    window.show_release (playable_release ());
+    var page = nav.visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => requests.requests.size () == 3));
+    nav.push (new Adw.NavigationPage (new Gtk.Box (Gtk.Orientation.VERTICAL, 0), "Other page"));
+    requests.finish (0);
+    requests.finish (1);
+    requests.finish (2);
+    assert (spin_until (() => page.watching_release_id == 42));
+    assert (!spin_until (() => source.starts != 0, 60));
+    nav.pop ();
+    assert (spin_until (() => source.current == 42));
+    var card = find_descendant (page, typeof (Kitsune.WatchingIndicator)) as Kitsune.WatchingIndicator;
+    source.emit_snapshot (52);
+    assert (card.visible && card.viewer_count == 52);
+
+    foreach (bool offline in new bool[] { true, false }) {
+        f.endpoints.fail_catalog_transport = offline;
+        bool done = false;
+        f.transport.request_json.begin ("GET", "/anime/catalog/releases", null, null, (source, result) => {
+            try {
+                f.transport.request_json.end (result);
+            } catch (Kitsune.ApiError error) {
+            }
+            done = true;
+        });
+        assert (spin_until (() => done && f.transport.offline == offline &&
+            source.current == (offline ? 0 : 42)));
+        assert (!card.visible);
+    }
+    assert (source.starts == 2 && source.stops == 1);
+    source.emit_snapshot (4);
+    assert (card.viewer_count == 4);
+    var reference = WeakRef (window);
+    window.destroy ();
+    window = null;
+    nav = null;
+    card = null;
+    page = null;
+    assert (spin_until (() => source.stops == 2 && reference.get () == null));
+}
+
+private class WindowPlayerFixture : Object {
+    public Kitsune.Library library;
+    public Adw.NavigationView nav;
+    public Kitsune.PlayerView view;
+    public Kitsune.PlayerBackend backend;
+    public int position_updates = 0;
+    public string state = "";
+    private WindowEndpoints endpoints;
+    private Kitsune.Window window;
+    private string? playback_error;
+    private string? previous_media_base;
+
+    public WindowPlayerFixture () {
+        critical_count = 0;
+        try {
+            var directory = GLib.DirUtils.make_tmp ("kitsune-window-player-XXXXXX");
+            library = make_window_library (directory);
+            endpoints = new WindowEndpoints ();
+        } catch (GLib.Error error) {
+            GLib.Test.fail_printf ("Player fixture failed: %s", error.message);
+            assert_not_reached ();
+        }
+        var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID,
+            new_memory_settings_backend ());
+        previous_media_base = GLib.Environment.get_variable ("KITSUNE_MEDIA_BASE_URL");
+        GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", endpoints.base_url, true);
+        window = show_window_with_library (endpoints, library, settings);
+        nav = navigation_view (window);
+        var release = playable_release ();
+        release.episodes[0].hls_1080 = endpoints.base_url + "/clip.ogg";
+        window.play_episode (release, release.episodes[0]);
+        view = nav.visible_page as Kitsune.PlayerView;
+        assert (view != null);
+        backend = view.player_backend;
+        assert (backend != null);
+        backend.error.connect ((message) => { playback_error = message; });
+        backend.position_updated.connect (() => { position_updates++; });
+        backend.state_changed.connect ((value) => { state = value; });
+
+        // PlayerView starts its stream on the first map. A manual play_uri
+        // here would restart the pipeline while it is still preparing.
+        assert (spin_until (() => playback_error != null ||
+            (state == "playing" && backend.is_playing && backend.get_duration () >= 11.0)));
+        assert (playback_error == null);
+    }
+
+    public void cleanup () {
+        assert (!backend.is_playing);
+        assert (spin_until (() => nav.visible_page.tag == "main" && view.get_parent () == null));
+        assert (playback_error == null);
+        var window_reference = GLib.WeakRef (window);
+        var view_reference = GLib.WeakRef (view);
+        var backend_reference = GLib.WeakRef (backend);
+        window.destroy ();
+        window = null;
+        nav = null;
+        view = null;
+        backend = null;
+        assert (spin_until (() => window_reference.get () == null &&
+            view_reference.get () == null && backend_reference.get () == null));
+        if (previous_media_base == null) {
+            GLib.Environment.unset_variable ("KITSUNE_MEDIA_BASE_URL");
+        } else {
+            GLib.Environment.set_variable ("KITSUNE_MEDIA_BASE_URL", previous_media_base, true);
+        }
+        assert (critical_count == 0);
+    }
+}
+
+private void test_play_episode_push_and_stop () {
+    var f = new WindowPlayerFixture ();
+    f.backend.seek (7.25);
+    assert (spin_until (() => f.backend.is_playing && f.backend.get_position () >= 7.0));
+    f.backend.pause ();
+    assert (spin_until (() => f.state == "paused" && !f.backend.is_playing));
+    double expected_position = f.backend.get_position ();
+    assert (expected_position > 5.0 && expected_position < 9.0);
+    assert (f.nav.pop ());
+    double saved_position = f.library.positions.get_position (42, 1.0);
+    assert (saved_position == Kitsune.PositionKey.round_position (expected_position));
+    f.cleanup ();
 }
 
 private void test_unrelated_pop_keeps_player_active () {
-    critical_count = 0;
-    var directory = GLib.DirUtils.make_tmp ("kitsune-window-player-stack-XXXXXX");
-    var library = make_window_library (directory);
-    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
-    var endpoints = new WindowEndpoints ();
-    var window = show_window_with_library (endpoints, library, settings);
-    var release = playable_release ();
-    window.play_episode (release, release.episodes[0]);
-    var nav = navigation_view (window);
-    var player_view = nav.visible_page as Kitsune.PlayerView;
-    assert (player_view != null);
-    var backend = player_view.player_backend;
-    assert (backend != null);
-    spin_until (() => false, 100);
-    int position_updates = 0;
-    backend.position_updated.connect ((position, duration) => { position_updates++; });
-    backend.play ();
-    assert (spin_until (() => position_updates > 1));
-    assert (library.positions.get_position (42, 1.0) == 0.0);
+    var f = new WindowPlayerFixture ();
+    assert (spin_until (() => f.position_updates > 1));
+    assert (f.library.positions.get_position (42, 1.0) == 0.0);
 
     var other = new Adw.NavigationPage (new Gtk.Label ("Other"), "Other");
-    GLib.Signal.emit_by_name (nav, "popped", other);
-    int updates_after_unrelated_pop = position_updates;
-    assert (spin_until (() => position_updates > updates_after_unrelated_pop));
-    assert (nav.visible_page == player_view);
-    assert (library.positions.get_position (42, 1.0) == 0.0);
+    f.nav.push (other);
+    assert (spin_until (() => f.nav.visible_page == other && !f.view.get_mapped ()));
+    assert (f.nav.pop ());
+    int updates_after_unrelated_pop = f.position_updates;
+    double position_after_pop = f.backend.get_position ();
+    assert (spin_until (() => f.position_updates > updates_after_unrelated_pop &&
+        f.backend.get_position () > position_after_pop &&
+        other.get_parent () == null && f.view.get_mapped ()));
+    assert (f.backend.is_playing);
+    assert (f.nav.visible_page == f.view);
+    assert (f.library.positions.get_position (42, 1.0) == 0.0);
 
-    nav.pop ();
-    assert (library.positions.get_position (42, 1.0) >= 0.0);
-    assert (!backend.is_playing);
-    assert (critical_count == 0);
-    window.destroy ();
-    spin_until (() => false, 50);
+    assert (f.nav.pop ());
+    assert (f.library.positions.get_position (42, 1.0) >= 0.0);
+    f.cleanup ();
 }
 
 private void test_adult_gate () {
@@ -872,11 +1388,13 @@ private void test_tag_pill_pushes_tag_releases_page () {
     GLib.Signal.emit_by_name (catalog_flowbox (catalog), "child-activated", catalog_flowbox (catalog).get_first_child ());
     assert (spin_until (() => nav.visible_page is Kitsune.ReleaseView));
     var release_view = nav.visible_page as Kitsune.ReleaseView;
+    assert (spin_until (() => !catalog.get_mapped () && release_view.get_width () > 0));
     Gtk.Button? pill = null;
     find_chip_button (release_view, "Favorites", ref pill);
     assert (pill != null);
     pill.clicked ();
     assert (spin_until (() => find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) != null));
+    assert (spin_until (() => !release_view.get_mapped () && nav.visible_page.get_width () > 0));
     assert (nav.visible_page.child is Adw.ToolbarView);
     var releases = find_descendant (nav.visible_page, typeof (Kitsune.TagReleasesView)) as Kitsune.TagReleasesView;
     var releases_grid = find_descendant (releases, typeof (Gtk.FlowBox)) as Gtk.FlowBox;
@@ -1149,12 +1667,15 @@ private void test_storage_recovery_rebuild_failure_stays_visible () {
     assert (banner != null && banner.revealed);
 
     operations.writes_before_failure = 1;
+    GLib.Test.expect_message (null, GLib.LogLevelFlags.LEVEL_WARNING,
+        "*Episode-index recovery failed (g-io-error-quark:0)");
     GLib.Signal.emit_by_name (banner, "button-clicked");
     var dialog = find_alert_dialog (window);
     assert (dialog != null);
     GLib.Signal.emit_by_name (dialog, "response", "confirm");
     assert (banner.revealed);
     assert (spin_until (() => find_label (window, "Recovery failed; the storage warning stays visible") != null));
+    GLib.Test.assert_expected_messages ();
     assert (operations.writes_before_failure == 0);
     int release_id;
     double ordinal;
@@ -1230,6 +1751,63 @@ private void test_suggest_toast_moves_collection () {
     window.destroy ();
 }
 
+private void test_suggest_toast_ignores_changed_collection () {
+    critical_count = 0;
+    var f = new WindowSessionFixture ();
+    f.settings.set_boolean ("auto-collections-watch-events", true);
+    f.login_direct ();
+    f.engine.pause ();
+    var library = f.library;
+    var queue_file = library.paths.data_dir.get_child ("pending_ops.json");
+    int requests = f.endpoints.non_get_count ();
+    assert (library.set_membership ("planned", 1, true));
+    var window = f.show_window ();
+    Adw.Toast? suggestion = null;
+    ulong handler = window.toast_shown.connect ((toast) => {
+        if (toast.button_label == "Move") {
+            suggestion = toast;
+        }
+    });
+    assert (library.save_position (1, 1.0, 120.0, "episode-1"));
+    assert (suggestion != null);
+    assert (library.move_collection (1, "planned", "watched"));
+    string pending = read_storage_file (queue_file);
+    int changes = 0;
+    library.tags_changed.connect (() => { changes++; });
+    suggestion.button_clicked ();
+    assert (changes == 0);
+    assert (read_storage_file (queue_file) == pending);
+    var tags = library.tags_snapshot ();
+    assert (tags.find ("watched").contains_release (1));
+    assert (!tags.find ("watching").contains_release (1));
+
+    // Older files can contain two statuses. Even when the original one
+    // remains, accepting a suggestion must leave such a set untouched.
+    assert (library.set_membership ("planned", 2, true));
+    suggestion = null;
+    assert (library.save_position (2, 1.0, 120.0, "episode-2"));
+    assert (suggestion != null);
+    try {
+        library.tags_store.save (library.tags_snapshot ().add_release ("postponed", 2));
+    } catch (GLib.Error error) {
+        GLib.Test.fail_printf ("%s", error.message);
+    }
+    pending = read_storage_file (queue_file);
+    changes = 0;
+    suggestion.button_clicked ();
+    assert (changes == 0);
+    assert (read_storage_file (queue_file) == pending);
+    tags = library.tags_snapshot ();
+    assert (tags.find ("planned").contains_release (2));
+    assert (tags.find ("postponed").contains_release (2));
+    assert (!tags.find ("watching").contains_release (2));
+    window.disconnect (handler);
+    suggestion = null;
+    assert (f.endpoints.non_get_count () == requests);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private class FakeSyncClock : Kitsune.PositionClock {
     public double current = 100.0;
     public override double now () { return current; }
@@ -1284,9 +1862,26 @@ private extern GLib.SettingsBackend new_memory_settings_backend ();
 
 private class FakeTokenStore : Object, Kitsune.TokenStore {
     public string? value = null;
+    public bool delay_next_load;
+    public bool fail_load;
+    private SourceFunc? pending_load;
 
     public async string? load () throws Kitsune.TokenStoreError {
-        return value;
+        if (fail_load) {
+            throw new Kitsune.TokenStoreError.BACKEND ("Unavailable keyring");
+        }
+        string? captured = value;
+        if (delay_next_load) {
+            delay_next_load = false;
+            pending_load = load.callback;
+            yield;
+        }
+        return captured;
+    }
+
+    public void release_load () {
+        var callback = (owned) pending_load;
+        callback ();
     }
 
     public async void save (string token) throws Kitsune.TokenStoreError {
@@ -1423,7 +2018,8 @@ private class WindowSessionFixture : Object {
 
     public Kitsune.Window show_window (Kitsune.PeriodicSyncScheduler? periodic_scheduler = null,
                                        Kitsune.IdleScanScheduler? idle_scheduler = null,
-                                       Kitsune.PositionClock? idle_clock = null) {
+                                       Kitsune.PositionClock? idle_clock = null,
+                                       Kitsune.RealtimeTransport? realtime = null) {
         var cache = GLib.File.new_for_path (GLib.DirUtils.make_tmp ("kitsune-window-cache-XXXXXX"));
         var loader = new Kitsune.ImageLoader (cache);
         try {
@@ -1437,7 +2033,7 @@ private class WindowSessionFixture : Object {
         }
         var window = new Kitsune.Window (client, loader,
             library, settings, session, engine, null, null, periodic_scheduler, idle_scheduler, idle_clock,
-            sync_clock);
+            sync_clock, realtime);
         window.present ();
         return window;
     }
@@ -1657,6 +2253,9 @@ private void test_auth_row_opens_fresh_dialog_per_open () {
     var second = find_auth_dialog ();
     assert (second != null && second != first);
     assert (!second.cancellable.is_cancelled ());
+    var reference = GLib.WeakRef (first);
+    first = null;
+    assert (spin_until (() => reference.get () == null));
     second.close ();
     assert (critical_count == 0);
     window.destroy ();
@@ -1669,7 +2268,7 @@ private Kitsune.Window fresh_login_merge_dialog (WindowSessionFixture f, out Adw
     f.endpoints.collections_json = "[[4,\"WATCHING\"],[5,\"WATCHED\"],[6,\"PLANNED\"]]";
     f.engine.pause ();
     int sync_starts = 0;
-    f.engine.sync_started.connect (() => { sync_starts++; });
+    ulong started_handler = f.engine.sync_started.connect (() => { sync_starts++; });
     var window = f.show_window ();
     auth_sidebar (window).select_row (auth_row (window));
     var auth = find_auth_dialog ();
@@ -1685,6 +2284,7 @@ private Kitsune.Window fresh_login_merge_dialog (WindowSessionFixture f, out Adw
         "\"Keep server\" removes the local data";
     assert (dialog.body == expected_body);
     assert (sync_starts == 0);
+    f.engine.disconnect (started_handler);
     assert (f.engine.last_sync == 0.0);
     assert (f.engine.queue_size == 0);
     assert (f.library.is_favorited (1) && !f.library.is_favorited (2));
@@ -1693,6 +2293,30 @@ private Kitsune.Window fresh_login_merge_dialog (WindowSessionFixture f, out Adw
     assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
     assert (f.endpoints.non_get_count () == 1);
     return window;
+}
+
+private void test_destroy_with_pending_merge_choice () {
+    var f = new WindowSessionFixture ();
+    Adw.AlertDialog dialog;
+    var window = fresh_login_merge_dialog (f, out dialog);
+    var reference = GLib.WeakRef (window);
+    window.destroy ();
+    window = null;
+    assert (spin_until (() => reference.get () == null));
+    GLib.Signal.emit_by_name (dialog, "response", "merge");
+    assert (f.engine.last_sync == 0.0 && !f.engine.is_syncing);
+}
+
+private void test_destroy_with_pending_adult_gate () {
+    var f = new WindowSessionFixture ();
+    var window = f.show_window ();
+    var release = playable_release (true);
+    window.show_release_and_play (release, release.episodes[0]);
+    assert (find_alert_dialog (window) != null);
+    var reference = GLib.WeakRef (window);
+    window.destroy ();
+    window = null;
+    assert (spin_until (() => reference.get () == null));
 }
 
 private void test_fresh_login_profile_network_ok_does_not_start_restored_pull () {
@@ -1707,9 +2331,12 @@ private void test_fresh_login_profile_network_ok_does_not_start_restored_pull ()
     f.endpoints.hold_profile = true;
     auth_sidebar (window).select_row (auth_row (window));
     drive_dialog_login (find_auth_dialog ());
+    // A provisional token must not publish a user or enable writes while
+    // profile validation is suspended, even when the network returns.
     assert (spin_until (() => f.session.is_logged_in
         && f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1));
-    assert (f.session.user == null);
+    assert (f.session.user == null && f.transport.account_pending);
+    assert (!f.library.toggle_favorite (5) && !f.engine.can_dispatch);
 
     f.endpoints.fail_catalog_transport = true;
     catalog.retry ();
@@ -1740,11 +2367,12 @@ private void test_login_merge_choice_waits_then_merges () {
     Adw.AlertDialog dialog;
     var window = fresh_login_merge_dialog (f, out dialog);
     int sync_starts = 0;
-    f.engine.sync_started.connect (() => { sync_starts++; });
+    ulong started_handler = f.engine.sync_started.connect (() => { sync_starts++; });
     GLib.Signal.emit_by_name (dialog, "response", "merge");
     GLib.Signal.emit_by_name (dialog, "response", "merge");
     assert (spin_until (() => f.engine.last_sync > 0));
     assert (sync_starts == 1);
+    f.engine.disconnect (started_handler);
     assert (f.library.is_favorited (1) && f.library.is_favorited (2) && f.library.is_favorited (3));
     f.engine.resume ();
     assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/me/favorites") >= 1));
@@ -1806,7 +2434,7 @@ private void test_login_merge_cancel_is_inert_and_releases_dialog () {
     window.destroy ();
 }
 
-private void test_login_merge_count_failure_falls_back_to_merge () {
+private void test_login_merge_count_failure_asks_before_upload () {
     critical_count = 0;
     var f = new WindowSessionFixture ();
     assert (f.library.set_membership ("favorites", 1, true));
@@ -1816,11 +2444,43 @@ private void test_login_merge_count_failure_falls_back_to_merge () {
     var window = f.show_window ();
     auth_sidebar (window).select_row (auth_row (window));
     drive_dialog_login (find_auth_dialog ());
-    assert (spin_until (() => f.engine.last_sync > 0));
+    assert (spin_until (() => find_alert_dialog (window) != null));
     var alert = find_alert_dialog (window);
-    assert (alert == null || alert.heading != "Sync data");
+    assert (alert.heading == "Sync data" && alert.body.contains ("Server totals are unavailable."));
+    assert (f.engine.awaiting_import && f.engine.last_sync == 0 && f.engine.queue_size == 0);
+    GLib.Signal.emit_by_name (alert, "response", "merge");
+    assert (spin_until (() => f.engine.last_sync > 0 && !f.engine.awaiting_import));
     f.engine.resume ();
     assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/me/favorites") >= 1));
+    window.destroy ();
+}
+
+private void test_guest_progress_requires_choice () {
+    var f = new WindowSessionFixture ();
+    assert (f.library.save_position (42, 1, 21.7, "guest"));
+    var window = f.show_window ();
+    auth_sidebar (window).select_row (auth_row (window));
+    drive_dialog_login (find_auth_dialog ());
+    assert (spin_until (() => find_alert_dialog (window) != null));
+    var dialog = find_alert_dialog (window);
+    assert (dialog.body.contains ("Local watch progress"));
+    assert (f.engine.awaiting_import);
+    GLib.Signal.emit_by_name (dialog, "response", "cancel");
+    dialog.close ();
+    assert (spin_until (() => find_alert_dialog (window) == null));
+    f.engine.flush_timecodes ();
+    assert (f.engine.queue_size == 0 && f.engine.last_sync == 0);
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
+    var restored = new Kitsune.SyncEngine (f.client, f.library, f.queue);
+    restored.set_user_id (7);
+    assert (restored.awaiting_import);
+    restored.close ();
+    button_by_tooltip (window, "Sync now").clicked ();
+    assert (spin_until (() => find_alert_dialog (window) != null));
+    GLib.Signal.emit_by_name (find_alert_dialog (window), "response", "merge");
+    assert (spin_until (() => !f.engine.awaiting_import && f.engine.queue_size == 0 &&
+        f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 1));
+    assert (f.library.positions.get_position (42, 1) == 21.7);
     window.destroy ();
 }
 
@@ -1840,6 +2500,189 @@ private void test_login_merge_response_after_logout_or_close_is_inert () {
     spin_until (() => false, 50);
     assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
     assert (critical_count == 0);
+}
+
+private void test_restored_token_keeps_unowned_guest_edits (bool cached) {
+    var f = new WindowSessionFixture ();
+    if (cached) {
+        try {
+            var checkpoint = f.library.paths.data_dir.get_child ("sync_snapshot.json");
+            var snapshot = """{"version":1,"uid":7,"last_full":1234,"favorites":{},"collections":{}}""";
+            checkpoint.replace_contents (snapshot.data, null, false, GLib.FileCreateFlags.NONE, null);
+        } catch (GLib.Error error) {
+            assert_not_reached ();
+        }
+    }
+    f.store.value = "restored-token";
+    f.store.delay_next_load = true;
+    bool done = false;
+    f.session.initialize.begin ((source, result) => {
+        f.session.initialize.end (result);
+        done = true;
+    });
+    var window = f.show_window ();
+    assert (!f.transport.account_pending && !f.session.is_logged_in);
+    assert (f.library.set_membership ("favorites", 1, true));
+    assert (f.library.save_position (42, 1, 21.7, "guest"));
+    f.store.release_load ();
+    assert (spin_until (() => done));
+    window.restore_session ();
+    assert (spin_until (() => find_alert_dialog (window) != null));
+    var dialog = find_alert_dialog (window);
+    assert (dialog.heading == "Sync data");
+    GLib.Signal.emit_by_name (dialog, "response", "cancel");
+    dialog.close ();
+    f.engine.flush_timecodes ();
+    assert (f.engine.queue_size == 0 && !f.engine.is_syncing);
+    assert (f.engine.awaiting_import && f.library.is_favorited (1));
+    assert (f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 0);
+
+    // Explicit consent is remembered, including when a checkpoint from
+    // this UID survived the loss of the owner setting.
+    assert (spin_until (() => find_alert_dialog (window) == null));
+    auth_sidebar (window).select_row (auth_row (window));
+    button_by_tooltip (window, "Sync now").clicked ();
+    assert (spin_until (() => find_alert_dialog (window) != null));
+    dialog = find_alert_dialog (window);
+    GLib.Signal.emit_by_name (dialog, "response", "merge");
+    dialog.close ();
+    assert (spin_until (() => !f.engine.awaiting_import && f.engine.queue_size == 0 &&
+        f.endpoints.count_path ("POST", "/accounts/users/me/views/timecodes") == 1));
+    window.destroy ();
+    var saved = new Kitsune.SyncEngine (f.client, f.library, f.queue);
+    saved.set_user_id (7);
+    assert (!saved.awaiting_import && saved.last_full > 0);
+    saved.close ();
+    f.endpoints.favorites_json = "[1]";
+    window = f.show_window ();
+    assert (spin_until (() => f.engine.last_light > 0));
+    assert (!f.engine.awaiting_import && find_alert_dialog (window) == null);
+    window.destroy ();
+}
+
+private void test_first_sync_after_counts_recovery (bool offline) {
+    var f = new WindowSessionFixture ();
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
+    assert (spin_until (() => f.endpoints.catalog_requests == 1 && f.transport.scheduler.active == 0));
+    if (offline) {
+        f.endpoints.fail_counts_transport = true;
+    } else {
+        f.endpoints.favorites_status = 429;
+    }
+    f.login_direct ();
+    if (offline) {
+        assert (spin_until (() => f.transport.offline));
+        f.endpoints.fail_counts_transport = false;
+        var catalog = find_descendant (window, typeof (Kitsune.CatalogView)) as Kitsune.CatalogView;
+        catalog.retry ();
+    } else {
+        assert (spin_until (() => f.transport.retry_after_seconds > 0));
+    }
+    assert (spin_until (() => scheduler.starts == 1 && f.engine.last_full > 0));
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/history") == 1);
+    assert (f.endpoints.non_get_count () == 1);
+    window.destroy ();
+}
+
+private void test_stale_profile_confirmation (bool logout) {
+    var f = new WindowSessionFixture ();
+    var window = f.show_window ();
+    f.login_direct ();
+    assert (spin_until (() => f.engine.last_full > 0 && !f.engine.is_syncing));
+    var profile = find_descendant (window, typeof (Kitsune.ProfileView)) as Kitsune.ProfileView;
+    assert (profile != null);
+    var button = logout ? button_by_label (profile, "Log out") : button_by_tooltip (profile, "Clear local data");
+    assert (button != null && button.sensitive);
+    button.clicked ();
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    f.endpoints.profile_json = """{"id":8,"login":"other","nickname":"Other"}""";
+    f.login_direct ();
+    assert (spin_until (() => f.engine.last_full > 0 && !f.engine.is_syncing));
+    assert (f.session.user != null && f.session.user.id == 8);
+    f.engine.pause ();
+    assert (f.library.set_membership ("favorites", 42, true));
+    assert (f.engine.queue_size == 1);
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
+    assert (!f.engine.is_syncing && !f.transport.account_pending);
+    assert (f.session.is_logged_in && f.library.is_favorited (42) && f.engine.queue_size == 1);
+    window.destroy ();
+}
+
+private void test_locked_keyring_local_logout (bool change_owner) {
+    var f = new WindowSessionFixture ();
+    f.settings.set_int ("last-user-id", 7);
+    f.store.fail_load = true;
+    assert (f.library.set_membership ("favorites", 1, true));
+    f.initialize_session ();
+    assert (f.transport.account_pending && !f.session.is_logged_in && f.session.credentials_unavailable);
+    var window = f.show_window ();
+    auth_sidebar (window).select_row (auth_row (window));
+    var auth = find_auth_dialog ();
+    var logout = button_by_label (auth, "Log out");
+    assert (logout != null);
+    logout.clicked ();
+    var dialog = find_alert_dialog (window);
+    assert (dialog != null && dialog.heading == "Log Out?");
+    GLib.Signal.emit_by_name (dialog, "response", "cancel");
+    dialog.close ();
+    assert (spin_until (() => find_alert_dialog (window) == null));
+    assert (f.settings.get_int ("last-user-id") == 7 && f.library.is_favorited (1));
+    logout.clicked ();
+    dialog = find_alert_dialog (window);
+    assert (dialog != null);
+    if (change_owner) {
+        f.endpoints.profile_json = """{"id":8,"login":"other","nickname":"Other"}""";
+        f.login_direct ();
+        assert (spin_until (() => f.engine.last_full > 0 && !f.engine.is_syncing));
+        assert (f.session.user != null && f.session.user.id == 8);
+        f.engine.pause ();
+        assert (f.library.set_membership ("favorites", 42, true));
+    }
+    GLib.Signal.emit_by_name (dialog, "response", "confirm");
+    dialog.close ();
+    if (change_owner) {
+        assert (f.session.is_logged_in && f.library.is_favorited (42) && f.engine.queue_size == 1);
+    } else {
+        assert (spin_until (() => !f.transport.account_pending && find_auth_dialog () == null));
+        assert (f.settings.get_int ("last-user-id") == 0 && !f.library.is_favorited (1));
+        assert (f.library.set_membership ("favorites", 2, true) && f.engine.queue_size == 0);
+        assert (f.endpoints.non_get_count () == 0);
+    }
+    window.destroy ();
+}
+
+private void test_stale_import_response () {
+    var f = new WindowSessionFixture ();
+    Adw.AlertDialog original;
+    var window = fresh_login_merge_dialog (f, out original);
+    f.endpoints.profile_json = """{"id":8,"login":"other","nickname":"Other"}""";
+    f.endpoints.favorites_json = "[]";
+    f.endpoints.collections_json = "[]";
+    f.login_direct ();
+    assert (spin_until (() => f.session.user.id == 8 && f.engine.last_full > 0 && !f.engine.is_syncing));
+    assert (f.library.set_membership ("favorites", 42, true));
+    GLib.Signal.emit_by_name (original, "response", "server");
+    assert (!f.engine.is_syncing);
+    assert (f.library.is_favorited (42));
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/history") == 1);
+    window.destroy ();
+}
+
+private void test_deferred_first_sync_cancelled_on_logout () {
+    var f = new WindowSessionFixture ();
+    var scheduler = new ManualPeriodicSyncScheduler ();
+    var window = f.show_window (scheduler);
+    f.endpoints.favorites_status = 429;
+    f.login_direct ();
+    assert (spin_until (() => f.transport.retry_after_seconds > 0));
+    f.session.logout.begin ();
+    assert (spin_until (() => !f.session.is_logged_in && f.transport.retry_after_seconds == 0));
+    assert (!f.engine.is_syncing);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/views/timecodes") == 0);
+    assert (scheduler.starts == 0);
+    window.destroy ();
 }
 
 private void test_restored_token_validates_with_quiet_prefer_server () {
@@ -1918,6 +2761,204 @@ private void test_restored_token_retries_after_transport_recovery_and_drains_que
     window.destroy ();
 }
 
+private const string PROFILE_PATH = "/accounts/users/me/profile";
+
+private Kitsune.Window start_restored_profile (WindowSessionFixture f, uint status) {
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.initialize_session ();
+    f.endpoints.profile_status = status;
+    var window = f.show_window ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", PROFILE_PATH) == 1 &&
+        f.transport.scheduler.active == 0));
+    assert (!f.transport.offline && !f.session.is_expired && f.transport.account_pending);
+    assert (!f.engine.can_dispatch && f.session.user == null);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 0);
+    return window;
+}
+
+private void test_restored_token_retries_temporary_failure (uint status) {
+    var f = new WindowSessionFixture ();
+    var window = start_restored_profile (f, status);
+    if (status == 429) {
+        assert (f.transport.retry_after_seconds > 0);
+    }
+    f.endpoints.profile_status = 200;
+    // Application.initialize and the window may both ask for restoration.
+    // Neither another call nor a network hint bypasses the pending delay.
+    window.restore_session ();
+    window.restore_session ();
+    GLib.Signal.emit_by_name (f.transport, "network-ok");
+    spin_until (() => false, 150);
+    assert (f.endpoints.count_path ("GET", PROFILE_PATH) == 1);
+    assert (spin_until (() => f.session.user != null && f.engine.last_full > 0, 4000));
+    assert (f.endpoints.count_path ("GET", PROFILE_PATH) == 2);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 1);
+    assert (f.endpoints.non_get_count () == 0);
+    assert (f.engine.can_dispatch && !f.transport.account_pending);
+    assert (auth_row (window).title == "Fox");
+    window.destroy ();
+}
+
+private void test_restored_retry_cancelled_on_window_destroy () {
+    var f = new WindowSessionFixture ();
+    Kitsune.Window? window = start_restored_profile (f, 503);
+    var reference = GLib.WeakRef (window);
+    window.destroy ();
+    window = null;
+    assert (spin_until (() => reference.get () == null));
+    f.endpoints.profile_status = 200;
+    spin_until (() => false, 1250);
+    assert (f.session.user == null && f.endpoints.count_path ("GET", PROFILE_PATH) == 1);
+}
+
+private void test_restored_retry_cancelled_on_token_change () {
+    var f = new WindowSessionFixture ();
+    var window = start_restored_profile (f, 429);
+    f.endpoints.profile_status = 200;
+    f.transport.token = "replaced-token";
+    assert (spin_until (() => f.transport.retry_after_seconds == 0));
+    spin_until (() => false, 150);
+    assert (f.session.user == null && f.endpoints.count_path ("GET", PROFILE_PATH) == 1);
+    window.destroy ();
+}
+
+private void test_restored_retry_cancelled_on_logout () {
+    var f = new WindowSessionFixture ();
+    var window = start_restored_profile (f, 503);
+    f.endpoints.profile_status = 200;
+    f.session.logout.begin ();
+    assert (spin_until (() => !f.session.is_logged_in));
+    spin_until (() => false, 1250);
+    assert (f.session.user == null && f.endpoints.count_path ("GET", PROFILE_PATH) == 1);
+    assert (f.endpoints.count_path ("POST", "/accounts/users/auth/logout") == 1);
+    window.destroy ();
+}
+
+private void test_restored_retry_superseded_by_login () {
+    var f = new WindowSessionFixture ();
+    var window = start_restored_profile (f, 503);
+    f.endpoints.profile_status = 200;
+    f.endpoints.hold_login = true;
+    bool signed_in = false;
+    f.session.login_with_credentials.begin ("fox", "pw", null, (source, result) => {
+        try {
+            f.session.login_with_credentials.end (result);
+            signed_in = true;
+        } catch (GLib.Error error) {
+            assert_not_reached ();
+        }
+    });
+    assert (spin_until (() => f.endpoints.count_path ("POST", "/accounts/users/auth/login") == 1));
+    // The old credential is still present until login returns. Its pending
+    // profile GET must not unlock that session under the new login.
+    spin_until (() => false, 1250);
+    assert (f.session.user == null && f.endpoints.count_path ("GET", PROFILE_PATH) == 1);
+    f.endpoints.release_login ();
+    assert (spin_until (() => signed_in && f.engine.last_full > 0));
+    assert (f.endpoints.count_path ("GET", PROFILE_PATH) == 2);
+    assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 2);
+    window.destroy ();
+}
+
+private void test_restored_validation_cancelled_on_window_destroy () {
+    var f = new WindowSessionFixture ();
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.initialize_session ();
+    f.endpoints.hold_profile = true;
+    Kitsune.Window? window = f.show_window ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", PROFILE_PATH) == 1));
+    var reference = GLib.WeakRef (window);
+    window.destroy ();
+    window = null;
+    assert (spin_until (() => reference.get () == null));
+    assert (spin_until (() => f.transport.scheduler.active == 0, 1000));
+    f.endpoints.release_profiles ();
+    spin_until (() => false, 100);
+    assert (f.session.user == null && f.transport.account_pending);
+    assert (f.engine.last_full == 0);
+}
+
+private void test_double_initialize_preserves_validation () {
+    var f = new WindowSessionFixture ();
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.store.delay_next_load = true;
+    bool first_done = false;
+    f.session.initialize.begin ((source, result) => {
+        f.session.initialize.end (result);
+        first_done = true;
+    });
+    f.store.value = "current-token";
+    f.initialize_session ();
+    f.endpoints.profile_json = """{"id":8,"login":"other","nickname":"Other"}""";
+    f.endpoints.hold_profile = true;
+    var window = f.show_window ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", PROFILE_PATH) == 1));
+    uint64 token_generation = f.transport.token_generation;
+    f.store.release_load ();
+    assert (spin_until (() => first_done));
+    window.restore_session ();
+    f.endpoints.release_profiles ();
+    assert (f.transport.token_generation == token_generation && f.transport.token == "current-token");
+    assert (spin_until (() => f.session.user != null && f.engine.last_full > 0));
+    assert (f.session.user.id == 8 && f.settings.get_int ("last-user-id") == 8);
+    assert (f.endpoints.count_path ("GET", PROFILE_PATH) == 1);
+    window.destroy ();
+}
+
+private void test_delayed_load_cannot_revive_old_session (bool logout) {
+    var f = new WindowSessionFixture ();
+    f.store.value = "obsolete-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.store.delay_next_load = true;
+    bool first_done = false;
+    f.session.initialize.begin ((source, result) => {
+        f.session.initialize.end (result);
+        first_done = true;
+    });
+    var window = f.show_window ();
+    assert (f.transport.account_pending && !f.session.is_logged_in);
+    if (logout) {
+        bool done = false;
+        f.session.logout.begin (null, (source, result) => {
+            f.session.logout.end (result);
+            done = true;
+        });
+        assert (spin_until (() => done));
+    } else {
+        f.store.value = null;
+        f.initialize_session ();
+    }
+    f.store.release_load ();
+    assert (spin_until (() => first_done));
+    window.restore_session ();
+    spin_until (() => false, 100);
+    assert (f.transport.token == null && !f.session.is_logged_in && f.session.user == null);
+    assert (f.transport.account_pending == !logout);
+    assert (f.settings.get_int ("last-user-id") == (logout ? 0 : 7));
+    assert (f.endpoints.count_path ("GET", PROFILE_PATH) == 0);
+    window.destroy ();
+}
+
+private void test_restored_pull_releases_window () {
+    var f = new WindowSessionFixture ();
+    f.store.value = "restored-token";
+    f.settings.set_int ("last-user-id", 7);
+    f.initialize_session ();
+    f.endpoints.hold_favorites = true;
+    Kitsune.Window? window = f.show_window ();
+    assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 1));
+    var reference = GLib.WeakRef (window);
+    window.destroy ();
+    window = null;
+    assert (spin_until (() => reference.get () == null, 1000));
+    f.endpoints.hold_favorites = false;
+    f.endpoints.release_favorites ();
+    assert (spin_until (() => !f.engine.is_syncing));
+}
+
 private void test_restored_token_network_ok_does_not_duplicate_withheld_validation () {
     critical_count = 0;
     var f = new WindowSessionFixture ();
@@ -1965,6 +3006,9 @@ private void test_expired_restored_token_is_not_retried_on_network_ok () {
     spin_until (() => false, 100);
     assert (f.endpoints.count_path ("GET", "/accounts/users/me/profile") == 1);
     assert (f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") == 0);
+    window.restore_session ();
+    spin_until (() => false, 1100);
+    assert (f.endpoints.count_path ("GET", PROFILE_PATH) == 1);
     assert (f.session.is_expired && expired_banner (window).revealed);
     assert (critical_count == 0);
     window.destroy ();
@@ -2032,8 +3076,10 @@ private void test_idle_scan_schedule_gates_debounce_and_dispose () {
     assert (scheduler.fire (false));
     assert (library.scan_store.get_last_scan_time () == NOW + 86400.0);
 
+    var reference = GLib.WeakRef (window);
     window.destroy ();
-    window.dispose ();
+    window = null;
+    assert (spin_until (() => reference.get () == null));
     assert (scheduler.stops == 1);
     clock.value = NOW + 2 * 86400.0;
     assert (!scheduler.fire_late (false));
@@ -2118,8 +3164,10 @@ private void test_periodic_sync_dispose_blocks_late_tick () {
     assert (spin_until (() => scheduler.starts == 1));
     int baseline = f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids");
 
+    var reference = GLib.WeakRef (window);
     window.destroy ();
-    window.dispose ();
+    window = null;
+    assert (spin_until (() => reference.get () == null));
     assert (scheduler.stops == 1);
     assert (!scheduler.fire_late ());
     spin_until (() => false, 50);
@@ -2491,13 +3539,14 @@ private void test_backoff_sync_does_not_loop_drain () {
     f.endpoints.fail_mutations = false;
 
     int complete_count = 0;
-    f.engine.sync_complete.connect ((success) => { complete_count++; });
+    ulong complete_handler = f.engine.sync_complete.connect ((success) => { complete_count++; });
     var window = f.show_window ();
     assert (spin_until (() => f.endpoints.count_path ("GET", "/accounts/users/me/favorites/ids") >= 1));
     int baseline = complete_count;
     spin_until (() => false, 300);
     // At most the pull's own completion; no idle-drain feedback chain.
     assert (complete_count <= baseline + 1);
+    f.engine.disconnect (complete_handler);
     // The backoff op is not dispatched early nor reset by idle drains.
     assert (f.endpoints.count_path ("POST", "/accounts/users/me/favorites") == 1);
     assert (f.engine.queue_size == 1);
@@ -2864,11 +3913,15 @@ private void test_preferences_presenter_retains_single_dialog_and_action () {
     window.show_preferences ();
     var second = find_preferences_dialog (window);
     assert (second != null && second != first);
+    var first_reference = GLib.WeakRef (first);
+    first = null;
+    assert (spin_until (() => first_reference.get () == null));
     var second_reference = GLib.WeakRef (second);
+    var window_reference = GLib.WeakRef (window);
     window.destroy ();
-    window.dispose ();
     window = null;
     second = null;
+    assert (spin_until (() => window_reference.get () == null));
     assert (spin_until (() => second_reference.get () == null));
     assert (critical_count == 0);
 }
@@ -3088,29 +4141,55 @@ private void test_filter_genres_stale_cache_survives_offline_refresh () {
         && dialog.get_filters ().genre_ids[0] == 11);
     assert (critical_count == 0);
     window.destroy ();
+    endpoints.server.remove_handler ("/anime/genres");
 }
 
-public int main (string[] args) {
+private void test_close_releases_session_and_writer () {
+    WindowSessionFixture? f = new WindowSessionFixture ();
+    var session = GLib.WeakRef (f.session);
+    var sync = GLib.WeakRef (f.engine);
+    var library = GLib.WeakRef (f.library);
+    var transport = GLib.WeakRef (f.transport);
+    f.session.close ();
+    f.engine.close ();
+    assert (!f.library.writer.allows_synced_writes ());
+    assert (!f.library.toggle_favorite (42));
+    assert (!f.library.is_favorited (42));
+    f.transport.close ();
+    f = null;
+    spin_until (() => false, 100);
+    Test.message ("owner=%s engine=%s library=%s transport=%s",
+        (session.get () != null).to_string (), (sync.get () != null).to_string (),
+        (library.get () != null).to_string (), (transport.get () != null).to_string ());
+    assert (session.get () == null && sync.get () == null && library.get () == null && transport.get () == null);
+}
+
+public int run_tests (string[] args) {
     Test.init (ref args);
-    GLib.Log.set_always_fatal (0);
     GLib.Log.set_default_handler (count_critical);
-    string? display = GLib.Environment.get_variable ("DISPLAY");
-    string? media_dir = GLib.Environment.get_variable ("KITSUNE_TEST_MEDIA_DIR");
-    GLib.Environment.set_variable ("GSETTINGS_BACKEND", "memory", true);
-    GLib.Environment.set_variable ("GTK_A11Y", "none", true);
-    var dbus = new GLib.TestDBus (GLib.TestDBusFlags.NONE);
-    dbus.up ();
-    if (display != null) {
-        GLib.Environment.set_variable ("DISPLAY", display, true);
-    }
-    if (media_dir != null) {
-        GLib.Environment.set_variable ("KITSUNE_TEST_MEDIA_DIR", media_dir, true);
-    }
     Gtk.init ();
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
 
+    Test.add_func ("/window/close-releases-session", test_close_releases_session_and_writer);
+    Test.add_func ("/window/development-style", test_development_window_style);
     Test.add_func ("/window/navigation", test_catalog_release_related_and_back_navigation);
+    Test.add_func ("/window/watchers/release", () => { test_watchers_wait_for_release (0); });
+    Test.add_func ("/window/watchers/related", () => { test_watchers_wait_for_release (1); });
+    Test.add_func ("/window/watchers/comments", () => { test_watchers_wait_for_release (2); });
+    Test.add_func ("/window/watchers/rating", () => { test_watchers_wait_for_release (3); });
+    Test.add_func ("/window/watchers/failed-refresh", () => { test_watchers_wait_for_release (0, true); });
+    Test.add_func ("/window/watchers/failed-comments", () => { test_watchers_wait_for_release (2, true); });
+    Test.add_func ("/window/watchers/session-refresh", () => { test_watchers_session_refresh_while_waiting (); });
+    Test.add_func ("/window/watchers/verification", () => { test_watchers_session_refresh_while_waiting (true); });
+    Test.add_func ("/window/watchers/navigation", test_watchers_follow_visible_page);
+    Test.add_func ("/window/watchers/refresh", test_watchers_refresh_while_waiting);
+    Test.add_func ("/window/watchers/offline", test_watchers_hidden_page_and_offline);
+    Test.add_func ("/window/release-rating-login", test_release_rating_login_opens_auth_dialog);
+    Test.add_func ("/window/rating-match/back", () => { test_rating_match_back (); });
+    Test.add_func ("/window/rating-match/confirmation", () => { test_rating_match_back (true); });
+    Test.add_func ("/window/rating-match/home", () => { test_rating_match_abandoned (true); });
+    Test.add_func ("/window/rating-match/session", () => { test_rating_match_abandoned (false); });
     Test.add_func ("/window/home", test_home_returns_to_main_navigation);
     Test.add_func ("/window/offline-retry", test_offline_banner_retry_reloads_catalog);
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);
@@ -3125,11 +4204,14 @@ public int main (string[] args) {
     Test.add_func ("/window/play-episode-push-and-stop", test_play_episode_push_and_stop);
     Test.add_func ("/window/unrelated-pop-keeps-player-active", test_unrelated_pop_keeps_player_active);
     Test.add_func ("/window/adult-gate", test_adult_gate);
+    Test.add_func ("/window/destroy-with-pending-adult-gate", test_destroy_with_pending_adult_gate);
+    Test.add_func ("/window/destroy-with-pending-merge-choice", test_destroy_with_pending_merge_choice);
     Test.add_func ("/window/storage-recovery", test_storage_warning_banner_and_explicit_recovery);
     Test.add_func ("/window/storage-recovery-queue-index-drain", test_storage_recovers_queue_and_index_and_resumes_drain);
     Test.add_func ("/window/storage-recovery-rebuild-failure", test_storage_recovery_rebuild_failure_stays_visible);
     Test.add_func ("/window/storage-recovery-unknown-version", test_storage_recovery_preserves_unknown_queue_version);
     Test.add_func ("/window/suggest-toast", test_suggest_toast_moves_collection);
+    Test.add_func ("/window/suggest-toast-stale", test_suggest_toast_ignores_changed_collection);
     Test.add_func ("/window/sync-error-toast-throttled", test_sync_error_toast_throttled);
     Test.add_func ("/window/auth-rows-sync", test_auth_rows_keep_presentations_in_sync);
     Test.add_func ("/window/auth-avatar-generation", test_auth_rows_load_avatar_and_ignore_late_previous_account);
@@ -3138,11 +4220,33 @@ public int main (string[] args) {
     Test.add_func ("/window/login-keep-local", test_login_keep_local_uses_prefer_local);
     Test.add_func ("/window/login-keep-server", test_login_keep_server_resets_local_before_pull);
     Test.add_func ("/window/login-merge-cancel", test_login_merge_cancel_is_inert_and_releases_dialog);
-    Test.add_func ("/window/login-merge-count-failure", test_login_merge_count_failure_falls_back_to_merge);
+    Test.add_func ("/window/login-merge-count-failure", test_login_merge_count_failure_asks_before_upload);
+    Test.add_func ("/window/restored-unknown-owner", () => { test_restored_token_keeps_unowned_guest_edits (false); });
+    Test.add_func ("/window/restored-unknown-owner-cached", () => { test_restored_token_keeps_unowned_guest_edits (true); });
+    Test.add_func ("/window/login-counts-rate-limit", () => { test_first_sync_after_counts_recovery (false); });
+    Test.add_func ("/window/login-counts-offline", () => { test_first_sync_after_counts_recovery (true); });
+    Test.add_func ("/window/stale-logout", () => { test_stale_profile_confirmation (true); });
+    Test.add_func ("/window/stale-reset", () => { test_stale_profile_confirmation (false); });
+    Test.add_func ("/window/locked-logout", () => { test_locked_keyring_local_logout (false); });
+    Test.add_func ("/window/locked-login", () => { test_locked_keyring_local_logout (true); });
+    Test.add_func ("/window/stale-import", test_stale_import_response);
+    Test.add_func ("/window/login-rate-limit-logout", test_deferred_first_sync_cancelled_on_logout);
+    Test.add_func ("/window/guest-progress-choice", test_guest_progress_requires_choice);
     Test.add_func ("/window/login-merge-late-response", test_login_merge_response_after_logout_or_close_is_inert);
     Test.add_func ("/window/login-profile-network-ok-no-restored-pull", test_fresh_login_profile_network_ok_does_not_start_restored_pull);
     Test.add_func ("/window/restored-prefer-server", test_restored_token_validates_with_quiet_prefer_server);
     Test.add_func ("/window/restored-network-recovery", test_restored_token_retries_after_transport_recovery_and_drains_queue);
+    Test.add_func ("/window/restored-rate-limit", () => { test_restored_token_retries_temporary_failure (429); });
+    Test.add_func ("/window/restored-server-error", () => { test_restored_token_retries_temporary_failure (503); });
+    Test.add_func ("/window/restored-destroy", test_restored_retry_cancelled_on_window_destroy);
+    Test.add_func ("/window/restored-token-change", test_restored_retry_cancelled_on_token_change);
+    Test.add_func ("/window/restored-logout", test_restored_retry_cancelled_on_logout);
+    Test.add_func ("/window/restored-login", test_restored_retry_superseded_by_login);
+    Test.add_func ("/window/restored-destroy-active", test_restored_validation_cancelled_on_window_destroy);
+    Test.add_func ("/window/restored-double-initialize", test_double_initialize_preserves_validation);
+    Test.add_func ("/window/restored-load-logout", () => { test_delayed_load_cannot_revive_old_session (true); });
+    Test.add_func ("/window/restored-load-missing", () => { test_delayed_load_cannot_revive_old_session (false); });
+    Test.add_func ("/window/restored-pull-destroy", test_restored_pull_releases_window);
     Test.add_func ("/window/restored-network-no-duplicate", test_restored_token_network_ok_does_not_duplicate_withheld_validation);
     Test.add_func ("/window/restored-expired-no-retry", test_expired_restored_token_is_not_retried_on_network_ok);
     Test.add_func ("/window/idle-scan-schedule-gates-debounce-dispose", test_idle_scan_schedule_gates_debounce_and_dispose);

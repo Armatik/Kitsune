@@ -79,6 +79,19 @@ namespace Kitsune {
         }
     }
 
+    // The parsed graph belongs to the main context. Workers that index
+    // releases receive only the immutable byte buffer, including for a GET
+    // shared by a release page, a search result and a background import.
+    internal class ReleaseDocument : Object {
+        internal Json.Node root;
+        internal Bytes bytes;
+
+        internal ReleaseDocument (Json.Node root, Bytes bytes) {
+            this.root = root;
+            this.bytes = bytes;
+        }
+    }
+
     public class ReleaseName : Object {
         public string main { get; set; default = ""; }
         public string? english { get; set; }
@@ -249,7 +262,17 @@ namespace Kitsune {
     public class Episode : Object {
         public string id { get; set; default = ""; }
         public string? name { get; set; }
-        public double ordinal { get; set; }
+        // Episode zero is a valid coordinate. Sparse history entries may
+        // omit the number entirely and must not overwrite that episode.
+        private double ordinal_value;
+        private bool has_ordinal;
+        public double ordinal {
+            get { return ordinal_value; }
+            set { ordinal_value = value; has_ordinal = true; }
+        }
+        internal bool has_indexable_ordinal {
+            get { return has_ordinal && ordinal.is_finite () && ordinal >= 0; }
+        }
         public string? hls_480 { get; set; }
         public string? hls_720 { get; set; }
         public string? hls_1080 { get; set; }
@@ -266,7 +289,10 @@ namespace Kitsune {
             var object = JsonUtils.require_object (root);
             id = JsonUtils.string_member (object, "id");
             name = JsonUtils.nullable_string_member (object, "name");
-            ordinal = JsonUtils.double_member (object, "ordinal");
+            double? number = JsonUtils.nullable_double_member (object, "ordinal");
+            if (number != null) {
+                ordinal = number;
+            }
             hls_480 = JsonUtils.nullable_string_member (object, "hls_480");
             hls_720 = JsonUtils.nullable_string_member (object, "hls_720");
             hls_1080 = JsonUtils.nullable_string_member (object, "hls_1080");
@@ -305,7 +331,9 @@ namespace Kitsune {
             var object = new Json.Object ();
             object.set_string_member ("id", id);
             JsonUtils.set_nullable_string (object, "name", name);
-            object.set_double_member ("ordinal", ordinal);
+            if (has_ordinal) {
+                object.set_double_member ("ordinal", ordinal);
+            }
             JsonUtils.set_nullable_string (object, "hls_480", hls_480);
             JsonUtils.set_nullable_string (object, "hls_720", hls_720);
             JsonUtils.set_nullable_string (object, "hls_1080", hls_1080);
@@ -343,6 +371,9 @@ namespace Kitsune {
         public int? episodes_total;
         public bool is_ongoing { get; set; }
         public string publish_day { get; set; default = ""; }
+        public ReleaseRating? rating { get; set; }
+        public int comments_count { get; set; }
+        public bool is_comments_closed { get; set; }
         public Genre[] genres;
         public Episode[] episodes;
         public Member[] members;
@@ -386,6 +417,12 @@ namespace Kitsune {
             is_ongoing = JsonUtils.bool_member (object, "is_ongoing");
             var day_object = JsonUtils.object_member (object, "publish_day");
             publish_day = day_object == null ? JsonUtils.string_member (object, "publish_day") : JsonUtils.string_member (day_object, "description");
+            var rating_object = JsonUtils.object_member (object, "rating");
+            if (rating_object != null) {
+                rating = new ReleaseRating.from_json (JsonUtils.node_from_object (rating_object));
+            }
+            comments_count = JsonUtils.int_member (object, "comments_count");
+            is_comments_closed = JsonUtils.bool_member (object, "is_comments_closed");
 
             var genre_array = JsonUtils.array_member (object, "genres");
             Genre[] parsed_genres = {};
@@ -466,6 +503,13 @@ namespace Kitsune {
             JsonUtils.set_nullable_int (object, "episodes_total", episodes_total);
             object.set_boolean_member ("is_ongoing", is_ongoing);
             object.set_string_member ("publish_day", publish_day);
+            if (rating == null) {
+                object.set_null_member ("rating");
+            } else {
+                object.set_member ("rating", rating.to_json ());
+            }
+            object.set_int_member ("comments_count", comments_count);
+            object.set_boolean_member ("is_comments_closed", is_comments_closed);
             var genre_array = new Json.Array ();
             foreach (var genre in genres) {
                 genre_array.add_element (genre.to_json ());
