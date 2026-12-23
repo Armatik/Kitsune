@@ -20,12 +20,24 @@ namespace Kitsune {
         private Gdk.Texture? laptop;
         private Gdk.Texture? phone;
         private string kind;
+        private Cancellable? pending_assets;
 
         internal HomeArtwork (ImageLoader loader, string image, string kind, Cancellable cancel) {
             this.kind = kind;
             add_css_class ("home-image");
             can_target = false;
-            load.begin (this, loader, image, kind, cancel);
+            if (kind == "release") {
+                load.begin (this, loader, image, cancel);
+            } else {
+                pending_assets = cancel;
+                map.connect (load_assets);
+            }
+        }
+
+        private void load_assets () {
+            if (pending_assets == null || pending_assets.is_cancelled ()) return;
+            load.begin (this, null, "", pending_assets);
+            pending_assets = null;
         }
 
         private static async Gdk.Texture asset (string name, Cancellable cancel) throws Error {
@@ -33,19 +45,19 @@ namespace Kitsune {
             return yield new ImageDecode (null, bytes).decode (cancel);
         }
 
-        private static async void load (HomeArtwork artwork, ImageLoader loader, string image,
-                                        string kind, Cancellable cancel) {
+        private static async void load (HomeArtwork artwork, ImageLoader? loader, string image,
+                                        Cancellable cancel) {
             Gdk.Texture? picture = null;
             Gdk.Texture? laptop = null;
             Gdk.Texture? phone = null;
             try {
-                if (kind == "platforms") {
+                if (artwork.kind == "platforms") {
                     picture = yield asset ("devices-dusk", cancel);
                     laptop = yield asset ("catalog-dark", cancel);
                     phone = yield asset ("release-mobile-dark", cancel);
-                } else if (kind == "catalog") {
+                } else if (artwork.kind == "catalog") {
                     picture = yield asset ("kitsune-spirit", cancel);
-                } else if (image != "") {
+                } else if (loader != null && image != "") {
                     picture = yield loader.load_with (image, cancel);
                 }
             } catch (Error error) {
@@ -534,8 +546,9 @@ namespace Kitsune {
             int64 now = get_monotonic_time ();
             double delta = (now - last_tick) / 1000000.0;
             last_tick = now;
-            if (swipe.swiping || hovering || (focus_controller.contains_focus && get_root () is Gtk.Window &&
-                    ((Gtk.Window) get_root ()).focus_visible)) {
+            var window = get_root () as Adw.ApplicationWindow;
+            if (swipe.swiping || hovering || window?.visible_dialog != null ||
+                    (focus_controller.contains_focus && window != null && window.focus_visible)) {
                 return Source.CONTINUE;
             }
             var scroll = get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;

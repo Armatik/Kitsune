@@ -424,9 +424,8 @@ namespace Kitsune {
             HomeSlide? revisit = null;
             for (int i = 0; i < recent.length; i++) {
                 var item = recent[i];
-                var summary = library.search_index.summary (item.id);
-                if (summary == null || !profile.allowed (summary)) continue;
                 if (resume != null && item.position > 0) continue;
+                if (item.position == 0 && fresh != null && revisit != null) break;
                 double last = published (item.id);
                 if (item.position == 0) {
                     if (last == item.completed + 1) {
@@ -446,6 +445,8 @@ namespace Kitsune {
                         if (!has_next) continue;
                     }
                 }
+                var summary = library.search_index.summary (item.id);
+                if (summary == null || !profile.allowed (summary)) continue;
                 var data = yield library.release_cache.get_async (item.id, cancel);
                 if (cancel.is_cancelled ()) return;
                 if (data == null) continue;
