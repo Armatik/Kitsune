@@ -15,8 +15,8 @@ namespace Kitsune {
 
         internal void show_play_icon () {
             overlay.add_overlay (new Gtk.Image.from_icon_name ("media-playback-start-symbolic") {
-                valign = Gtk.Align.END, halign = Gtk.Align.END, css_classes = {"osd","circular"},
-                margin_end = 8, margin_bottom = 8, pixel_size = 24
+                valign = Gtk.Align.END, halign = Gtk.Align.END, css_classes = {"home-video-play"},
+                margin_end = 8, margin_bottom = 8, pixel_size = 18, can_target = false
             });
         }
 
@@ -123,9 +123,19 @@ namespace Kitsune {
             var heading = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) {
                 hexpand = true, valign = Gtk.Align.CENTER
             };
-            heading.append (new Gtk.Label (title) {
-                css_classes = {"title-2"}, hexpand = true, xalign = 0, wrap = true
-            });
+            var title_label = new Gtk.Label (title) {
+                css_classes = {"title-2"}, xalign = 0, wrap = true
+            };
+            if (video) {
+                var title_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.START };
+                title_row.append (title_label);
+                title_row.append (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.external-link-symbolic") {
+                    css_classes = {"dim-label"}, pixel_size = 16, tooltip_text = _("Videos open in your browser")
+                });
+                heading.append (title_row);
+            } else {
+                heading.append (title_label);
+            }
             caption = new Gtk.Label (null) { xalign = 0, css_classes = {"dim-label"},
                 visible = false, ellipsize = Pango.EllipsizeMode.END };
             heading.append (caption);

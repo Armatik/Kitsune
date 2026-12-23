@@ -203,7 +203,10 @@ private void home_view () {
             var scroll = widget_for (app, _("New episodes")).get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
             scroll.vadjustment.value = scroll.vadjustment.upper;
             capture (app, "shelves.png");
-            var heading = widget_for (app, _("Videos from the AniLiberty team")).get_parent ();
+            var title = widget_for (app, _("Videos from the AniLiberty team"));
+            var external = title.get_next_sibling () as Gtk.Image;
+            assert (external != null && Gtk.IconTheme.get_for_display (app.get_display ()).has_icon (external.icon_name));
+            var heading = title.get_parent ().get_parent ();
             var rail = heading.get_parent ().get_next_sibling () as Gtk.ScrolledWindow;
             var video = ((Gtk.Viewport) rail.child).child.get_first_child ();
             video.set_state_flags (Gtk.StateFlags.PRELIGHT, false);
@@ -213,6 +216,11 @@ private void home_view () {
             capture_schedule (app, "schedule.png");
             app.set_default_size (390,844);
             capture (app,"phone.png");
+            Graphene.Rect bounds;
+            assert (title.compute_bounds (scroll, out bounds));
+            scroll.vadjustment.value += bounds.origin.y - 20;
+            capture (app, "videos-phone.png");
+            scroll.vadjustment.value = 0;
             capture_schedule (app, "schedule-phone.png");
             var next = (Gtk.Button) widget_for (app, _("Next slide"));
             next.clicked ();

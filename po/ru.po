@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 13:53+0300\n"
+"POT-Creation-Date: 2026-12-23 14:17+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -536,8 +536,8 @@ msgstr "Удалить тег"
 msgid "Main Menu"
 msgstr "Главное меню"
 
-#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:283
-#: src/vala/ui/home-carousel.vala:329 src/vala/ui/home-carousel.vala:385
+#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:285
+#: src/vala/ui/home-carousel.vala:331 src/vala/ui/home-carousel.vala:387
 #: src/vala/ui/navbar-registry.vala:96
 msgid "Catalog"
 msgstr "Каталог"
@@ -555,7 +555,7 @@ msgid "No internet connection. App is working in limited mode."
 msgstr ""
 "Нет подключения к интернету. Приложение работает в ограниченном режиме."
 
-#: src/kitsune/ui/window.blp:279 src/vala/ui/home-view.vala:74
+#: src/kitsune/ui/window.blp:279 src/vala/ui/home-view.vala:89
 #: src/vala/ui/comment-thread.vala:191 src/vala/ui/comments-section.vala:85
 #: src/vala/ui/release-view.vala:1533 src/vala/ui/release-view.vala:1555
 #: src/vala/ui/search-dialog.vala:284 src/vala/ui/widgets/content-grid.vala:129
@@ -1149,55 +1149,55 @@ msgstr "Не удалось открыть ссылку"
 msgid "Nothing matches the current filters"
 msgstr "По текущим фильтрам ничего не найдено"
 
-#: src/vala/ui/home-carousel.vala:233
+#: src/vala/ui/home-carousel.vala:235
 msgid "Other platforms"
 msgstr "Другие платформы"
 
-#: src/vala/ui/home-carousel.vala:234
+#: src/vala/ui/home-carousel.vala:236
 msgid "Kitsune for desktop and mobile"
 msgstr "Kitsune для ПК и телефона"
 
-#: src/vala/ui/home-carousel.vala:235
+#: src/vala/ui/home-carousel.vala:237
 msgid "Linux, Android and macOS"
 msgstr "Linux, Android и macOS"
 
-#: src/vala/ui/home-carousel.vala:236
+#: src/vala/ui/home-carousel.vala:238
 msgid "Visit website"
 msgstr "Перейти на сайт"
 
-#: src/vala/ui/home-carousel.vala:237
+#: src/vala/ui/home-carousel.vala:239
 msgid "Find your anime in Kitsune"
 msgstr "Найдите своё аниме в Kitsune"
 
-#: src/vala/ui/home-carousel.vala:238
+#: src/vala/ui/home-carousel.vala:240
 msgid "Open catalog"
 msgstr "Открыть каталог"
 
-#: src/vala/ui/home-carousel.vala:247
+#: src/vala/ui/home-carousel.vala:249
 msgid "Previous slide"
 msgstr "Предыдущий слайд"
 
-#: src/vala/ui/home-carousel.vala:251
+#: src/vala/ui/home-carousel.vala:253
 msgid "Next slide"
 msgstr "Следующий слайд"
 
-#: src/vala/ui/home-carousel.vala:284 src/vala/ui/home-carousel.vala:388
+#: src/vala/ui/home-carousel.vala:286 src/vala/ui/home-carousel.vala:390
 msgid "Website"
 msgstr "На сайт"
 
-#: src/vala/ui/home-carousel.vala:329
+#: src/vala/ui/home-carousel.vala:331
 msgid "Getting started"
 msgstr "С чего начать"
 
-#: src/vala/ui/home-carousel.vala:331
+#: src/vala/ui/home-carousel.vala:333
 msgid "Start watching to continue here later."
 msgstr "Здесь появятся начатые серии."
 
-#: src/vala/ui/home-carousel.vala:332
+#: src/vala/ui/home-carousel.vala:334
 msgid "Choose a genre or search by title."
 msgstr "Поиск по жанрам и названию."
 
-#: src/vala/ui/home-carousel.vala:421
+#: src/vala/ui/home-carousel.vala:423
 msgid "Hide banner"
 msgstr "Скрыть баннер"
 
@@ -1213,8 +1213,8 @@ msgstr "Вышла новая серия"
 msgid "Return to title"
 msgstr "Вернуться к тайтлу"
 
-#: src/vala/ui/home-library.vala:147 src/vala/ui/home-sections.vala:350
-#: src/vala/ui/home-view.vala:305 src/vala/ui/episode-preview-card.vala:227
+#: src/vala/ui/home-library.vala:147 src/vala/ui/home-sections.vala:378
+#: src/vala/ui/home-view.vala:368 src/vala/ui/episode-preview-card.vala:227
 #: src/vala/ui/player-view.vala:307 src/vala/ui/quick-play-button.vala:28
 #, c-format
 msgid "Episode %s"
@@ -1226,57 +1226,61 @@ msgstr "Серия %s"
 msgid "Remaining: %d min"
 msgstr "Осталось: %d мин"
 
-#: src/vala/ui/home-sections.vala:131
+#: src/vala/ui/home-sections.vala:133
+msgid "Videos open in your browser"
+msgstr "Видео открываются в браузере"
+
+#: src/vala/ui/home-sections.vala:144
 msgid "Previous"
 msgstr "Назад"
 
-#: src/vala/ui/home-sections.vala:134
+#: src/vala/ui/home-sections.vala:147
 msgid "Next"
 msgstr "Вперёд"
 
-#: src/vala/ui/home-sections.vala:255 src/vala/ui/home-sections.vala:430
+#: src/vala/ui/home-sections.vala:277 src/vala/ui/home-sections.vala:458
 msgid "Schedule"
 msgstr "Расписание"
 
-#: src/vala/ui/home-sections.vala:263
+#: src/vala/ui/home-sections.vala:285
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/vala/ui/home-sections.vala:264
+#: src/vala/ui/home-sections.vala:286
 msgid "Today"
 msgstr "Сегодня"
 
-#: src/vala/ui/home-sections.vala:265
+#: src/vala/ui/home-sections.vala:287
 msgid "Tomorrow"
 msgstr "Завтра"
 
-#: src/vala/ui/home-sections.vala:296
+#: src/vala/ui/home-sections.vala:324
 msgid "No schedule available"
 msgstr "Расписание недоступно"
 
-#: src/vala/ui/home-sections.vala:302
+#: src/vala/ui/home-sections.vala:330
 #, c-format
 msgid "All %d"
 msgstr "Все %d"
 
-#: src/vala/ui/home-sections.vala:303 src/vala/ui/home-sections.vala:304
+#: src/vala/ui/home-sections.vala:331 src/vala/ui/home-sections.vala:332
 msgid "No releases scheduled"
 msgstr "На этот день релизов нет"
 
-#: src/vala/ui/home-sections.vala:351
+#: src/vala/ui/home-sections.vala:379
 msgid "Full season"
 msgstr "Полный сезон"
 
-#: src/vala/ui/home-sections.vala:352
+#: src/vala/ui/home-sections.vala:380
 #, c-format
 msgid "Waiting for episode %s"
 msgstr "Ждём серию %s"
 
-#: src/vala/ui/home-sections.vala:353
+#: src/vala/ui/home-sections.vala:381
 msgid "Coming soon"
 msgstr "Скоро"
 
-#: src/vala/ui/home-sections.vala:384 src/vala/ui/release-view.vala:1058
+#: src/vala/ui/home-sections.vala:412 src/vala/ui/release-view.vala:1058
 #: src/vala/ui/release-view.vala:1175
 #, c-format
 msgid "%d episode"
@@ -1285,36 +1289,36 @@ msgstr[0] "%d серия"
 msgstr[1] "%d серии"
 msgstr[2] "%d серий"
 
-#: src/vala/ui/home-view.vala:74
+#: src/vala/ui/home-view.vala:89
 msgid "Some sections could not be loaded."
 msgstr "Не удалось загрузить некоторые разделы."
 
-#: src/vala/ui/home-view.vala:90
+#: src/vala/ui/home-view.vala:105
 msgid "New episodes"
 msgstr "Новые серии"
 
-#: src/vala/ui/home-view.vala:91
+#: src/vala/ui/home-view.vala:106
 msgid "Videos from the AniLiberty team"
 msgstr "Видео от команды AniLiberty"
 
-#: src/vala/ui/home-view.vala:92
+#: src/vala/ui/home-view.vala:107
 msgid "You might like"
 msgstr "Может понравиться"
 
-#: src/vala/ui/home-view.vala:298
+#: src/vala/ui/home-view.vala:361
 #, c-format
 msgid "Based on “%s”"
 msgstr "По тайтлу «%s»"
 
-#: src/vala/ui/home-view.vala:384
+#: src/vala/ui/home-view.vala:475
 msgid "AniLiberty picks"
 msgstr "Выбор AniLiberty"
 
-#: src/vala/ui/home-view.vala:388
+#: src/vala/ui/home-view.vala:479
 msgid "Open title"
 msgstr "Открыть тайтл"
 
-#: src/vala/ui/home-view.vala:454
+#: src/vala/ui/home-view.vala:540
 msgid "Could not load episode"
 msgstr "Не удалось загрузить серию"
 
