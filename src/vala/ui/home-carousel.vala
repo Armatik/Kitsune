@@ -66,6 +66,8 @@ namespace Kitsune {
             }
             float w = get_width ();
             float h = get_height ();
+            // Extend the texture and shade beyond the same rounded clip at fractional scales.
+            const float BLEED = 2;
             if (kind == "platforms") {
                 float height = (w / 2.25f).clamp (h * 0.83f, h * 1.12f);
                 float y = (h - height) / 2;
@@ -77,8 +79,8 @@ namespace Kitsune {
                         w * 0.823f, y + height * 0.437f, w * 0.069f, height * 0.365f));
                 }
             } else {
-                float scale = float.max (w / picture.width, h / picture.height);
-                float x = (w - picture.width * scale) * (kind == "catalog" ? 0.78f : 0.5f);
+                float scale = float.max ((w + 2 * BLEED) / picture.width, (h + 2 * BLEED) / picture.height);
+                float x = -BLEED + (w + 2 * BLEED - picture.width * scale) * (kind == "catalog" ? 0.78f : 0.5f);
                 snapshot.append_texture (picture, Graphene.Rect ().init (
                     x, (h - picture.height * scale) / 2, picture.width * scale, picture.height * scale));
             }
@@ -93,6 +95,7 @@ namespace Kitsune {
         private const string CSS = """
             .home-slide { border-radius: 16px; background: #111932; color: white; }
             .home-slide .shade {
+                min-width: 4px; min-height: 4px; margin: -2px;
                 background: linear-gradient(to top, rgba(10,9,16,0.96), rgba(15,9,9,0.42) 60%, transparent);
             }
             .home-slide.catalog { background: #ffedd5; color: #251f2b; }

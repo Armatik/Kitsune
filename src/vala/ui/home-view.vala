@@ -51,10 +51,14 @@ namespace Kitsune {
             if (!styled) {
                 var provider = new Gtk.CssProvider ();
                 provider.load_from_string ("""
-                    .home-button { padding: 0; border-radius: 0; }
-                    .home-caption { min-height: 2.6em; }
+                    .home-button { padding: 0; border-radius: 12px; }
+                    .home-button.card-hover-cell { padding: 6px; background: none; }
+                    .home-button.home-detail { padding: 12px; }
+                    .home-caption { min-height: 3.9em; }
+                    .home-video-caption { min-height: 2.6em; }
                     .home-art { border-radius: 12px; background: alpha(currentColor,0.07); }
-                    .home-button:hover .home-art { filter: brightness(1.12); }
+                    .home-button:hover .home-art { box-shadow: 0 4px 12px alpha(black,0.16); }
+                    .home-button:active .home-art { box-shadow: none; }
                 """);
                 Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), provider,
                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -73,6 +77,7 @@ namespace Kitsune {
             top.append (carousel);
             agenda = new HomeAgenda (loader);
             agenda.activated.connect (on_action);
+            agenda.play_episode.connect (play);
             top.append (agenda);
             content.append (top);
             latest = shelf (_("New episodes"));

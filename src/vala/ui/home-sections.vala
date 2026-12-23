@@ -5,6 +5,13 @@ namespace Kitsune {
         private Cancellable cancel = new Cancellable ();
         private bool fade;
         private Gtk.Overlay overlay;
+        private Gtk.Picture image;
+
+        internal void fit_poster () {
+            image.content_fit = Gtk.ContentFit.CONTAIN;
+            valign = Gtk.Align.CENTER;
+            set_size_request (90, 126);
+        }
 
         internal void show_play_icon () {
             overlay.add_overlay (new Gtk.Image.from_icon_name ("media-playback-start-symbolic") {
@@ -15,20 +22,33 @@ namespace Kitsune {
 
         internal HomeThumbnail (ImageLoader loader, string? url, string? backup, bool fade = false) {
             this.fade = fade;
-            overflow = Gtk.Overflow.HIDDEN;
-            if (!fade) add_css_class ("home-art");
             hexpand = false;
             overlay = new Gtk.Overlay () { hexpand = true };
             append (overlay);
-            var image = new Gtk.Picture () { content_fit = Gtk.ContentFit.COVER, can_shrink = true };
-            overlay.add_overlay (image);
-            load.begin (loader, url, backup, image, cancel);
+            image = new Gtk.Picture () { content_fit = Gtk.ContentFit.COVER, can_shrink = true };
+            CardAmbilight? lights = null;
+            if (fade) {
+                overlay.add_overlay (image);
+            } else {
+                var glow = new Gtk.Picture () { content_fit = Gtk.ContentFit.COVER };
+                overlay.add_overlay (glow);
+                lights = new CardAmbilight (overlay, image, glow);
+                var surface = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
+                    overflow = Gtk.Overflow.HIDDEN, css_classes = {"home-art","card-hover-glow"}
+                };
+                overlay.add_overlay (surface);
+                image.hexpand = image.vexpand = true;
+                surface.append (image);
+            }
+            load.begin (loader, url, backup, image, lights, cancel);
         }
 
         private static async void load (ImageLoader loader, string? url, string? backup,
-                                        Gtk.Picture picture, Cancellable cancel) {
+                                        Gtk.Picture image, CardAmbilight? lights, Cancellable cancel) {
             var texture = yield loader.load_with_fallback (url, backup, cancel);
-            if (!cancel.is_cancelled ()) picture.paintable = texture;
+            if (cancel.is_cancelled ()) return;
+            if (lights != null) lights.set_paintable (texture);
+            else image.paintable = texture;
         }
 
         public override void snapshot (Gtk.Snapshot snapshot) {
@@ -61,10 +81,18 @@ namespace Kitsune {
         internal double ordinal;
         internal string? url;
         internal HomeThumbnail art;
+        internal Gtk.Label? caption;
+
+        public override bool query_tooltip (int x, int y, bool keyboard, Gtk.Tooltip tip) {
+            if (caption == null || !caption.get_layout ().is_ellipsized ()) return false;
+            tip.set_text (caption.label);
+            return true;
+        }
 
         internal HomeButton (ImageLoader loader, Release? release, string? image, bool fade = false) {
             this.release = release;
-            art = new HomeThumbnail (loader, image, release != null ? release.poster : null, fade);
+            string? backup = release == null ? null : (image == release.poster ? release.poster_preview : release.poster);
+            art = new HomeThumbnail (loader, image, backup, fade);
             add_css_class ("flat");
             add_css_class ("home-button");
         }
@@ -76,8 +104,11 @@ namespace Kitsune {
         private Gtk.ScrolledWindow scroll;
         private int columns;
         private int min_width;
+        private const int SPACING = 2;
+        private const int GAP = 12 + SPACING; // Both sides of the card padding plus strip spacing.
         private uint resize_id;
         private Gtk.Label caption;
+        private Gtk.Scrollbar scrollbar;
         private Gtk.Button prev;
         private Gtk.Button next;
 
@@ -103,24 +134,33 @@ namespace Kitsune {
             caption = new Gtk.Label (null) { xalign = 0, css_classes = {"dim-label"},
                 visible = false, ellipsize = Pango.EllipsizeMode.END };
             append (caption);
-            strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 14);
+            strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, SPACING) { margin_bottom = 4 };
             scroll = new Gtk.ScrolledWindow () {
-                vscrollbar_policy = Gtk.PolicyType.NEVER, hscrollbar_policy = Gtk.PolicyType.AUTOMATIC,
+                vscrollbar_policy = Gtk.PolicyType.NEVER, hscrollbar_policy = Gtk.PolicyType.EXTERNAL,
                 child = strip, propagate_natural_height = true
             };
-            append (scroll);
+            var rail = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            rail.append (scroll);
+            scrollbar = new Gtk.Scrollbar (Gtk.Orientation.HORIZONTAL, scroll.hadjustment);
+            rail.append (scrollbar);
+            append (rail);
             scroll.hadjustment.changed.connect (queue_resize_cards);
             scroll.hadjustment.value_changed.connect (arrows);
         }
 
         private void move (Gtk.Button button) {
             var a = scroll.hadjustment;
-            a.value += (button == next ? 1 : -1) * a.page_size;
+            var first = strip.get_first_child ();
+            if (first == null) return;
+            int pitch = first.get_width () + GAP;
+            double count = double.max (1, Math.floor ((a.page_size + SPACING) / pitch));
+            double page = Math.round (a.value / pitch) + (button == next ? count : -count);
+            a.value = page * pitch;
         }
 
         private void arrows () {
             var a = scroll.hadjustment;
-            prev.visible = next.visible = a.upper > a.page_size + 1;
+            scrollbar.visible = prev.visible = next.visible = a.upper > a.page_size + 1;
             prev.sensitive = a.value > 1;
             next.sensitive = a.value + a.page_size < a.upper - 1;
         }
@@ -144,7 +184,10 @@ namespace Kitsune {
         }
 
         private void resize_cards () {
-            int w = int.max (min_width, ((int) scroll.hadjustment.page_size + 14) / columns - 14);
+            int available = (int) scroll.hadjustment.page_size + SPACING;
+            int count = (available / (min_width + GAP)).clamp (1, columns);
+            int w = int.max (min_width, available / count - GAP);
+            if (count < 3) w = min_width;
             for (var c = strip.get_first_child (); c != null; c = c.get_next_sibling ()) {
                 var card = (HomeButton) c;
                 card.art.set_size_request (w, card.url != null ? w * 9 / 16 : w * 7 / 5);
@@ -160,19 +203,25 @@ namespace Kitsune {
         }
 
         internal void add_card (HomeButton card, string title, string detail = "") {
-            var body = new Gtk.Box (Gtk.Orientation.VERTICAL, 5);
+            var body = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
             body.append (card.art);
-            body.append (new Gtk.Label (title) {
+            var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 1) {
+                css_classes = { detail == "" ? "home-video-caption" : "home-caption" }
+            };
+            card.caption = new Gtk.Label (title) {
                 xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
                 lines = 2, max_width_chars = 1, ellipsize = Pango.EllipsizeMode.END,
-                css_classes = {"heading","home-caption"}, valign = Gtk.Align.START, yalign = 0
-            });
+                css_classes = {"heading"}, valign = Gtk.Align.START, yalign = 0
+            };
+            text.append (card.caption);
             if (detail != "") {
-                body.append (new Gtk.Label (detail) { xalign = 0, css_classes = {"dim-label","caption"} });
+                text.append (new Gtk.Label (detail) { xalign = 0, css_classes = {"dim-label","caption"} });
             }
+            body.append (text);
             card.child = body;
+            card.add_css_class ("card-hover-cell");
             body.valign = Gtk.Align.START;
-            card.tooltip_text = title;
+            card.has_tooltip = true;
             card.clicked.connect (on_clicked);
             strip.append (card);
             visible = true;
@@ -186,6 +235,7 @@ namespace Kitsune {
 
     internal class HomeAgenda : Gtk.Box {
         internal signal void activated (HomeButton button);
+        internal signal void play_episode (int id, double ordinal);
         private ImageLoader loader;
         private HomeSchedule? schedule;
         private HomeLibrary? profile;
@@ -202,7 +252,7 @@ namespace Kitsune {
             header.append (new Gtk.Label (_("Schedule")) {
                 xalign = 0, hexpand = true, css_classes = {"title-2"}
             });
-            all = new Gtk.Button () { css_classes = {"flat","accent"}, visible = false };
+            all = new Gtk.Button () { name = "home-schedule-all", css_classes = {"flat","accent"}, visible = false };
             all.clicked.connect (show_all);
             header.append (all);
             append (header);
@@ -231,6 +281,7 @@ namespace Kitsune {
 
         private void render () {
             if (schedule == null) {
+                if (dialog != null) dialog.close ();
                 all.visible = false;
                 fill (preview, {}, 0, _("No schedule available"));
                 return;
@@ -249,8 +300,12 @@ namespace Kitsune {
                 list.append (new Gtk.Label (empty) { height_request = 78, css_classes = {"dim-label"} });
             }
             for (int i = 0; i < int.min (limit, entries.length); i++) {
-                if (i > 0) list.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
                 var row = entries[i];
+                if (list == full) {
+                    list.append (detail_row (row));
+                    continue;
+                }
+                if (i > 0) list.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
                 var entry = row.entry;
                 var r = entry.release;
                 var button = new HomeButton (loader, r, r.poster_preview, true);
@@ -265,21 +320,89 @@ namespace Kitsune {
                     xalign = 0, lines = 2, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
                     max_width_chars = 1, ellipsize = Pango.EllipsizeMode.END, css_classes = {"heading"}
                 });
-                string status = entry.published > 0 ? _("Episode %s").printf (EpisodeFlows.format_ordinal (entry.published)) :
-                    entry.complete ? _("Full season") : entry.expected > 0 ?
-                    _("Waiting for episode %s").printf (EpisodeFlows.format_ordinal (entry.expected)) : _("Coming soon");
-                if (row.group != "") status += " · " + row.group;
-                if (row.score > 0) status += " · ★ " + row.score.to_string ();
+                string status = episode_status (entry);
+                string personal = membership (row);
+                if (personal != "") status += " · " + personal;
                 text.append (new Gtk.Label (status) { xalign = 0, css_classes = {"caption","dim-label"},
                     ellipsize = Pango.EllipsizeMode.END, max_width_chars = 1 });
                 content.append (text);
                 if (entry.published > 0) content.append (new Gtk.Image.from_icon_name ("media-playback-start-symbolic"));
                 content.margin_end = 12;
                 button.child = content;
-                button.tooltip_text = r.name.main + "\n" + status;
+                button.caption = (Gtk.Label) text.get_first_child ();
+                button.has_tooltip = true;
                 button.clicked.connect (on_clicked);
                 list.append (button);
             }
+        }
+
+        private static string episode_status (HomeEntry entry) {
+            if (entry.published > 0) return _("Episode %s").printf (EpisodeFlows.format_ordinal (entry.published));
+            if (entry.complete) return _("Full season");
+            if (entry.expected > 0) return _("Waiting for episode %s").printf (EpisodeFlows.format_ordinal (entry.expected));
+            return _("Coming soon");
+        }
+
+        private static string membership (HomeRow row) {
+            if (row.score == 0) return row.group;
+            return (row.group == "" ? "" : row.group + " · ") + "★ " + row.score.to_string ();
+        }
+
+        private static Gtk.Label line (string value, string style) {
+            return new Gtk.Label (value) {
+                xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
+                max_width_chars = 1, css_classes = {style}, visible = value != ""
+            };
+        }
+
+        private Gtk.Widget detail_row (HomeRow row) {
+            var entry = row.entry;
+            var release = entry.release;
+            var button = new HomeButton (loader, release, release.poster ?? release.poster_preview);
+            button.art.fit_poster ();
+            button.add_css_class ("home-detail");
+            var content = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 14);
+            content.append (button.art);
+            var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 5) { hexpand = true, valign = Gtk.Align.CENTER };
+            text.append (line (release.name.main, "heading"));
+            text.append (line (episode_status (entry), "accent"));
+            string[] meta = {};
+            if (release.year > 0) meta += release.year.to_string ();
+            if (release.type != "") meta += release.type;
+            if ((release.episodes_total ?? 0) > 0) {
+                meta += GLib.ngettext ("%d episode", "%d episodes", release.episodes_total).printf (release.episodes_total);
+            }
+            text.append (line (string.joinv (" · ", meta), "dim-label"));
+            string[] genres = {};
+            foreach (var genre in release.genres) {
+                if (genres.length == 3) break;
+                if (genre.name != "") genres += genre.name;
+            }
+            text.append (line (string.joinv (" · ", genres), "caption"));
+            text.append (line (membership (row), "heading"));
+            content.append (text);
+            button.child = content;
+            button.clicked.connect (on_clicked);
+            var panel = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+                css_classes = {"card"}, overflow = Gtk.Overflow.HIDDEN
+            };
+            panel.append (button);
+            if (entry.published > 0) {
+                var play = new Gtk.Button.from_icon_name ("media-playback-start-symbolic") {
+                    css_classes = {"circular"}, valign = Gtk.Align.CENTER, margin_end = 12,
+                    tooltip_text = _("Episode %s").printf (EpisodeFlows.format_ordinal (entry.published))
+                };
+                play.set_data<HomeEntry> ("entry", entry);
+                play.clicked.connect (on_play);
+                panel.append (play);
+            }
+            return panel;
+        }
+
+        private void on_play (Gtk.Button play) {
+            var entry = play.get_data<HomeEntry> ("entry");
+            if (dialog != null) dialog.close ();
+            play_episode (entry.release.id, entry.published);
         }
 
         private void on_clicked (Gtk.Button button) {
@@ -289,10 +412,13 @@ namespace Kitsune {
 
         private void show_all () {
             if (dialog != null) return;
-            dialog = new Adw.Dialog () { title = _("Schedule"), content_width = 460, content_height = 500 };
+            dialog = new Adw.Dialog () {
+                title = _("Schedule") + " · " + days.get_toggle (days.active).label,
+                content_width = 580, content_height = 680
+            };
             var toolbar = new Adw.ToolbarView ();
             toolbar.add_top_bar (new Adw.HeaderBar ());
-            full = rows ();
+            full = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             full.margin_start = full.margin_end = full.margin_bottom = 12;
             toolbar.content = new Gtk.ScrolledWindow () { child = full, hscrollbar_policy = Gtk.PolicyType.NEVER };
             dialog.child = toolbar;

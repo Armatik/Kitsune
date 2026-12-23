@@ -2,7 +2,7 @@
 
 private Gtk.Widget? widget_for (Gtk.Widget widget, string text) {
     if (widget is Gtk.Label && ((Gtk.Label) widget).label == text) return widget;
-    if (widget is Gtk.Button && widget.tooltip_text == text) return widget;
+    if (widget is Gtk.Button && (widget.tooltip_text == text || widget.name == text)) return widget;
     for (var c = widget.get_first_child (); c != null; c = c.get_next_sibling ()) {
         var match = widget_for (c, text);
         if (match != null) return match;
@@ -62,10 +62,19 @@ private class HomeFixture : Object {
         if (root != null) body = read (Path.get_basename (path) + ".json");
         else if (path == "/anime/schedule/now") {
             body = """{"yesterday":[],"today":[{"release":{"id":2,"name":{"main":"B"}}},
-                {"release":{"id":3,"name":{"main":"A"}}},{"release":{"id":4,"name":{"main":"C"}}},
+                {"release":{"id":3,"name":{"main":"A"}}},{"release":{"id":4,"name":{"main":"C"},"year":2024,"genres":[{"name":"Drama"}]},
+                "published_release_episode":{"ordinal":7}},
                 {"release":{"id":5,"name":{"main":"D"}}}],"tomorrow":[]}""";
         } else if (path == "/anime/releases/latest") body = "[" + release + "]";
         else if (path == "/anime/releases/42") body = release;
+        else if (path == "/anime/releases/4") {
+            body = """{"id":4,"name":{"main":"C"},"episodes":[{"ordinal":7,"id":"e7","hls_720":"https://example.org/7.m3u8"}]}""";
+        }
+        else if (path == "/anime/releases/recommended") {
+            body = """[{"id":11,"name":{"main":"Short"},"year":2018},
+                {"id":12,"name":{"main":"A longer title wrapping onto the next line"},"year":2019},
+                {"id":13,"name":{"main":"Another title"},"year":2020}]""";
+        }
         message.set_status (200, null);
         message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
     }
@@ -81,6 +90,35 @@ private void capture (Gtk.Widget window, string name) {
     var texture = renderer.render_texture (snapshot.to_node (), null);
     assert (texture.save_to_png (Path.build_filename (Environment.get_variable ("KITSUNE_HOME_FIXTURES"),name)));
     renderer.unrealize ();
+}
+
+private void capture_schedule (Adw.ApplicationWindow window, string name) {
+    var all = widget_for (window, "home-schedule-all") as Gtk.Button;
+    if (all == null || !all.visible) return;
+    all.clicked ();
+    var dialog = window.visible_dialog;
+    capture (window, name);
+    dialog.close ();
+    assert (wait_for (() => !dialog.get_mapped ()));
+}
+
+private void assert_shelf_layout (Gtk.Widget view) {
+    assert (wait_for (() => {
+        var label = widget_for (view, "2019");
+        return label != null && label.get_height () > 0;
+    }));
+    var detail = widget_for (view, "2019");
+    var scroll = (Gtk.ScrolledWindow) detail.get_ancestor (typeof (Gtk.ScrolledWindow));
+    var bar = scroll.get_next_sibling () as Gtk.Scrollbar;
+    assert (bar != null && bar.visible && bar.adjustment == scroll.hadjustment);
+    Graphene.Rect bounds;
+    assert (detail.compute_bounds (scroll, out bounds));
+    assert (bounds.origin.y + bounds.size.height <= scroll.get_height ());
+    var title = widget_for (view, "Short");
+    assert (title.get_next_sibling () == widget_for (view, "2018"));
+    assert (title.get_parent ().get_type () == typeof (Gtk.Box));
+    assert (title.get_next_sibling ().compute_bounds (title, out bounds));
+    assert (bounds.origin.y <= title.get_height () + 2);
 }
 
 private void home_view () {
@@ -106,8 +144,14 @@ private void home_view () {
             app.present ();
             assert (wait_for (() => f.requests >= 5));
             capture (app, "wide.png");
+            var scroll = widget_for (app, _("New episodes")).get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+            scroll.vadjustment.value = scroll.vadjustment.upper;
+            capture (app, "shelves.png");
+            scroll.vadjustment.value = 0;
+            capture_schedule (app, "schedule.png");
             app.set_default_size (390,844);
             capture (app,"phone.png");
+            capture_schedule (app, "schedule-phone.png");
             var next = (Gtk.Button) widget_for (app, _("Next slide"));
             next.clicked ();
             capture (app,"promotion.png");
@@ -125,13 +169,30 @@ private void home_view () {
             window.present ();
             assert (wait_for (() => window.get_width () > 0));
             assert (wait_for (() => widget_for (view,"Continue watching") != null && widget_for (view,"All 4  ›") != null));
+            assert_shelf_layout (view);
             assert (widget_for (view,"D") != null && widget_for (view,"C") == null);
             ((Gtk.Button) widget_for (view,"All 4  ›").get_ancestor (typeof (Gtk.Button))).clicked ();
             assert (wait_for (() => window.visible_dialog != null && widget_for (window.visible_dialog,"C") != null));
-            window.visible_dialog.close ();
-            assert (wait_for (() => window.visible_dialog == null));
+            var detail = widget_for (window.visible_dialog, "C").get_ancestor (typeof (Gtk.Button)) as Gtk.Button;
+            assert (detail.has_css_class ("home-detail"));
+            assert (widget_for (detail, "2024") != null && widget_for (detail, "Drama") != null);
+            assert (widget_for (detail, "Episode 7") != null);
+            bool opened = false;
+            view.release_activated.connect ((r) => { opened = r.id == 4; });
+            detail.clicked ();
+            assert (opened && wait_for (() => window.visible_dialog == null));
+            bool scheduled = false;
             bool played = false;
-            view.episode_activated.connect ((r,e) => { played = r.id == 42 && e.ordinal == 1; });
+            view.episode_activated.connect ((r,e) => {
+                scheduled = r.id == 4 && e.ordinal == 7;
+                played = r.id == 42 && e.ordinal == 1;
+            });
+            ((Gtk.Button) widget_for (view, "home-schedule-all")).clicked ();
+            assert (wait_for (() => window.visible_dialog != null));
+            var play = widget_for (window.visible_dialog, "C").get_ancestor (typeof (Gtk.Button)).get_next_sibling () as Gtk.Button;
+            assert (play != null && play.tooltip_text == "Episode 7");
+            play.clicked ();
+            assert (wait_for (() => scheduled && window.visible_dialog == null));
             ((Gtk.Button) widget_for (view,"Episode 1")).clicked ();
             assert (wait_for (() => played));
             assert (window.get_width () == 320);
@@ -186,6 +247,9 @@ public int main (string[] args) {
     Test.init (ref args);
     Adw.init ();
     Kitsune.ValaApplication.register_resources ();
+    var style = new Gtk.CssProvider ();
+    style.load_from_string (Kitsune.ValaApplication.STATIC_CSS);
+    Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
     var locale = Environment.get_variable ("KITSUNE_LOCALEDIR");
     if (locale != null) {
         Intl.bindtextdomain ("kitsune",locale);
