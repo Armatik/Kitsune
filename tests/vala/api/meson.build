@@ -45,3 +45,9 @@ test('vala_realtime_transport', vala_realtime_transport_tests,
   env: vala_test_env,
   timeout: 30,
 )
+
+vala_home_feed_tests = executable('vala-home-feed-tests',
+  'test_home_feed.vala', api_client_test_server_source,
+  dependencies: kitsune_vala_dep,
+)
+test('vala_home_feed', vala_home_feed_tests, env: vala_test_env)

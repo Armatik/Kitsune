@@ -1,5 +1,6 @@
 kitsune_api_sources = files(
   'api-client.vala',
+  'home-feed.vala',
   'api-error.vala',
   'membership-response.vala',
   'api-transport.vala',

@@ -96,6 +96,36 @@ namespace Kitsune {
             return releases;
         }
 
+        private async Json.Node read_home (string path, GLib.Object? cancellable) throws ApiError {
+            var response = yield read_json (path, cancellable, RequestIdentity.ANONYMOUS);
+            return require_body (response.body);
+        }
+
+        public async HomeSchedule get_home_schedule (GLib.Object? cancellable = null) throws ApiError {
+            return HomeFeed.schedule (yield read_home ("/anime/schedule/now", cancellable));
+        }
+
+        public async HomeVideo[] get_home_videos (GLib.Object? cancellable = null) throws ApiError {
+            return HomeFeed.videos (yield read_home ("/media/videos?limit=4", cancellable));
+        }
+
+        public async HomePromotion[] get_home_promotions (GLib.Object? cancellable = null) throws ApiError {
+            return HomeFeed.promotions (yield read_home ("/media/promotions", cancellable));
+        }
+
+        public async Release[] get_home_recommendations (int release_id,
+                                                          GLib.Object? cancellable = null) throws ApiError {
+            var path = "/anime/releases/recommended?limit=8";
+            if (release_id > 0) {
+                path += "&release_id=%d".printf (release_id);
+            }
+            return HomeFeed.releases (yield read_home (path, cancellable));
+        }
+
+        public async Release[] get_home_latest (GLib.Object? cancellable = null) throws ApiError {
+            return HomeFeed.releases (yield read_home ("/anime/releases/latest?limit=12", cancellable));
+        }
+
         public async GLib.List<ProjectMember> get_project_members (GLib.Object? cancellable = null) throws ApiError {
             var response = yield read_json ("/teams/users?include=nickname,sort_order,team,roles",
                 cancellable, RequestIdentity.ANONYMOUS);
