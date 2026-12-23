@@ -87,13 +87,28 @@ namespace Kitsune {
         }
     }
 
+    // Mask the composed slide once. Clipping the picture and shade separately
+    // lets the brighter texture show through their antialiased edges.
+    private class HomeSlideSurface : Gtk.Box {
+        public override void snapshot (Gtk.Snapshot snapshot) {
+            var bounds = Graphene.Rect ().init (0, 0, get_width (), get_height ());
+            snapshot.push_mask (Gsk.MaskMode.ALPHA);
+            snapshot.push_rounded_clip (Gsk.RoundedRect ().init_from_rect (bounds, 16));
+            snapshot.append_color (Gdk.RGBA () { alpha = 1 }, bounds);
+            snapshot.pop ();
+            snapshot.pop ();
+            base.snapshot (snapshot);
+            snapshot.pop ();
+        }
+    }
+
     public class HomeCarousel : Gtk.Box {
         public signal void play (int release_id, double ordinal);
         public signal void open_release (int release_id);
         public signal void catalog_requested ();
 
         private const string CSS = """
-            .home-slide { border-radius: 16px; background: #111932; color: white; }
+            .home-slide { background: #111932; color: white; }
             .home-slide .shade {
                 min-width: 4px; min-height: 4px; margin: -2px;
                 background: linear-gradient(to top, rgba(10,9,16,0.96), rgba(15,9,9,0.42) 60%, transparent);
@@ -281,7 +296,7 @@ namespace Kitsune {
 
         private Gtk.Widget card (HomeSlide item) {
             var frame = new Gtk.Overlay () {
-                overflow = Gtk.Overflow.HIDDEN, css_classes = { "home-slide" }
+                hexpand = true, css_classes = { "home-slide" }
             };
             string kind = item == platforms ? "platforms" : item == catalog ? "catalog" : "release";
             frame.add_css_class (kind);
@@ -344,7 +359,9 @@ namespace Kitsune {
                 close.clicked.connect (dismiss);
                 frame.add_overlay (close);
             }
-            return frame;
+            var surface = new HomeSlideSurface ();
+            surface.append (frame);
+            return surface;
         }
 
         private void dismiss () {
