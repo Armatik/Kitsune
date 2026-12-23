@@ -571,8 +571,7 @@ public class Kitsune.ProfileView : Gtk.Box {
     }
 
     private static void on_settings_site_clicked_cb (Gtk.Button button, ProfileView self) {
-        var launcher = new Gtk.UriLauncher ("https://anilibria.top/app/settings/");
-        launcher.launch.begin (self.get_root () as Gtk.Window, null, null);
+        Browser.open.begin (self, "https://anilibria.top/app/settings/");
     }
 
     private static void on_clear_data_clicked_cb (Gtk.Button button, ProfileView self) {

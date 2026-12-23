@@ -53,6 +53,7 @@ namespace Kitsune {
                 provider.load_from_string ("""
                     .home-button { padding: 0; border-radius: 12px; }
                     .home-button.card-hover-cell { padding: 6px; background: none; }
+                    .home-agenda-preview > .home-button { border-radius: 0; }
                     .home-button.home-detail { padding: 12px; }
                     .agenda-poster { min-width: 90px; min-height: 126px; }
                     .compact-agenda .agenda-poster { min-width: 66px; min-height: 92px; }
@@ -407,15 +408,9 @@ namespace Kitsune {
 
         private void on_action (HomeButton button) {
             if (button.url != null) {
-                launch_video.begin (button.url);
+                Browser.open.begin (this, button.url);
             } else if (button.ordinal > 0) play (button.release.id, button.ordinal);
             else release_activated (button.release);
-        }
-
-        private async void launch_video (string url) {
-            try {
-                yield new Gtk.UriLauncher (url).launch (get_root () as Gtk.Window, null);
-            } catch (Error e) { toast_requested (_("Could not open video")); }
         }
 
         private void play (int id, double ordinal) {

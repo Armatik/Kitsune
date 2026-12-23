@@ -108,6 +108,18 @@ private void capture_schedule (Adw.ApplicationWindow window, string name) {
     assert (wait_for (() => !dialog.get_mapped ()));
 }
 
+private void swipe (Gtk.Widget child, int delta, bool cancel = false) {
+    var area = child.get_ancestor (typeof (Adw.Swipeable));
+    Adw.SwipeTracker tracker;
+    area.get ("tracker", out tracker);
+    assert (tracker.enabled && tracker.orientation == Gtk.Orientation.HORIZONTAL);
+    tracker.prepare (delta > 0 ? Adw.NavigationDirection.FORWARD : Adw.NavigationDirection.BACK);
+    tracker.begin_swipe ();
+    tracker.update_swipe (delta * 0.8);
+    tracker.end_swipe (0, cancel ? 0 : delta);
+    assert (tracker.swipeable.get_progress () == 0);
+}
+
 private void assert_shelf_layout (Gtk.Widget view) {
     assert (wait_for (() => {
         var label = widget_for (view, "2019");
@@ -115,11 +127,11 @@ private void assert_shelf_layout (Gtk.Widget view) {
     }));
     var detail = widget_for (view, "2019");
     var scroll = (Gtk.ScrolledWindow) detail.get_ancestor (typeof (Gtk.ScrolledWindow));
-    var bar = scroll.get_next_sibling () as Gtk.Scrollbar;
-    assert (bar != null && bar.visible && bar.adjustment == scroll.hadjustment);
+    var bar = scroll.get_hscrollbar () as Gtk.Scrollbar;
+    assert (bar != null && scroll.overlay_scrolling && bar.adjustment == scroll.hadjustment);
     Graphene.Rect bounds;
     assert (detail.compute_bounds (scroll, out bounds));
-    assert (bounds.origin.y + bounds.size.height <= scroll.get_height ());
+    assert (bounds.origin.y + bounds.size.height + 16 <= scroll.get_height ());
     var heading = widget_for (view, "You might like").get_parent ();
     var subtitle = heading.get_last_child ();
     assert (subtitle.visible && subtitle.compute_bounds (heading, out bounds));
@@ -162,7 +174,7 @@ private void home_view () {
             scroll.vadjustment.value = scroll.vadjustment.upper;
             capture (app, "shelves.png");
             var heading = widget_for (app, _("Videos from the AniLiberty team")).get_parent ();
-            var rail = heading.get_parent ().get_next_sibling ().get_first_child () as Gtk.ScrolledWindow;
+            var rail = heading.get_parent ().get_next_sibling () as Gtk.ScrolledWindow;
             var video = ((Gtk.Viewport) rail.child).child.get_first_child ();
             video.set_state_flags (Gtk.StateFlags.PRELIGHT, false);
             capture (app, "hover.png");
@@ -199,6 +211,14 @@ private void home_view () {
             assert (wait_for (() => window.get_width () > 0));
             assert (wait_for (() => widget_for (view,"Continue watching") != null && widget_for (view,"All 4  ›") != null));
             assert_shelf_layout (view);
+            swipe (widget_for (view, "D"), 1, true);
+            swipe (widget_for (view, "D"), 1);
+            var empty = widget_for (view, "No releases scheduled");
+            assert (empty != null && widget_for (view, "D") == null);
+            var area = empty.get_ancestor (typeof (Adw.Swipeable)) as Adw.Swipeable;
+            var points = area.get_snap_points ();
+            assert (points.length == 2 && points[0] == -1 && points[1] == 0);
+            swipe (empty, -1);
             assert (widget_for (view,"D") != null && widget_for (view,"C") == null);
             ((Gtk.Button) widget_for (view,"All 4  ›").get_ancestor (typeof (Gtk.Button))).clicked ();
             assert (wait_for (() => window.visible_dialog != null && widget_for (window.visible_dialog,"C") != null));
@@ -273,7 +293,15 @@ private void test_carousel () {
     assert (widget_for (website, "Website") != null);
     carousel.set_narrow (false);
     assert (widget_for (website.child, "Visit website") != null);
-    ((Gtk.Button) widget_for (carousel, "Next slide")).clicked ();
+    var cards = website.get_ancestor (typeof (Gtk.Stack)) as Gtk.Stack;
+    swipe (cards, 1, true);
+    assert (cards.visible_child_name == "0");
+    swipe (cards, -1);
+    assert (cards.visible_child_name == "2");
+    swipe (cards, 1);
+    assert (cards.visible_child_name == "0");
+    swipe (cards, 1);
+    assert (cards.visible_child_name == "1");
     ((Gtk.Button) widget_for (carousel, "Hide banner")).clicked ();
     assert (prefs.get_boolean ("home-hide-platforms") && !prefs.get_boolean ("home-hide-catalog"));
     ((Gtk.Button) widget_for (carousel, "Next slide")).clicked ();

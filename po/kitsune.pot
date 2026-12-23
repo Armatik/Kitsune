@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 13:49+0300\n"
+"POT-Creation-Date: 2026-12-23 13:53+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -98,7 +98,7 @@ msgstr ""
 
 #. A locked keyring prevents opening the profile. The saved
 #. account still owns this library until an explicit sign-out.
-#: src/kitsune/ui/profile_view.blp:221 src/vala/ui/auth-dialog.vala:78
+#: src/kitsune/ui/profile_view.blp:221 src/vala/ui/auth-dialog.vala:82
 msgid "Log out"
 msgstr ""
 
@@ -530,8 +530,8 @@ msgstr ""
 msgid "Main Menu"
 msgstr ""
 
-#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:280
-#: src/vala/ui/home-carousel.vala:326 src/vala/ui/home-carousel.vala:381
+#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:283
+#: src/vala/ui/home-carousel.vala:329 src/vala/ui/home-carousel.vala:385
 #: src/vala/ui/navbar-registry.vala:96
 msgid "Catalog"
 msgstr ""
@@ -548,7 +548,7 @@ msgstr ""
 msgid "No internet connection. App is working in limited mode."
 msgstr ""
 
-#: src/kitsune/ui/window.blp:279 src/vala/ui/home-view.vala:73
+#: src/kitsune/ui/window.blp:279 src/vala/ui/home-view.vala:74
 #: src/vala/ui/comment-thread.vala:191 src/vala/ui/comments-section.vala:85
 #: src/vala/ui/release-view.vala:1533 src/vala/ui/release-view.vala:1555
 #: src/vala/ui/search-dialog.vala:284 src/vala/ui/widgets/content-grid.vala:129
@@ -642,7 +642,7 @@ msgstr ""
 msgid "Collection sync paused. The server returned inconsistent data."
 msgstr ""
 
-#: src/vala/ui/profile-view.vala:457 src/vala/ui/auth-dialog.vala:231
+#: src/vala/ui/profile-view.vala:457 src/vala/ui/auth-dialog.vala:235
 msgid "The server is temporarily unavailable"
 msgstr ""
 
@@ -674,7 +674,7 @@ msgstr ""
 msgid "Request timed out"
 msgstr ""
 
-#: src/vala/ui/profile-view.vala:493 src/vala/ui/auth-dialog.vala:229
+#: src/vala/ui/profile-view.vala:493 src/vala/ui/auth-dialog.vala:233
 msgid "No connection to server"
 msgstr ""
 
@@ -686,11 +686,11 @@ msgstr ""
 msgid "Sync failed"
 msgstr ""
 
-#: src/vala/ui/profile-view.vala:584
+#: src/vala/ui/profile-view.vala:583
 msgid "Clear Local Data?"
 msgstr ""
 
-#: src/vala/ui/profile-view.vala:585
+#: src/vala/ui/profile-view.vala:584
 msgid ""
 "Watch progress and list memberships (favorites, collections) will be removed "
 "from this device. Custom tags, image cache and your account are kept. Synced "
@@ -830,50 +830,50 @@ msgstr ""
 msgid "Libadwaita client for watching anime from AniLiberty"
 msgstr ""
 
-#: src/vala/application.vala:126
+#: src/vala/application.vala:127
 msgid "Telegram Channel"
 msgstr ""
 
-#: src/vala/application.vala:128
+#: src/vala/application.vala:129
 msgid "AniLiberty Website"
 msgstr ""
 
-#: src/vala/application.vala:131
+#: src/vala/application.vala:132
 msgid "Support AniLiberty"
 msgstr ""
 
-#: src/vala/application.vala:132
+#: src/vala/application.vala:133
 msgid "Technical support"
 msgstr ""
 
-#: src/vala/application.vala:135
+#: src/vala/application.vala:136
 msgid "AniLiberty team"
 msgstr ""
 
-#: src/vala/application.vala:136
+#: src/vala/application.vala:137
 msgid "More about the team"
 msgstr ""
 
-#: src/vala/application.vala:138
+#: src/vala/application.vala:139
 msgid "AniLiberty content"
 msgstr ""
 
-#: src/vala/application.vala:139
+#: src/vala/application.vala:140
 msgid ""
 "Kitsune is an unofficial client. Its software license does not cover the "
 "videos, artwork or descriptions provided through AniLiberty. AniLiberty "
 "makes these materials available for private viewing at home only."
 msgstr ""
 
-#: src/vala/application.vala:254
+#: src/vala/application.vala:261
 msgid "Local account cleanup is incomplete. Check your storage."
 msgstr ""
 
-#: src/vala/application.vala:256
+#: src/vala/application.vala:263
 msgid "Could not unlock the saved session. Sign in again to sync."
 msgstr ""
 
-#: src/vala/application.vala:258
+#: src/vala/application.vala:265
 msgid "Sign in again to access your saved library."
 msgstr ""
 
@@ -1073,92 +1073,100 @@ msgstr ""
 msgid "Don't warn again and show 18+ posters"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:168 src/vala/ui/auth-dialog.vala:227
+#: src/vala/ui/auth-dialog.vala:172 src/vala/ui/auth-dialog.vala:231
 msgid "Fill in all fields"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:215
+#: src/vala/ui/auth-dialog.vala:219
 msgid "Could not save session securely"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:217 src/vala/ui/auth-dialog.vala:290
+#: src/vala/ui/auth-dialog.vala:221 src/vala/ui/auth-dialog.vala:294
 msgid "The sign-in code has expired. Request a new one."
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:219
+#: src/vala/ui/auth-dialog.vala:223
 msgid "Could not finish sign-in on this device"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:221
+#: src/vala/ui/auth-dialog.vala:225
 msgid "Too many requests. Try again later."
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:223
+#: src/vala/ui/auth-dialog.vala:227
 msgid "Wrong login or password"
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:233
+#: src/vala/ui/auth-dialog.vala:237
 msgid "Could not sign in. Please try again."
 msgstr ""
 
-#: src/vala/ui/auth-dialog.vala:319
+#: src/vala/ui/auth-dialog.vala:323
 #, c-format
 msgid "Remaining: <span font_family=\"monospace\">%d:%02d</span>"
+msgstr ""
+
+#: src/vala/ui/browser.vala:15
+msgid "Opened in browser"
+msgstr ""
+
+#: src/vala/ui/browser.vala:15
+msgid "Could not open link"
 msgstr ""
 
 #: src/vala/ui/catalog-view.vala:490
 msgid "Nothing matches the current filters"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:232
+#: src/vala/ui/home-carousel.vala:233
 msgid "Other platforms"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:233
+#: src/vala/ui/home-carousel.vala:234
 msgid "Kitsune for desktop and mobile"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:234
+#: src/vala/ui/home-carousel.vala:235
 msgid "Linux, Android and macOS"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:235
+#: src/vala/ui/home-carousel.vala:236
 msgid "Visit website"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:236
+#: src/vala/ui/home-carousel.vala:237
 msgid "Find your anime in Kitsune"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:237
+#: src/vala/ui/home-carousel.vala:238
 msgid "Open catalog"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:246
+#: src/vala/ui/home-carousel.vala:247
 msgid "Previous slide"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:250
+#: src/vala/ui/home-carousel.vala:251
 msgid "Next slide"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:281 src/vala/ui/home-carousel.vala:384
+#: src/vala/ui/home-carousel.vala:284 src/vala/ui/home-carousel.vala:388
 msgid "Website"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:326
+#: src/vala/ui/home-carousel.vala:329
 msgid "Getting started"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:328
+#: src/vala/ui/home-carousel.vala:331
 msgid "Start watching to continue here later."
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:329
+#: src/vala/ui/home-carousel.vala:332
 msgid "Choose a genre or search by title."
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:417
+#: src/vala/ui/home-carousel.vala:421
 msgid "Hide banner"
 msgstr ""
 
@@ -1174,8 +1182,8 @@ msgstr ""
 msgid "Return to title"
 msgstr ""
 
-#: src/vala/ui/home-library.vala:147 src/vala/ui/home-sections.vala:347
-#: src/vala/ui/home-view.vala:304 src/vala/ui/episode-preview-card.vala:227
+#: src/vala/ui/home-library.vala:147 src/vala/ui/home-sections.vala:350
+#: src/vala/ui/home-view.vala:305 src/vala/ui/episode-preview-card.vala:227
 #: src/vala/ui/player-view.vala:307 src/vala/ui/quick-play-button.vala:28
 #, c-format
 msgid "Episode %s"
@@ -1187,57 +1195,57 @@ msgstr ""
 msgid "Remaining: %d min"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:132
+#: src/vala/ui/home-sections.vala:131
 msgid "Previous"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:135
+#: src/vala/ui/home-sections.vala:134
 msgid "Next"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:259 src/vala/ui/home-sections.vala:427
+#: src/vala/ui/home-sections.vala:255 src/vala/ui/home-sections.vala:430
 msgid "Schedule"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:267
+#: src/vala/ui/home-sections.vala:263
 msgid "Yesterday"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:268
+#: src/vala/ui/home-sections.vala:264
 msgid "Today"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:269
+#: src/vala/ui/home-sections.vala:265
 msgid "Tomorrow"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:293
+#: src/vala/ui/home-sections.vala:296
 msgid "No schedule available"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:299
+#: src/vala/ui/home-sections.vala:302
 #, c-format
 msgid "All %d"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:300 src/vala/ui/home-sections.vala:301
+#: src/vala/ui/home-sections.vala:303 src/vala/ui/home-sections.vala:304
 msgid "No releases scheduled"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:348
+#: src/vala/ui/home-sections.vala:351
 msgid "Full season"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:349
+#: src/vala/ui/home-sections.vala:352
 #, c-format
 msgid "Waiting for episode %s"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:350
+#: src/vala/ui/home-sections.vala:353
 msgid "Coming soon"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:381 src/vala/ui/release-view.vala:1058
+#: src/vala/ui/home-sections.vala:384 src/vala/ui/release-view.vala:1058
 #: src/vala/ui/release-view.vala:1175
 #, c-format
 msgid "%d episode"
@@ -1245,40 +1253,36 @@ msgid_plural "%d episodes"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/vala/ui/home-view.vala:73
+#: src/vala/ui/home-view.vala:74
 msgid "Some sections could not be loaded."
 msgstr ""
 
-#: src/vala/ui/home-view.vala:89
+#: src/vala/ui/home-view.vala:90
 msgid "New episodes"
 msgstr ""
 
-#: src/vala/ui/home-view.vala:90
+#: src/vala/ui/home-view.vala:91
 msgid "Videos from the AniLiberty team"
 msgstr ""
 
-#: src/vala/ui/home-view.vala:91
+#: src/vala/ui/home-view.vala:92
 msgid "You might like"
 msgstr ""
 
-#: src/vala/ui/home-view.vala:297
+#: src/vala/ui/home-view.vala:298
 #, c-format
 msgid "Based on “%s”"
 msgstr ""
 
-#: src/vala/ui/home-view.vala:383
+#: src/vala/ui/home-view.vala:384
 msgid "AniLiberty picks"
 msgstr ""
 
-#: src/vala/ui/home-view.vala:387
+#: src/vala/ui/home-view.vala:388
 msgid "Open title"
 msgstr ""
 
-#: src/vala/ui/home-view.vala:418
-msgid "Could not open video"
-msgstr ""
-
-#: src/vala/ui/home-view.vala:459
+#: src/vala/ui/home-view.vala:454
 msgid "Could not load episode"
 msgstr ""
 

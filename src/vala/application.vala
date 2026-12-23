@@ -123,6 +123,7 @@ public class Kitsune.ValaApplication : Adw.Application {
             issue_url = "https://altlinux.space/armatik/Kitsune/issues",
             comments = _("Libadwaita client for watching anime from AniLiberty")
         };
+        dialog.activate_link.connect (on_about_link);
         dialog.add_link (_("Telegram Channel"), "https://t.me/kitsune_linux");
         dialog.add_acknowledgement_section ("AniLiberty", {
             _("AniLiberty Website") + " https://aniliberty.top",
@@ -145,6 +146,12 @@ public class Kitsune.ValaApplication : Adw.Application {
         }
         dialog.closed.connect (on_about_closed);
         dialog.present (active_window ?? main_window);
+    }
+
+    private bool on_about_link (Adw.AboutDialog dialog, string uri) {
+        if (!uri.has_prefix ("https://") && !uri.has_prefix ("http://")) return false;
+        Browser.open.begin (dialog.child ?? dialog, uri);
+        return true;
     }
 
     private async void load_project_members () {

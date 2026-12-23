@@ -109,7 +109,6 @@ namespace Kitsune {
         private const int GAP = 12 + SPACING; // Both sides of the card padding plus strip spacing.
         private uint resize_id;
         private Gtk.Label caption;
-        private Gtk.Scrollbar scrollbar;
         private Gtk.Button prev;
         private Gtk.Button next;
 
@@ -140,17 +139,13 @@ namespace Kitsune {
             header.append (next);
             append (header);
             strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, SPACING) {
-                margin_top = GUTTER, margin_start = GUTTER, margin_end = GUTTER, margin_bottom = 4
+                margin_top = GUTTER, margin_start = GUTTER, margin_end = GUTTER, margin_bottom = 16
             };
             scroll = new Gtk.ScrolledWindow () {
-                vscrollbar_policy = Gtk.PolicyType.NEVER, hscrollbar_policy = Gtk.PolicyType.EXTERNAL,
+                vscrollbar_policy = Gtk.PolicyType.NEVER, hscrollbar_policy = Gtk.PolicyType.AUTOMATIC,
                 child = strip, propagate_natural_height = true, css_classes = {"home-rail"}
             };
-            var rail = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            rail.append (scroll);
-            scrollbar = new Gtk.Scrollbar (Gtk.Orientation.HORIZONTAL, scroll.hadjustment);
-            rail.append (scrollbar);
-            append (rail);
+            append (scroll);
             scroll.hadjustment.changed.connect (queue_resize_cards);
             scroll.hadjustment.value_changed.connect (arrows);
         }
@@ -167,7 +162,7 @@ namespace Kitsune {
 
         private void arrows () {
             var a = scroll.hadjustment;
-            scrollbar.visible = prev.visible = next.visible = a.upper > a.page_size + 1;
+            prev.visible = next.visible = a.upper > a.page_size + 1;
             prev.sensitive = a.value > 1;
             next.sensitive = a.value + a.page_size < a.upper - 1;
         }
@@ -247,6 +242,7 @@ namespace Kitsune {
         private HomeSchedule? schedule;
         private HomeLibrary? profile;
         private Gtk.Box preview;
+        private HomeSwipeBox swipe;
         private Gtk.Button all;
         private Adw.ToggleGroup days;
         private Adw.Dialog? dialog;
@@ -271,12 +267,18 @@ namespace Kitsune {
             days.notify["active"].connect (render);
             append (days);
             preview = rows ();
-            append (preview);
+            swipe = new HomeSwipeBox (preview);
+            swipe.stepped.connect (change_day);
+            append (swipe);
+        }
+
+        private void change_day (int delta) {
+            days.active = (uint) ((int) days.active + delta).clamp (0, 2);
         }
 
         private static Gtk.Box rows () {
             return new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
-                css_classes = {"card"}, overflow = Gtk.Overflow.HIDDEN, valign = Gtk.Align.START
+                css_classes = {"card", "home-agenda-preview"}, overflow = Gtk.Overflow.HIDDEN, valign = Gtk.Align.START
             };
         }
 
@@ -287,6 +289,7 @@ namespace Kitsune {
         }
 
         private void render () {
+            swipe.set_steps (schedule != null && days.active > 0, schedule != null && days.active < 2);
             if (schedule == null) {
                 if (dialog != null) dialog.close ();
                 all.visible = false;

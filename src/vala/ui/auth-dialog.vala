@@ -38,6 +38,8 @@ public class Kitsune.AuthDialog : Adw.Dialog {
     [GtkChild] private unowned Gtk.Picture hero_picture;
     [GtkChild] private unowned Gtk.Entry login_entry;
     [GtkChild] private unowned Gtk.PasswordEntry password_entry;
+    [GtkChild] private unowned Gtk.LinkButton register_link;
+    [GtkChild] private unowned Gtk.LinkButton forgot_link;
     [GtkChild] private unowned Gtk.Button login_button;
     [GtkChild] private unowned Gtk.Button otp_button;
     [GtkChild] private unowned Gtk.Stack otp_stack;
@@ -70,6 +72,8 @@ public class Kitsune.AuthDialog : Adw.Dialog {
             template_callbacks_bound = true;
         }
         Object ();
+        register_link.activate_link.connect (open_link);
+        forgot_link.activate_link.connect (open_link);
         this.session = session;
         this.image_loader = image_loader;
         if (session.can_sign_out_locally) {
@@ -379,6 +383,11 @@ public class Kitsune.AuthDialog : Adw.Dialog {
         }
         otp_polling = false;
         otp_code = null;
+    }
+
+    private bool open_link (Gtk.LinkButton link) {
+        Browser.open.begin (link, link.uri);
+        return true;
     }
 
     private void show_toast (string message) {

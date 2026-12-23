@@ -197,6 +197,7 @@ namespace Kitsune {
         private GLib.Settings? prefs;
         private Gtk.Stack titles;
         private Gtk.Stack cards;
+        private HomeSwipeBox swipe;
         private Gtk.Box strips;
         private Gtk.Box controls;
         private HomeSlide[] slides = {};
@@ -260,7 +261,9 @@ namespace Kitsune {
                 transition_type = Gtk.StackTransitionType.CROSSFADE,
                 transition_duration = 440, height_request = 286
             };
-            append (cards);
+            swipe = new HomeSwipeBox (cards);
+            swipe.stepped.connect (step);
+            append (swipe);
             controls.visible = false;
             var motion = new Gtk.EventControllerMotion ();
             motion.enter.connect (on_enter);
@@ -351,6 +354,7 @@ namespace Kitsune {
                 strips.append (strip);
             }
             controls.visible = strips.visible = slides.length > 1;
+            swipe.set_steps (slides.length > 1, slides.length > 1);
             select_index (target);
             sync_animation ();
         }
@@ -443,8 +447,7 @@ namespace Kitsune {
         private void activate_current () {
             var slide = slides[current];
             if (slide == platforms) {
-                new Gtk.UriLauncher ("https://kitsune.armatik.net/downloads.html").launch.begin (
-                    get_root () as Gtk.Window, null);
+                Browser.open.begin (this, "https://kitsune.armatik.net/downloads.html");
             } else if (slide == catalog) {
                 catalog_requested ();
             } else if (slide.ordinal > 0) {
@@ -465,12 +468,16 @@ namespace Kitsune {
             }
         }
 
+        private void step (int delta) {
+            select_index ((current + slides.length + delta) % slides.length);
+        }
+
         private void go_previous () {
-            select_index ((current + slides.length - 1) % slides.length);
+            step (-1);
         }
 
         private void go_next () {
-            select_index ((current + 1) % slides.length);
+            step (1);
         }
 
         private void select_index (int idx) {
@@ -525,7 +532,7 @@ namespace Kitsune {
             int64 now = get_monotonic_time ();
             double delta = (now - last_tick) / 1000000.0;
             last_tick = now;
-            if (hovering || (focus_controller.contains_focus && get_root () is Gtk.Window &&
+            if (swipe.swiping || hovering || (focus_controller.contains_focus && get_root () is Gtk.Window &&
                     ((Gtk.Window) get_root ()).focus_visible)) {
                 return Source.CONTINUE;
             }
