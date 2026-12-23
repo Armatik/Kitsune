@@ -55,6 +55,7 @@ src/vala/ui/player-view.vala
 src/vala/ui/preferences-window.vala
 src/vala/ui/release-rating-section.vala
 src/vala/ui/release-view.vala
+src/vala/ui/quick-play-button.vala
 src/vala/ui/search-dialog.vala
 src/vala/ui/storage-usage.vala
 src/vala/ui/tag-popover.vala

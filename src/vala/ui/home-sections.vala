@@ -10,7 +10,7 @@ namespace Kitsune {
         internal void fit_poster () {
             image.content_fit = Gtk.ContentFit.CONTAIN;
             valign = Gtk.Align.CENTER;
-            set_size_request (90, 126);
+            add_css_class ("agenda-poster");
         }
 
         internal void show_play_icon () {
@@ -104,7 +104,8 @@ namespace Kitsune {
         private Gtk.ScrolledWindow scroll;
         private int columns;
         private int min_width;
-        private const int SPACING = 2;
+        private const int GUTTER = 16;
+        private const int SPACING = GUTTER;
         private const int GAP = 12 + SPACING; // Both sides of the card padding plus strip spacing.
         private uint resize_id;
         private Gtk.Label caption;
@@ -134,10 +135,12 @@ namespace Kitsune {
             caption = new Gtk.Label (null) { xalign = 0, css_classes = {"dim-label"},
                 visible = false, ellipsize = Pango.EllipsizeMode.END };
             append (caption);
-            strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, SPACING) { margin_bottom = 4 };
+            strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, SPACING) {
+                margin_top = GUTTER, margin_start = GUTTER, margin_end = GUTTER, margin_bottom = 4
+            };
             scroll = new Gtk.ScrolledWindow () {
                 vscrollbar_policy = Gtk.PolicyType.NEVER, hscrollbar_policy = Gtk.PolicyType.EXTERNAL,
-                child = strip, propagate_natural_height = true
+                child = strip, propagate_natural_height = true, css_classes = {"home-rail"}
             };
             var rail = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             rail.append (scroll);
@@ -153,7 +156,7 @@ namespace Kitsune {
             var first = strip.get_first_child ();
             if (first == null) return;
             int pitch = first.get_width () + GAP;
-            double count = double.max (1, Math.floor ((a.page_size + SPACING) / pitch));
+            double count = double.max (1, Math.floor ((a.page_size - 2 * GUTTER + SPACING) / pitch));
             double page = Math.round (a.value / pitch) + (button == next ? count : -count);
             a.value = page * pitch;
         }
@@ -184,7 +187,7 @@ namespace Kitsune {
         }
 
         private void resize_cards () {
-            int available = (int) scroll.hadjustment.page_size + SPACING;
+            int available = (int) scroll.hadjustment.page_size - 2 * GUTTER + SPACING;
             int count = (available / (min_width + GAP)).clamp (1, columns);
             int w = int.max (min_width, available / count - GAP);
             if (count < 3) w = min_width;
@@ -361,11 +364,12 @@ namespace Kitsune {
             var button = new HomeButton (loader, release, release.poster ?? release.poster_preview);
             button.art.fit_poster ();
             button.add_css_class ("home-detail");
-            var content = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 14);
+            var content = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             content.append (button.art);
             var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 5) { hexpand = true, valign = Gtk.Align.CENTER };
             text.append (line (release.name.main, "heading"));
-            text.append (line (episode_status (entry), "accent"));
+            bool playable = entry.published > 0 && row.position >= 0;
+            if (!playable) text.append (line (episode_status (entry), "accent"));
             string[] meta = {};
             if (release.year > 0) meta += release.year.to_string ();
             if (release.type != "") meta += release.type;
@@ -379,19 +383,22 @@ namespace Kitsune {
                 if (genre.name != "") genres += genre.name;
             }
             text.append (line (string.joinv (" · ", genres), "caption"));
-            text.append (line (membership (row), "heading"));
+            text.append (line (row.group, "heading"));
             content.append (text);
+            if (release.rating != null && release.rating.votes > 0 && release.rating.average != null) {
+                content.append (ReleaseRatingSection.badge (release.rating));
+            }
+            content.append (new Gtk.Image.from_icon_name ("go-next-symbolic") { css_classes = {"dim-label"} });
             button.child = content;
             button.clicked.connect (on_clicked);
-            var panel = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+            var panel = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
                 css_classes = {"card"}, overflow = Gtk.Overflow.HIDDEN
             };
             panel.append (button);
-            if (entry.published > 0) {
-                var play = new Gtk.Button.from_icon_name ("media-playback-start-symbolic") {
-                    css_classes = {"circular"}, valign = Gtk.Align.CENTER, margin_end = 12,
-                    tooltip_text = _("Episode %s").printf (EpisodeFlows.format_ordinal (entry.published))
-                };
+            if (playable) {
+                var play = new QuickPlayButton (entry.published,
+                    row.position > 0 ? QuickPlayKind.CONTINUE : QuickPlayKind.NEW_EPISODE);
+                play.margin_start = play.margin_end = play.margin_bottom = 12;
                 play.set_data<HomeEntry> ("entry", entry);
                 play.clicked.connect (on_play);
                 panel.append (play);
@@ -414,17 +421,29 @@ namespace Kitsune {
             if (dialog != null) return;
             dialog = new Adw.Dialog () {
                 title = _("Schedule") + " · " + days.get_toggle (days.active).label,
-                content_width = 580, content_height = 680
+                width_request = 280, height_request = 200, content_width = 580, content_height = 680
             };
             var toolbar = new Adw.ToolbarView ();
             toolbar.add_top_bar (new Adw.HeaderBar ());
             full = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
+            var compact = new Adw.Breakpoint (Adw.BreakpointCondition.parse ("max-width: 440sp"));
+            compact.apply.connect (compact_schedule);
+            compact.unapply.connect (expand_schedule);
+            dialog.add_breakpoint ((owned) compact);
             full.margin_start = full.margin_end = full.margin_bottom = 12;
             toolbar.content = new Gtk.ScrolledWindow () { child = full, hscrollbar_policy = Gtk.PolicyType.NEVER };
             dialog.child = toolbar;
             dialog.closed.connect (on_closed);
             render ();
             dialog.present (this);
+        }
+
+        private void compact_schedule () {
+            if (full != null) full.add_css_class ("compact-agenda");
+        }
+
+        private void expand_schedule () {
+            if (full != null) full.remove_css_class ("compact-agenda");
         }
 
         private void on_closed () {

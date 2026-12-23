@@ -20,7 +20,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             background: alpha(currentColor, 0.06);
             transition: background 200ms ease;
         }
-        .rating-summary-button:hover { background: alpha(currentColor, 0.18); }
+        button.rating-summary-button:hover { background: alpha(currentColor, 0.18); }
     """;
     private static bool css_registered = false;
 
@@ -35,6 +35,11 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
 
     public ReleaseRatingSection () {
         Object (orientation: Gtk.Orientation.HORIZONTAL);
+        ensure_style ();
+        setup_summary ();
+    }
+
+    private static void ensure_style () {
         if (!css_registered) {
             var provider = new Gtk.CssProvider ();
             provider.load_from_string (RATING_CSS);
@@ -42,6 +47,9 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
                 Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
             css_registered = true;
         }
+    }
+
+    private void setup_summary () {
         average_label = new Gtk.Label ("") { xalign = 0 };
         votes_label = new Gtk.Label ("") {
             xalign = 0,
@@ -62,6 +70,23 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
         aggregate_button.clicked.connect (show_distribution);
         append (aggregate_button);
         visible = false;
+    }
+
+    private static string summary_tone (double average) {
+        return average <= 4.0 ? "rating-summary-low"
+            : average <= 6.0 ? "rating-summary-neutral"
+            : average <= 9.0 ? "rating-summary-high"
+            : "rating-summary-perfect";
+    }
+
+    internal static Gtk.Widget badge (ReleaseRating rating) {
+        ensure_style ();
+        var badge = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) {
+            valign = Gtk.Align.CENTER, css_classes = {"rating-summary-button", summary_tone (rating.average)}
+        };
+        badge.append (new Gtk.Image.from_icon_name ("net.armatik.Kitsune.starred-symbolic"));
+        badge.append (new Gtk.Label ("%.1f".printf (rating.average)) { css_classes = {"heading"} });
+        return badge;
     }
 
     public void set_rating (Kitsune.ReleaseRating? rating) {
@@ -86,10 +111,7 @@ public class Kitsune.ReleaseRatingSection : Gtk.Box {
             votes_label.visible = false;
             return;
         }
-        string tone = rating.average <= 4.0 ? "rating-summary-low"
-            : rating.average <= 6.0 ? "rating-summary-neutral"
-            : rating.average <= 9.0 ? "rating-summary-high"
-            : "rating-summary-perfect";
+        string tone = summary_tone (rating.average);
         aggregate_button.add_css_class (tone);
         community_star.add_css_class (tone);
         average_label.label = "%.1f".printf (rating.average);

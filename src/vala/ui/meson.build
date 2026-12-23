@@ -41,6 +41,7 @@ kitsune_ui_sources = files(
   'refreshable-view.vala',
   'release-rating-section.vala',
   'search-results.vala',
+  'quick-play-button.vala',
   'search-dialog.vala',
   'storage-usage.vala',
   'confirmation-dialog.vala',

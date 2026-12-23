@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune 0.7.1\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 12:27+0300\n"
+"POT-Creation-Date: 2026-12-23 13:19+0300\n"
 "PO-Revision-Date: 2026-03-17 15:00+0300\n"
 "Last-Translator: Armatik <armatik@altlinux.org>\n"
 "Language-Team: Russian\n"
@@ -470,26 +470,26 @@ msgid "Scroll to top"
 msgstr "Наверх"
 
 #: src/kitsune/ui/search_dialog.blp:9 src/kitsune/ui/window.blp:92
-#: src/kitsune/ui/window.blp:193 src/vala/ui/search-dialog.vala:105
+#: src/kitsune/ui/window.blp:193 src/vala/ui/search-dialog.vala:98
 msgid "Search"
 msgstr "Поиск"
 
-#: src/kitsune/ui/search_dialog.blp:26 src/vala/ui/search-dialog.vala:261
+#: src/kitsune/ui/search_dialog.blp:26 src/vala/ui/search-dialog.vala:254
 msgid "Search anime..."
 msgstr "Поиск аниме..."
 
 #: src/kitsune/ui/search_dialog.blp:32 src/vala/window.vala:498
 #: src/vala/ui/adult-content-policy.vala:138
 #: src/vala/ui/confirmation-dialog.vala:15
-#: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/search-dialog.vala:276
+#: src/vala/ui/create-tag-dialog.vala:26 src/vala/ui/search-dialog.vala:269
 msgid "Cancel"
 msgstr "Отмена"
 
-#: src/kitsune/ui/search_dialog.blp:115 src/vala/ui/search-dialog.vala:314
+#: src/kitsune/ui/search_dialog.blp:115 src/vala/ui/search-dialog.vala:307
 msgid "No Results"
 msgstr "Нет результатов"
 
-#: src/kitsune/ui/search_dialog.blp:123 src/vala/ui/search-dialog.vala:338
+#: src/kitsune/ui/search_dialog.blp:123 src/vala/ui/search-dialog.vala:331
 msgid "Try a different search query"
 msgstr "Попробуйте другой запрос"
 
@@ -536,8 +536,8 @@ msgstr "Удалить тег"
 msgid "Main Menu"
 msgstr "Главное меню"
 
-#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:203
-#: src/vala/ui/home-carousel.vala:247 src/vala/ui/home-carousel.vala:305
+#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:221
+#: src/vala/ui/home-carousel.vala:265 src/vala/ui/home-carousel.vala:323
 #: src/vala/ui/navbar-registry.vala:96
 msgid "Catalog"
 msgstr "Каталог"
@@ -555,10 +555,10 @@ msgid "No internet connection. App is working in limited mode."
 msgstr ""
 "Нет подключения к интернету. Приложение работает в ограниченном режиме."
 
-#: src/kitsune/ui/window.blp:279 src/vala/ui/home-view.vala:63
+#: src/kitsune/ui/window.blp:279 src/vala/ui/home-view.vala:73
 #: src/vala/ui/comment-thread.vala:191 src/vala/ui/comments-section.vala:85
 #: src/vala/ui/release-view.vala:1533 src/vala/ui/release-view.vala:1555
-#: src/vala/ui/search-dialog.vala:291 src/vala/ui/widgets/content-grid.vala:129
+#: src/vala/ui/search-dialog.vala:284 src/vala/ui/widgets/content-grid.vala:129
 msgid "Retry"
 msgstr "Повторить"
 
@@ -1141,163 +1141,172 @@ msgstr "Осталось: <span font_family=\"monospace\">%d:%02d</span>"
 msgid "Nothing matches the current filters"
 msgstr "По текущим фильтрам ничего не найдено"
 
-#: src/vala/ui/home-carousel.vala:155
+#: src/vala/ui/home-carousel.vala:173
 msgid "Other platforms"
 msgstr "Другие платформы"
 
-#: src/vala/ui/home-carousel.vala:156
+#: src/vala/ui/home-carousel.vala:174
 msgid "Kitsune for desktop and mobile"
 msgstr "Kitsune для ПК и телефона"
 
-#: src/vala/ui/home-carousel.vala:157
+#: src/vala/ui/home-carousel.vala:175
 msgid "Linux, Android and macOS"
 msgstr "Linux, Android и macOS"
 
-#: src/vala/ui/home-carousel.vala:158
+#: src/vala/ui/home-carousel.vala:176
 msgid "Visit website"
 msgstr "Перейти на сайт"
 
-#: src/vala/ui/home-carousel.vala:159
+#: src/vala/ui/home-carousel.vala:177
 msgid "Find your anime in Kitsune"
 msgstr "Найдите своё аниме в Kitsune"
 
-#: src/vala/ui/home-carousel.vala:160
+#: src/vala/ui/home-carousel.vala:178
 msgid "Open catalog"
 msgstr "Открыть каталог"
 
-#: src/vala/ui/home-carousel.vala:169
+#: src/vala/ui/home-carousel.vala:187
 msgid "Previous slide"
 msgstr "Предыдущий слайд"
 
-#: src/vala/ui/home-carousel.vala:173
+#: src/vala/ui/home-carousel.vala:191
 msgid "Next slide"
 msgstr "Следующий слайд"
 
-#: src/vala/ui/home-carousel.vala:247
+#: src/vala/ui/home-carousel.vala:265
 msgid "Getting started"
 msgstr "С чего начать"
 
-#: src/vala/ui/home-carousel.vala:249
+#: src/vala/ui/home-carousel.vala:267
 msgid "Start watching to continue here later."
 msgstr "Здесь появятся начатые серии."
 
-#: src/vala/ui/home-carousel.vala:250
+#: src/vala/ui/home-carousel.vala:268
 msgid "Choose a genre or search by title."
 msgstr "Поиск по жанрам и названию."
 
-#: src/vala/ui/home-carousel.vala:338
+#: src/vala/ui/home-carousel.vala:356
 msgid "Hide banner"
 msgstr "Скрыть баннер"
 
-#: src/vala/ui/home-library.vala:141
+#: src/vala/ui/home-library.vala:143
 msgid "Continue watching"
 msgstr "Продолжить просмотр"
 
-#: src/vala/ui/home-library.vala:142
+#: src/vala/ui/home-library.vala:144
 msgid "New episode available"
 msgstr "Вышла новая серия"
 
-#: src/vala/ui/home-library.vala:142
+#: src/vala/ui/home-library.vala:144
 msgid "Return to title"
 msgstr "Вернуться к тайтлу"
 
-#: src/vala/ui/home-library.vala:145 src/vala/ui/home-sections.vala:268
-#: src/vala/ui/home-view.vala:293 src/vala/ui/episode-preview-card.vala:227
-#: src/vala/ui/player-view.vala:307 src/vala/ui/search-dialog.vala:989
+#: src/vala/ui/home-library.vala:147 src/vala/ui/home-sections.vala:343
+#: src/vala/ui/home-view.vala:304 src/vala/ui/episode-preview-card.vala:227
+#: src/vala/ui/player-view.vala:307 src/vala/ui/quick-play-button.vala:28
 #, c-format
 msgid "Episode %s"
 msgstr "Серия %s"
 
 #. At large text sizes a third line would reach the top badges.
-#: src/vala/ui/home-library.vala:151 src/vala/ui/episode-preview-card.vala:271
+#: src/vala/ui/home-library.vala:153 src/vala/ui/episode-preview-card.vala:271
 #, c-format
 msgid "Remaining: %d min"
 msgstr "Осталось: %d мин"
 
-#: src/vala/ui/home-sections.vala:93
+#: src/vala/ui/home-sections.vala:125
 msgid "Previous"
 msgstr "Назад"
 
-#: src/vala/ui/home-sections.vala:96
+#: src/vala/ui/home-sections.vala:128
 msgid "Next"
 msgstr "Вперёд"
 
-#: src/vala/ui/home-sections.vala:202 src/vala/ui/home-sections.vala:292
+#: src/vala/ui/home-sections.vala:255 src/vala/ui/home-sections.vala:423
 msgid "Schedule"
 msgstr "Расписание"
 
-#: src/vala/ui/home-sections.vala:210
+#: src/vala/ui/home-sections.vala:263
 msgid "Yesterday"
 msgstr "Вчера"
 
-#: src/vala/ui/home-sections.vala:211
+#: src/vala/ui/home-sections.vala:264
 msgid "Today"
 msgstr "Сегодня"
 
-#: src/vala/ui/home-sections.vala:212
+#: src/vala/ui/home-sections.vala:265
 msgid "Tomorrow"
 msgstr "Завтра"
 
-#: src/vala/ui/home-sections.vala:235
+#: src/vala/ui/home-sections.vala:289
 msgid "No schedule available"
 msgstr "Расписание недоступно"
 
-#: src/vala/ui/home-sections.vala:241
+#: src/vala/ui/home-sections.vala:295
 #, c-format
 msgid "All %d"
 msgstr "Все %d"
 
-#: src/vala/ui/home-sections.vala:242 src/vala/ui/home-sections.vala:243
+#: src/vala/ui/home-sections.vala:296 src/vala/ui/home-sections.vala:297
 msgid "No releases scheduled"
 msgstr "На этот день релизов нет"
 
-#: src/vala/ui/home-sections.vala:269
+#: src/vala/ui/home-sections.vala:344
 msgid "Full season"
 msgstr "Полный сезон"
 
-#: src/vala/ui/home-sections.vala:270
+#: src/vala/ui/home-sections.vala:345
 #, c-format
 msgid "Waiting for episode %s"
 msgstr "Ждём серию %s"
 
-#: src/vala/ui/home-sections.vala:270
+#: src/vala/ui/home-sections.vala:346
 msgid "Coming soon"
 msgstr "Скоро"
 
-#: src/vala/ui/home-view.vala:63
+#: src/vala/ui/home-sections.vala:377 src/vala/ui/release-view.vala:1058
+#: src/vala/ui/release-view.vala:1175
+#, c-format
+msgid "%d episode"
+msgid_plural "%d episodes"
+msgstr[0] "%d серия"
+msgstr[1] "%d серии"
+msgstr[2] "%d серий"
+
+#: src/vala/ui/home-view.vala:73
 msgid "Some sections could not be loaded."
 msgstr "Не удалось загрузить некоторые разделы."
 
-#: src/vala/ui/home-view.vala:78
+#: src/vala/ui/home-view.vala:89
 msgid "New episodes"
 msgstr "Новые серии"
 
-#: src/vala/ui/home-view.vala:79
+#: src/vala/ui/home-view.vala:90
 msgid "Videos from the AniLiberty team"
 msgstr "Видео от команды AniLiberty"
 
-#: src/vala/ui/home-view.vala:80
+#: src/vala/ui/home-view.vala:91
 msgid "You might like"
 msgstr "Может понравиться"
 
-#: src/vala/ui/home-view.vala:286
+#: src/vala/ui/home-view.vala:297
 #, c-format
 msgid "Based on “%s”"
 msgstr "По тайтлу «%s»"
 
-#: src/vala/ui/home-view.vala:372
+#: src/vala/ui/home-view.vala:383
 msgid "AniLiberty picks"
 msgstr "Выбор AniLiberty"
 
-#: src/vala/ui/home-view.vala:376
+#: src/vala/ui/home-view.vala:387
 msgid "Open title"
 msgstr "Открыть тайтл"
 
-#: src/vala/ui/home-view.vala:407
+#: src/vala/ui/home-view.vala:418
 msgid "Could not open video"
 msgstr "Не удалось открыть видео"
 
-#: src/vala/ui/home-view.vala:448
+#: src/vala/ui/home-view.vala:459
 msgid "Could not load episode"
 msgstr "Не удалось загрузить серию"
 
@@ -1489,7 +1498,7 @@ msgid "%d min"
 msgstr "%d мин"
 
 #: src/vala/ui/filter-dialog.vala:147 src/vala/ui/navbar-registry.vala:93
-#: src/vala/ui/preferences-window.vala:453 src/vala/ui/search-dialog.vala:678
+#: src/vala/ui/preferences-window.vala:453 src/vala/ui/search-dialog.vala:671
 msgid "Genres"
 msgstr "Жанры"
 
@@ -1591,7 +1600,7 @@ msgid "Home"
 msgstr "Главная"
 
 #: src/vala/ui/navbar-registry.vala:94 src/vala/ui/preferences-window.vala:454
-#: src/vala/ui/search-dialog.vala:679
+#: src/vala/ui/search-dialog.vala:672
 msgid "Franchises"
 msgstr "Франшизы"
 
@@ -1718,11 +1727,11 @@ msgstr "Переместить вверх"
 msgid "Move Down"
 msgstr "Переместить вниз"
 
-#: src/vala/ui/preferences-window.vala:452 src/vala/ui/search-dialog.vala:677
+#: src/vala/ui/preferences-window.vala:452 src/vala/ui/search-dialog.vala:670
 msgid "Anime"
 msgstr "Аниме"
 
-#: src/vala/ui/preferences-window.vala:455 src/vala/ui/search-dialog.vala:680
+#: src/vala/ui/preferences-window.vala:455 src/vala/ui/search-dialog.vala:673
 msgid "Tags"
 msgstr "Теги"
 
@@ -1792,15 +1801,15 @@ msgstr "Теги и избранное очищены"
 msgid "Failed to clear tags and favorites"
 msgstr "Не удалось очистить теги и избранное"
 
-#: src/vala/ui/release-rating-section.vala:59
+#: src/vala/ui/release-rating-section.vala:67
 msgid "Rating"
 msgstr "Рейтинг"
 
-#: src/vala/ui/release-rating-section.vala:83
+#: src/vala/ui/release-rating-section.vala:108
 msgid "No ratings yet"
 msgstr "Пока нет оценок"
 
-#: src/vala/ui/release-rating-section.vala:96
+#: src/vala/ui/release-rating-section.vala:118
 #, c-format
 msgid "%d vote"
 msgid_plural "%d votes"
@@ -1808,7 +1817,7 @@ msgstr[0] "%d оценка"
 msgstr[1] "%d оценки"
 msgstr[2] "%d оценок"
 
-#: src/vala/ui/release-rating-section.vala:197
+#: src/vala/ui/release-rating-section.vala:219
 msgid "AniLiberty rating"
 msgstr "Рейтинг AniLiberty"
 
@@ -1876,14 +1885,6 @@ msgid_plural "%d seasons"
 msgstr[0] "%d сезон"
 msgstr[1] "%d сезона"
 msgstr[2] "%d сезонов"
-
-#: src/vala/ui/release-view.vala:1058 src/vala/ui/release-view.vala:1175
-#, c-format
-msgid "%d episode"
-msgid_plural "%d episodes"
-msgstr[0] "%d серия"
-msgstr[1] "%d серии"
-msgstr[2] "%d серий"
 
 #: src/vala/ui/release-view.vala:1258
 msgid "Torrent saved"
@@ -1985,33 +1986,33 @@ msgstr "Убрать тайтл из «Просмотрено»?"
 msgid "Remove"
 msgstr "Убрать"
 
-#: src/vala/ui/search-dialog.vala:290
-msgid "Search is unavailable. Local results are still shown."
-msgstr "Поиск недоступен. Локальные результаты всё равно показываются."
-
-#: src/vala/ui/search-dialog.vala:295
-msgid "Unable to start playback. Try again."
-msgstr "Не удалось начать воспроизведение. Попробуйте ещё раз."
-
-#: src/vala/ui/search-dialog.vala:301
-msgid "Search anime, genres, franchises and tags"
-msgstr "Поиск аниме, жанров, франшиз и тегов"
-
-#: src/vala/ui/search-dialog.vala:881
-#, c-format
-msgid "%d ep."
-msgstr "%d сер."
-
-#: src/vala/ui/search-dialog.vala:884
-msgid "ongoing"
-msgstr "онгоинг"
-
-#: src/vala/ui/search-dialog.vala:989
+#: src/vala/ui/quick-play-button.vala:28
 #, c-format
 msgid "New episode %s"
 msgstr "Новая серия %s"
 
-#: src/vala/ui/search-dialog.vala:1054 src/vala/ui/widgets/genre-card.vala:35
+#: src/vala/ui/search-dialog.vala:283
+msgid "Search is unavailable. Local results are still shown."
+msgstr "Поиск недоступен. Локальные результаты всё равно показываются."
+
+#: src/vala/ui/search-dialog.vala:288
+msgid "Unable to start playback. Try again."
+msgstr "Не удалось начать воспроизведение. Попробуйте ещё раз."
+
+#: src/vala/ui/search-dialog.vala:294
+msgid "Search anime, genres, franchises and tags"
+msgstr "Поиск аниме, жанров, франшиз и тегов"
+
+#: src/vala/ui/search-dialog.vala:874
+#, c-format
+msgid "%d ep."
+msgstr "%d сер."
+
+#: src/vala/ui/search-dialog.vala:877
+msgid "ongoing"
+msgstr "онгоинг"
+
+#: src/vala/ui/search-dialog.vala:1029 src/vala/ui/widgets/genre-card.vala:35
 #, c-format
 msgid "%d title"
 msgid_plural "%d titles"

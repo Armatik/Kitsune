@@ -54,6 +54,12 @@ namespace Kitsune {
                     .home-button { padding: 0; border-radius: 12px; }
                     .home-button.card-hover-cell { padding: 6px; background: none; }
                     .home-button.home-detail { padding: 12px; }
+                    .agenda-poster { min-width: 90px; min-height: 126px; }
+                    .compact-agenda .agenda-poster { min-width: 66px; min-height: 92px; }
+                    .compact-agenda .home-detail { padding: 10px 8px; }
+                    .compact-agenda .rating-summary-button { padding: 4px 6px; }
+                    .home-rail { min-width: 32px; min-height: 8px; margin: -8px -16px 0; }
+                    .home-rail .card-ambilight { filter: blur(9px) saturate(1.6) brightness(1.1); transform: translateY(2px) scale(1.015); }
                     .home-caption { min-height: 3.9em; }
                     .home-video-caption { min-height: 2.6em; }
                     .home-art { border-radius: 12px; background: alpha(currentColor,0.07); }

@@ -21,13 +21,6 @@ namespace Kitsune {
             .search-result { background: alpha(currentColor, 0.04); border-radius: 12px; padding: 10px; margin: 3px 6px; }
             .search-poster { border-radius: 8px; }
             .search-section-header { margin: 8px 12px 2px; }
-            .search-episode-bar { background: @accent_bg_color; border-radius: 8px; padding: 6px 10px; margin-top: 4px; }
-            .search-episode-bar label { color: @accent_fg_color; }
-            .search-episode-bar image { color: @accent_fg_color; }
-            .search-episode-btn { margin: 0; padding: 0; background: none; outline: none; border: none; box-shadow: none; }
-            .search-episode-btn:hover, .search-episode-btn:focus, .search-episode-btn:active { background: none; outline: none; }
-            .search-episode-btn:hover .search-episode-bar { background: alpha(@accent_bg_color, 0.85); }
-            .search-episode-btn:active .search-episode-bar { background: alpha(@accent_bg_color, 0.7); }
             .search-dialog-list row { background: none; padding: 0; }
             .search-dialog-list row:hover .search-result { background: alpha(currentColor, 0.07); }
             .search-dialog-list row:selected .search-result, .search-dialog-list row:focus .search-result { background: alpha(@accent_bg_color, 0.12); }
@@ -984,31 +977,18 @@ namespace Kitsune {
         }
 
         private Gtk.Widget make_quick_play_button (ReleaseMeta meta, QuickPlayDecision decision) {
-            var bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { valign = Gtk.Align.CENTER };
-            bar.add_css_class ("search-episode-bar");
-            string title = decision.kind == QuickPlayKind.CONTINUE ? _("Episode %s") : _("New episode %s");
-            var label = new Gtk.Label (title.printf (ordinal_text (decision.ordinal))) {
-                hexpand = true, xalign = 0
-            };
-            label.add_css_class ("caption");
-            bar.append (label);
+            var button = new QuickPlayButton (decision.ordinal, decision.kind);
             if (decision.kind == QuickPlayKind.CONTINUE) {
                 foreach (var episode in meta.episodes) {
                     if (episode.ordinal == decision.ordinal && episode.duration != null && episode.duration > 0) {
                         int position = (int) decision.position;
                         int duration = episode.duration;
-                        var time = new Gtk.Label ("%d:%02d / %d:%02d".printf (
+                        button.set_time ("%d:%02d / %d:%02d".printf (
                             position / 60, position % 60, duration / 60, duration % 60));
-                        time.add_css_class ("caption");
-                        bar.append (time);
                         break;
                     }
                 }
             }
-            bar.append (new Gtk.Image.from_icon_name ("go-next-symbolic") { pixel_size = 16 });
-            var button = new Gtk.Button () { child = bar, overflow = Gtk.Overflow.HIDDEN };
-            button.add_css_class ("flat");
-            button.add_css_class ("search-episode-btn");
             connect_quick_play (this, button, meta, decision.ordinal);
             return button;
         }
@@ -1022,11 +1002,6 @@ namespace Kitsune {
                     target.quick_play_requested (meta, ordinal);
                 }
             });
-        }
-
-        private static string ordinal_text (double ordinal) {
-            int integer = (int) ordinal;
-            return ordinal == integer ? integer.to_string () : ordinal.to_string ();
         }
 
         private Gtk.ListBoxRow make_genre_row (Genre genre) {

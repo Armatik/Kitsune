@@ -6,6 +6,7 @@ namespace Kitsune {
         internal int rank;
         internal string group = "";
         internal int score;
+        internal double position;
 
         internal static int compare (HomeRow a, HomeRow b) {
             if (a.rank != b.rank) return a.rank - b.rank;
@@ -99,6 +100,7 @@ namespace Kitsune {
                 if (!allowed (entry.release) || !seen.add (id)) continue;
                 var row = new HomeRow ();
                 row.entry = entry;
+                if (entry.published > 0) row.position = library.positions.get_position (id, entry.published);
                 row.score = library.rating_history.score_for (id) ?? 0;
                 row.rank = groups.length;
                 for (int i = 0; i < groups.length; i++) {

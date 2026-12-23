@@ -62,7 +62,9 @@ private class HomeFixture : Object {
         if (root != null) body = read (Path.get_basename (path) + ".json");
         else if (path == "/anime/schedule/now") {
             body = """{"yesterday":[],"today":[{"release":{"id":2,"name":{"main":"B"}}},
-                {"release":{"id":3,"name":{"main":"A"}}},{"release":{"id":4,"name":{"main":"C"},"year":2024,"genres":[{"name":"Drama"}]},
+                {"release":{"id":3,"name":{"main":"A"}}},{"release":{"id":4,"name":{"main":"C"},"year":2024,
+                "rating":{"average":9.2,"votes":5,"distribution":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":4,"10":1}},
+                "genres":[{"name":"Drama"}]},
                 "published_release_episode":{"ordinal":7}},
                 {"release":{"id":5,"name":{"main":"D"}}}],"tomorrow":[]}""";
         } else if (path == "/anime/releases/latest") body = "[" + release + "]";
@@ -80,14 +82,20 @@ private class HomeFixture : Object {
     }
 }
 
-private void capture (Gtk.Widget window, string name) {
+private void capture (Gtk.Widget window, string name, float scale = 1) {
     wait_for (() => false, 1.0);
     var paintable = new Gtk.WidgetPaintable (window);
-    var snapshot = new Gtk.Snapshot ();
-    paintable.snapshot (snapshot, window.get_width (), window.get_height ());
+    Gsk.RenderNode? node = null;
+    assert (wait_for (() => {
+        var snapshot = new Gtk.Snapshot ();
+        snapshot.scale (scale, scale);
+        paintable.snapshot (snapshot, window.get_width (), window.get_height ());
+        node = snapshot.to_node ();
+        return node != null;
+    }));
     var renderer = new Gsk.CairoRenderer ();
     assert (renderer.realize_for_display (Gdk.Display.get_default ()));
-    var texture = renderer.render_texture (snapshot.to_node (), null);
+    var texture = renderer.render_texture (node, null);
     assert (texture.save_to_png (Path.build_filename (Environment.get_variable ("KITSUNE_HOME_FIXTURES"),name)));
     renderer.unrealize ();
 }
@@ -147,6 +155,12 @@ private void home_view () {
             var scroll = widget_for (app, _("New episodes")).get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
             scroll.vadjustment.value = scroll.vadjustment.upper;
             capture (app, "shelves.png");
+            var videos = widget_for (app, _("Videos from the AniLiberty team")).get_parent ().get_parent ();
+            var rail = videos.get_last_child ().get_first_child () as Gtk.ScrolledWindow;
+            var video = ((Gtk.Viewport) rail.child).child.get_first_child ();
+            video.set_state_flags (Gtk.StateFlags.PRELIGHT, false);
+            capture (app, "hover.png");
+            video.unset_state_flags (Gtk.StateFlags.PRELIGHT);
             scroll.vadjustment.value = 0;
             capture_schedule (app, "schedule.png");
             app.set_default_size (390,844);
@@ -155,12 +169,14 @@ private void home_view () {
             var next = (Gtk.Button) widget_for (app, _("Next slide"));
             next.clicked ();
             capture (app,"promotion.png");
+            capture (app, "fractional.png", 5.0f / 3);
             next.clicked ();
             capture (app,"devices.png");
             next.clicked ();
             capture (app,"catalog.png");
             app.set_default_size (320,640);
             capture (app,"small.png");
+            capture_schedule (app, "schedule-small.png");
             app.destroy ();
         } else {
             var view = new Kitsune.HomeView (client,loader,library,prefs);
@@ -176,7 +192,9 @@ private void home_view () {
             var detail = widget_for (window.visible_dialog, "C").get_ancestor (typeof (Gtk.Button)) as Gtk.Button;
             assert (detail.has_css_class ("home-detail"));
             assert (widget_for (detail, "2024") != null && widget_for (detail, "Drama") != null);
-            assert (widget_for (detail, "Episode 7") != null);
+            var rating = widget_for (detail, "%.1f".printf (9.2));
+            assert (rating != null && rating.get_parent ().has_css_class ("rating-summary-perfect"));
+            assert (((Gtk.Image) detail.child.get_last_child ()).icon_name == "go-next-symbolic");
             bool opened = false;
             view.release_activated.connect ((r) => { opened = r.id == 4; });
             detail.clicked ();
@@ -190,11 +208,19 @@ private void home_view () {
             ((Gtk.Button) widget_for (view, "home-schedule-all")).clicked ();
             assert (wait_for (() => window.visible_dialog != null));
             var play = widget_for (window.visible_dialog, "C").get_ancestor (typeof (Gtk.Button)).get_next_sibling () as Gtk.Button;
-            assert (play != null && play.tooltip_text == "Episode 7");
+            assert (play != null && widget_for (play, "New episode 7") != null);
             play.clicked ();
             assert (wait_for (() => scheduled && window.visible_dialog == null));
             ((Gtk.Button) widget_for (view,"Episode 1")).clicked ();
             assert (wait_for (() => played));
+            assert (library.mark_completed (4, 7, "e7"));
+            assert (wait_for (() => widget_for (view, "All 4  ›") != null));
+            ((Gtk.Button) widget_for (view, "home-schedule-all")).clicked ();
+            assert (wait_for (() => window.visible_dialog != null &&
+                widget_for (window.visible_dialog, "Episode 7") != null));
+            assert (widget_for (window.visible_dialog, "New episode 7") == null);
+            window.visible_dialog.close ();
+            assert (wait_for (() => window.visible_dialog == null));
             assert (window.get_width () == 320);
             view.set_narrow (false);
             window.set_default_size (1000,720);
