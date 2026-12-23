@@ -21,6 +21,7 @@ kitsune_ui_sources = files(
   'genres-view.vala',
   'home-carousel.vala',
   'home-library.vala',
+  'home-layout.vala',
   'home-sections.vala',
   'home-swipe-box.vala',
   'home-view.vala',

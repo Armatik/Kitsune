@@ -26,6 +26,7 @@ namespace Kitsune {
             overlay = new Gtk.Overlay () { hexpand = true };
             append (overlay);
             image = new Gtk.Picture () { content_fit = Gtk.ContentFit.COVER, can_shrink = true };
+            image.add_css_class ("home-image");
             CardAmbilight? lights = null;
             if (fade) {
                 overlay.add_overlay (image);
@@ -49,6 +50,7 @@ namespace Kitsune {
             if (cancel.is_cancelled ()) return;
             if (lights != null) lights.set_paintable (texture);
             else image.paintable = texture;
+            if (texture != null) image.add_css_class ("loaded");
         }
 
         public override void snapshot (Gtk.Snapshot snapshot) {
@@ -102,21 +104,22 @@ namespace Kitsune {
         internal signal void activated (HomeButton button);
         private Gtk.Box strip;
         private Gtk.ScrolledWindow scroll;
-        private int columns;
-        private int min_width;
-        private const int GUTTER = 16;
-        private const int SPACING = GUTTER;
-        private const int GAP = 12 + SPACING; // Both sides of the card padding plus strip spacing.
+        private bool video;
+        internal bool has_cards { get { return strip.get_first_child () != null; } }
+        internal const int HEADER_HEIGHT = 34;
+        internal const int GUTTER = 16;
+        internal const int ART_TOP = HEADER_HEIGHT + 22;
+        internal const int SPACING = GUTTER;
+        internal const int GAP = 12 + SPACING; // Both sides of the card padding plus strip spacing.
         private uint resize_id;
         private Gtk.Label caption;
         private Gtk.Button prev;
         private Gtk.Button next;
 
         internal HomeShelf (string title, bool video = false) {
-            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8, visible: false);
-            columns = video ? 4 : 6;
-            min_width = video ? 218 : 128;
-            var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 8);
+            this.video = video;
+            var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { height_request = HEADER_HEIGHT };
             var heading = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) {
                 hexpand = true, valign = Gtk.Align.CENTER
             };
@@ -185,23 +188,34 @@ namespace Kitsune {
             base.dispose ();
         }
 
+        internal static int item_width (int width, bool video) {
+            int min_width = video ? 218 : 128;
+            int available = width + SPACING;
+            int count = (available / (min_width + GAP)).clamp (1, video ? 4 : 6);
+            return count < 3 ? min_width : available / count - GAP;
+        }
+
+        internal static int item_height (int width, bool video) {
+            return video ? width * 9 / 16 : width * 7 / 5;
+        }
+
         private void resize_cards () {
-            int available = (int) scroll.hadjustment.page_size - 2 * GUTTER + SPACING;
-            int count = (available / (min_width + GAP)).clamp (1, columns);
-            int w = int.max (min_width, available / count - GAP);
-            if (count < 3) w = min_width;
+            fit_cards ((int) scroll.hadjustment.page_size - 2 * GUTTER);
+            arrows ();
+        }
+
+        internal void fit_cards (int width) {
+            int w = item_width (width, video);
             for (var c = strip.get_first_child (); c != null; c = c.get_next_sibling ()) {
                 var card = (HomeButton) c;
-                card.art.set_size_request (w, card.url != null ? w * 9 / 16 : w * 7 / 5);
+                card.art.set_size_request (w, item_height (w, video));
             }
-            arrows ();
         }
 
         internal void reset (string subtitle = "") {
             while (strip.get_first_child () != null) strip.remove (strip.get_first_child ());
             caption.label = subtitle;
             caption.visible = subtitle != "";
-            visible = false;
         }
 
         internal void add_card (HomeButton card, string title, string detail = "") {
@@ -226,8 +240,6 @@ namespace Kitsune {
             card.has_tooltip = true;
             card.clicked.connect (on_clicked);
             strip.append (card);
-            visible = true;
-            resize_cards ();
         }
 
         private void on_clicked (Gtk.Button button) {
@@ -280,6 +292,12 @@ namespace Kitsune {
             return new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
                 css_classes = {"card", "home-agenda-preview"}, overflow = Gtk.Overflow.HIDDEN, valign = Gtk.Align.START
             };
+        }
+
+        internal void clear () {
+            schedule = null;
+            profile = null;
+            render ();
         }
 
         internal void update (HomeSchedule? data, HomeLibrary profile) {

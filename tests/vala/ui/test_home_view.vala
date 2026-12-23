@@ -23,6 +23,15 @@ private bool wait_for (owned SourceFunc predicate, double timeout = 4) {
 private class HomeFixture : Object {
     internal ApiTestServer api;
     internal int requests;
+    internal bool hold;
+    internal bool fail_schedule;
+    private Soup.ServerMessage[] delayed = {};
+
+    internal void respond () {
+        hold = false;
+        foreach (var message in delayed) message.unpause ();
+        delayed = {};
+    }
     internal string release;
     internal string? root = Environment.get_variable ("KITSUNE_HOME_FIXTURES");
 
@@ -79,6 +88,11 @@ private class HomeFixture : Object {
         }
         message.set_status (200, null);
         message.set_response ("application/json", Soup.MemoryUse.COPY, body.data);
+        if (fail_schedule && path == "/anime/schedule/now") message.set_status (400, null);
+        if (hold) {
+            message.pause ();
+            delayed += message;
+        }
     }
 }
 
@@ -157,7 +171,9 @@ private void home_view () {
         var parser = new Json.Parser ();
         parser.load_from_data (f.release);
         library.release_cache.save (42, parser.get_root ());
-        assert (library.save_position (42, 1, 150, "e1"));
+        bool cold = f.root != null && Environment.get_variable ("KITSUNE_HOME_COLD") != null;
+        if (!cold) assert (library.save_position (42, 1, 150, "e1"));
+        f.hold = cold;
         assert (library.toggle_favorite (5));
         var transport = new Kitsune.ApiTransport (f.api.base_url);
         var client = new Kitsune.ApiClient (transport);
@@ -168,6 +184,20 @@ private void home_view () {
             var app = new Kitsune.Window (client, loader, library, prefs);
             app.set_default_size (1360, 900);
             app.present ();
+            if (cold) {
+                assert (wait_for (() => f.requests > 0));
+                capture (app, "loading.png");
+                app.set_default_size (390, 844);
+                capture (app, "loading-phone.png");
+                f.respond ();
+                capture (app, "loaded-phone.png");
+                app.set_default_size (1360, 900);
+                capture (app, "loaded.png");
+                app.destroy ();
+                transport.close ();
+                StoreTest.remove_tree (File.new_for_path (dir));
+                return;
+            }
             assert (wait_for (() => f.requests >= 5));
             capture (app, "wide.png");
             var scroll = widget_for (app, _("New episodes")).get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
@@ -258,6 +288,16 @@ private void home_view () {
             view.set_narrow (false);
             window.set_default_size (1000,720);
             assert (wait_for (() => window.get_width () == 1000));
+            var carousel = widget_for (view, "Next slide").get_ancestor (typeof (Kitsune.HomeCarousel));
+            assert (wait_for (() => !carousel.has_css_class ("compact-home") &&
+                carousel.get_width () > 0 && carousel.get_width () < view.get_width () * 0.7));
+            int width = carousel.get_width ();
+            swipe (widget_for (view, "D"), 1);
+            assert (wait_for (() => widget_for (view, "No releases scheduled").get_width () > 0));
+            assert (carousel.get_width () == width);
+            swipe (widget_for (view, "No releases scheduled"), -1);
+            assert (wait_for (() => widget_for (view, "D").get_width () > 0));
+            assert (carousel.get_width () == width);
             var rated = new Kitsune.Release () { id = 4 };
             rated.name.main = "C";
             library.rating_history.bind_account (7);
@@ -270,6 +310,42 @@ private void home_view () {
         }
         transport.close ();
     } catch (Error e) { Test.fail_printf ("%s",e.message); }
+    StoreTest.remove_tree (File.new_for_path (dir));
+}
+
+private void test_loading () {
+    var dir = StoreTest.make_directory ();
+    try {
+        var f = new HomeFixture ();
+        f.hold = true;
+        var transport = new Kitsune.ApiTransport (f.api.base_url);
+        var paths = Kitsune.StoragePaths.for_profile (dir, dir);
+        paths.data_dir.make_directory_with_parents ();
+        var view = new Kitsune.HomeView (new Kitsune.ApiClient (transport),
+            new Kitsune.ImageLoader (paths.cache_dir), new Kitsune.Library (paths), null);
+        var window = new Adw.ApplicationWindow (null) { content = view, default_width = 1000, default_height = 800 };
+        window.present ();
+        var latest = widget_for (view, "New episodes");
+        assert (wait_for (() => f.requests > 0 && window.get_mapped ()));
+        assert (!latest.get_mapped () && widget_for (view, "Getting started") == null);
+        window.visible = false;
+        f.respond ();
+        window.present ();
+        assert (wait_for (() => latest.get_mapped () && widget_for (view, "A") != null &&
+            widget_for (view, "Getting started") != null));
+        int requests = f.requests;
+        f.hold = true;
+        f.fail_schedule = true;
+        view.refresh ();
+        assert (wait_for (() => f.requests > requests));
+        assert (latest.get_mapped () && widget_for (view, "A").get_mapped ());
+        f.respond ();
+        var retry = widget_for (view, "Retry").get_ancestor (typeof (Adw.Banner)) as Adw.Banner;
+        assert (wait_for (() => retry.revealed));
+        assert (latest.get_mapped () && widget_for (view, "A").get_mapped ());
+        window.destroy ();
+        transport.close ();
+    } catch (Error error) { Test.fail_printf ("%s", error.message); }
     StoreTest.remove_tree (File.new_for_path (dir));
 }
 
@@ -328,6 +404,9 @@ public int main (string[] args) {
         Intl.textdomain ("kitsune");
     }
     Test.add_func ("/home/adaptive-view", home_view);
-    if (locale == null) Test.add_func ("/home/carousel", test_carousel);
+    if (locale == null) {
+        Test.add_func ("/home/carousel", test_carousel);
+        Test.add_func ("/home/loading", test_loading);
+    }
     return Test.run ();
 }

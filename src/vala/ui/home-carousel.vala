@@ -23,6 +23,7 @@ namespace Kitsune {
 
         internal HomeArtwork (ImageLoader loader, string image, string kind, Cancellable cancel) {
             this.kind = kind;
+            add_css_class ("home-image");
             can_target = false;
             load.begin (this, loader, image, kind, cancel);
         }
@@ -56,6 +57,7 @@ namespace Kitsune {
                 artwork.picture = picture;
                 artwork.laptop = laptop;
                 artwork.phone = phone;
+                artwork.add_css_class ("loaded");
                 artwork.queue_draw ();
             }
         }

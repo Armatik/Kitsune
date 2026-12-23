@@ -18,7 +18,14 @@ namespace Kitsune {
         private HomeShelf videos;
         private HomeShelf recommended;
         private Gtk.Box content;
-        private Gtk.Box top;
+        private HomeTop top;
+        private HomeBlock banner_block;
+        private HomeBlock agenda_block;
+        private HomeBlock latest_block;
+        private HomeBlock videos_block;
+        private HomeBlock recommended_block;
+        private int slide_requests;
+        private bool promotions_ready;
         private Gtk.ScrolledWindow scroll;
         private Adw.Spinner spinner;
         private Adw.Banner retry;
@@ -31,6 +38,8 @@ namespace Kitsune {
         private Cancellable? playing;
         private Cancellable? recommendations;
         private int seed = -1;
+        private int shown_seed = -1;
+        private GenericArray<HomeActivity>? recent;
         private string seed_title = "";
         private int pending;
         private bool failed;
@@ -51,6 +60,8 @@ namespace Kitsune {
             if (!styled) {
                 var provider = new Gtk.CssProvider ();
                 provider.load_from_string ("""
+                    .home-image { opacity: 0; transition: opacity 210ms ease-out; }
+                    .home-image.loaded { opacity: 1; }
                     .home-button { padding: 0; border-radius: 12px; }
                     .home-button.card-hover-cell { padding: 6px; background: none; }
                     .home-agenda-preview > .home-button { border-radius: 0; }
@@ -75,21 +86,27 @@ namespace Kitsune {
             retry.button_clicked.connect (refresh);
             append (retry);
             content = new Gtk.Box (Gtk.Orientation.VERTICAL, 24) { margin_top = 16, margin_bottom = 24 };
-            top = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 24);
             carousel = new HomeCarousel (loader, settings);
             carousel.play.connect (play);
             carousel.open_release.connect (open_featured);
             carousel.catalog_requested.connect (on_catalog);
-            carousel.set_slides ({});
-            top.append (carousel);
+            banner_block = new HomeBlock (carousel, HomeBlockKind.BANNER) { valign = Gtk.Align.START };
+            top = new HomeTop (banner_block);
             agenda = new HomeAgenda (loader);
             agenda.activated.connect (on_action);
             agenda.play_episode.connect (play);
-            top.append (agenda);
+            agenda_block = new HomeBlock (agenda, HomeBlockKind.SCHEDULE);
+            top.set_side (agenda_block);
             content.append (top);
             latest = shelf (_("New episodes"));
             videos = shelf (_("Videos from the AniLiberty team"), true);
             recommended = shelf (_("You might like"));
+            latest_block = new HomeBlock (latest, HomeBlockKind.RELEASES);
+            videos_block = new HomeBlock (videos, HomeBlockKind.VIDEOS);
+            recommended_block = new HomeBlock (recommended, HomeBlockKind.RECOMMENDATIONS);
+            content.append (latest_block);
+            content.append (videos_block);
+            content.append (recommended_block);
             scroll = new Gtk.ScrolledWindow () {
                 vexpand = true, hscrollbar_policy = Gtk.PolicyType.NEVER,
                 child = new Adw.Clamp () { maximum_size = 1250, tightening_threshold = 900, child = content }
@@ -113,7 +130,6 @@ namespace Kitsune {
         private HomeShelf shelf (string title, bool video = false) {
             var widget = new HomeShelf (title, video);
             widget.activated.connect (on_action);
-            content.append (widget);
             return widget;
         }
 
@@ -135,17 +151,17 @@ namespace Kitsune {
             bool small = narrow || (width > 0 && width <= 780);
             content.margin_start = content.margin_end = small ? 16 : 30;
             carousel.set_narrow (small);
+            banner_block.set_compact (small);
             if (small != stacked) {
                 stacked = small;
                 if (small) {
-                    top.remove (agenda);
-                    content.insert_child_after (agenda, latest);
+                    top.set_side (null);
+                    content.insert_child_after (agenda_block, latest_block);
                 } else {
-                    content.remove (agenda);
-                    top.append (agenda);
+                    content.remove (agenda_block);
+                    top.set_side (agenda_block);
                 }
             }
-            agenda.width_request = small ? -1 : ((width - 84) * 38 / 100).clamp (300, 438);
             return Source.REMOVE;
         }
 
@@ -162,6 +178,7 @@ namespace Kitsune {
             if (pending > 0) loaded = false;
             request?.cancel ();
             history?.cancel ();
+            recent = null;
             playing?.cancel ();
             if (recommendations != null) {
                 recommendations.cancel ();
@@ -180,12 +197,20 @@ namespace Kitsune {
             stop ();
             seed = -1;
             loaded = false;
+            shown_seed = -1;
             schedule = null;
             releases = {};
             promotions = {};
             latest.reset ();
             recommended.reset ();
-            carousel.set_slides ({});
+            videos.reset ();
+            featured.remove_all ();
+            agenda.clear ();
+            banner_block.reset ();
+            agenda_block.reset ();
+            latest_block.reset ();
+            videos_block.reset ();
+            recommended_block.reset ();
             if (get_mapped ()) refresh ();
         }
 
@@ -197,23 +222,29 @@ namespace Kitsune {
 
         private bool update_library () {
             update_id = 0;
+            read_library ();
+            if (schedule != null) agenda.update (schedule, profile);
+            return Source.REMOVE;
+        }
+
+        private void read_library () {
             profile = new HomeLibrary (library, prefs != null && prefs.get_boolean (AdultContentPolicy.SETTINGS_KEY));
-            agenda.update (schedule, profile);
             history?.cancel ();
             history = new Cancellable ();
-            build_slides.begin (history);
-            return Source.REMOVE;
+            recent = null;
+            load_history.begin (history);
         }
 
         public void refresh () {
             stop ();
             request = new Cancellable ();
             retry.revealed = false;
-            spinner.visible = true;
             pending = 4;
+            slide_requests = 3;
+            promotions_ready = false;
             failed = false;
             seed = -1;
-            update_library ();
+            read_library ();
             load_schedule.begin (request);
             load_latest.begin (request);
             load_promotions.begin (request);
@@ -234,14 +265,33 @@ namespace Kitsune {
             }
         }
 
+        private void slide_response (Cancellable cancel, Error? error = null, bool promo = false) {
+            if (cancel.is_cancelled ()) return;
+            slide_requests--;
+            if (promo) promotions_ready = true;
+            // Without history, schedule and latest cannot contribute a slide.
+            if (recent != null && (recent.length == 0 ? promo : slide_requests == 0)) {
+                history?.cancel ();
+                history = new Cancellable ();
+                build_slides.begin (recent, history);
+            }
+            complete (cancel, error);
+        }
+
         private async void load_schedule (Cancellable cancel) {
             try {
                 var result = yield client.get_home_schedule (cancel);
                 if (cancel.is_cancelled ()) return;
                 schedule = result;
-                queue_update ();
-                complete (cancel);
-            } catch (ApiError e) { complete (cancel, e); }
+                finish_schedule (cancel);
+            } catch (ApiError e) { finish_schedule (cancel, e); }
+        }
+
+        private void finish_schedule (Cancellable cancel, Error? error = null) {
+            if (cancel.is_cancelled ()) return;
+            agenda.update (schedule, profile);
+            agenda_block.finish ();
+            slide_response (cancel, error);
         }
 
         private async void load_latest (Cancellable cancel) {
@@ -250,9 +300,12 @@ namespace Kitsune {
                 if (cancel.is_cancelled ()) return;
                 releases = result;
                 display_releases (latest, releases, true);
-                queue_update ();
-                complete (cancel);
-            } catch (ApiError e) { complete (cancel, e); }
+                latest_block.finish (latest.has_cards);
+                slide_response (cancel);
+            } catch (ApiError e) {
+                if (!cancel.is_cancelled ()) latest_block.finish (latest.has_cards);
+                slide_response (cancel, e);
+            }
         }
 
         private async void load_promotions (Cancellable cancel) {
@@ -260,9 +313,8 @@ namespace Kitsune {
                 var result = yield client.get_home_promotions (cancel);
                 if (cancel.is_cancelled ()) return;
                 promotions = result;
-                queue_update ();
-                complete (cancel);
-            } catch (ApiError e) { complete (cancel, e); }
+                slide_response (cancel, null, true);
+            } catch (ApiError e) { slide_response (cancel, e, true); }
         }
 
         private async void load_videos (Cancellable cancel) {
@@ -276,8 +328,12 @@ namespace Kitsune {
                     button.art.show_play_icon ();
                     videos.add_card (button, video.title);
                 }
+                videos_block.finish (videos.has_cards);
                 complete (cancel);
-            } catch (ApiError e) { complete (cancel, e); }
+            } catch (ApiError e) {
+                if (!cancel.is_cancelled ()) videos_block.finish (videos.has_cards);
+                complete (cancel, e);
+            }
         }
 
         private async void load_suggestions (int id, Cancellable cancel) {
@@ -285,10 +341,13 @@ namespace Kitsune {
                 var result = yield client.get_home_recommendations (id, cancel);
                 if (cancel.is_cancelled ()) return;
                 display_releases (recommended, result, false);
+                shown_seed = id;
+                recommended_block.finish (recommended.has_cards);
                 recommendations = null;
             } catch (ApiError e) {
                 if (!cancel.is_cancelled ()) {
-                    seed = -1;
+                    recommendations = null;
+                    recommended_block.finish (recommended.has_cards);
                     failed = retry.revealed = true;
                 }
             }
@@ -319,22 +378,50 @@ namespace Kitsune {
             return 0;
         }
 
-        private async void build_slides (Cancellable cancel) {
+        private async void load_history (Cancellable cancel) {
             var job = new HomeHistory (library);
             try {
                 yield job.run (cancel);
-            } catch (Error e) { return; }
-            var recent = job.result;
+            } catch (Error e) {
+                if (cancel.is_cancelled ()) return;
+                debug ("Home history: %s", e.message);
+            }
+            if (cancel.is_cancelled ()) return;
+            recent = job.result;
+            Release? source = null;
+            for (int i = 0; i < recent.length; i++) {
+                var summary = library.search_index.summary (recent[i].id);
+                if (summary != null && profile.allowed (summary)) {
+                    source = summary;
+                    break;
+                }
+            }
+            int id = source == null ? 0 : source.id;
+            if (id != seed) {
+                recommendations?.cancel ();
+                if (shown_seed != id) {
+                    recommended.reset ();
+                    recommended_block.reset ();
+                }
+                recommendations = new Cancellable ();
+                seed = id;
+                seed_title = source == null ? "" : source.name.main;
+                load_suggestions.begin (id, recommendations);
+            }
+            if (promotions_ready || recent.length > 0) {
+                yield build_slides (recent, cancel);
+            }
+        }
+
+        private async void build_slides (GenericArray<HomeActivity> recent, Cancellable cancel) {
             var titles = new HashTable<int,Release> (direct_hash, direct_equal);
             HomeSlide? resume = null;
             HomeSlide? fresh = null;
             HomeSlide? revisit = null;
-            Release? source = null;
             for (int i = 0; i < recent.length; i++) {
                 var item = recent[i];
                 var summary = library.search_index.summary (item.id);
                 if (summary == null || !profile.allowed (summary)) continue;
-                if (source == null) source = summary;
                 if (resume != null && item.position > 0) continue;
                 double last = published (item.id);
                 if (item.position == 0) {
@@ -390,15 +477,10 @@ namespace Kitsune {
                 slides += slide;
                 break;
             }
-            featured = titles;
-            carousel.set_slides (slides);
-            int id = source == null ? 0 : source.id;
-            if (id != seed) {
-                recommendations?.cancel ();
-                recommendations = new Cancellable ();
-                seed = id;
-                seed_title = source == null ? "" : source.name.main;
-                load_suggestions.begin (id, recommendations);
+            if (slides.length > 0 || slide_requests == 0 || (recent.length == 0 && promotions_ready)) {
+                featured = titles;
+                carousel.set_slides (slides);
+                banner_block.finish ();
             }
         }
 
@@ -438,7 +520,7 @@ namespace Kitsune {
                     }
                 }
                 playing = null;
-                spinner.visible = pending > 0;
+                spinner.visible = false;
                 if (selected == null) {
                     release_activated (release);
                     return;
@@ -450,7 +532,7 @@ namespace Kitsune {
             } catch (Error error) {
                 if (!cancel.is_cancelled ()) {
                     playing = null;
-                    spinner.visible = pending > 0;
+                    spinner.visible = false;
                     toast_requested (_("Could not load episode"));
                 }
             }
