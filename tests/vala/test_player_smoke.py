@@ -210,7 +210,7 @@ def open_release_and_play(x11, fixture, narrow, from_profile=False):
     drive_until(x11, [], lambda: fixture.count("GET", "/poster.png") > 0,
                 fixture.snapshot, timeout=25)
     _, attrs = wait_window(x11)
-    card = (attrs.width // 2 if narrow else int(attrs.width * 0.39),
+    card = (attrs.width // 4 if narrow else int(attrs.width * 0.39),
             min(180, attrs.height // 3))
     row = NARROW_EPISODE_ROW if narrow else WIDE_EPISODE_ROW
     steps = ([WIDE_CATALOG_ROW] if from_profile else []) + [card, row]

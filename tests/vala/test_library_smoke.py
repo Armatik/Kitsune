@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from test_slice_smoke import COMMENTS_PATH, EMPTY_COMMENTS, X11, wait_for
+from test_slice_smoke import COMMENTS_PATH, EMPTY_COMMENTS, X11, use_catalog_navigation, wait_for
 from test_auth_sync_smoke import hold_click
 
 EPISODE_ID = "00000000-0000-0000-0000-000000000001"
@@ -202,6 +202,7 @@ def run_mode(binary, fixture_dir, mode, narrow, offline):
                 env["KITSUNE_WINDOW_WIDTH"] = "480"
             else:
                 env.pop("KITSUNE_WINDOW_WIDTH", None)
+            use_catalog_navigation(env)
             process = subprocess.Popen([binary], env=env, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, text=True)
             started = time.monotonic()

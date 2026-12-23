@@ -242,7 +242,7 @@ private bool catalog_has_release (Kitsune.CatalogView catalog, int id) {
 }
 
 private void test_registry_order_and_complete () {
-    assert (Kitsune.NavbarRegistry.parse_order ("bad").length == 4);
+    assert (Kitsune.NavbarRegistry.parse_order ("bad").length == 5);
     assert (Kitsune.NavbarRegistry.parse_order ("{\"catalog\":true}")[0] == "catalog");
     assert (Kitsune.NavbarRegistry.parse_order ("[\"genres\",\"genres\",\"x\"]")[0] == "genres");
     assert (Kitsune.NavbarRegistry.parse_order ("[\"genres\",\"genres\",\"x\"]").length == 1);
@@ -250,6 +250,8 @@ private void test_registry_order_and_complete () {
     assert (Kitsune.NavbarRegistry.serialize_order ({"catalog", "tags"}) == "[\"catalog\",\"tags\"]");
     assert (Kitsune.NavbarRegistry.ensure_complete ({"tags", "unknown"})[0] == "tags");
     assert (Kitsune.NavbarRegistry.ensure_complete ({"tags", "unknown"})[1] == "catalog");
+    assert (Kitsune.NavbarRegistry.label_for ("home") == "Home");
+    assert (Kitsune.NavbarRegistry.icon_for ("home") == "net.armatik.Kitsune.home-symbolic");
     assert (Kitsune.NavbarRegistry.label_for ("tags") == "Favorites and Tags");
     assert (Kitsune.NavbarRegistry.icon_for ("franchises") == "net.armatik.Kitsune.franchises-symbolic");
 }

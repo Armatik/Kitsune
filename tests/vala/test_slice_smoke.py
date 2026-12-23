@@ -198,7 +198,7 @@ class X11:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(0.05)
-        relative_x = attributes.width // 2 if narrow else int(attributes.width * 0.39)
+        relative_x = attributes.width // 4 if narrow else int(attributes.width * 0.39)
         relative_y = min(180, attributes.height // 3)
         root_x = ctypes.c_int()
         root_y = ctypes.c_int()
@@ -250,6 +250,17 @@ def wait_for(process, description, predicate, requests, timeout=20):
     raise AssertionError(f"Timed out waiting for {description}; requests={requests()}")
 
 
+def use_catalog_navigation(env):
+    """Run catalog interaction scenarios with an existing user's tab order."""
+    app_id = env.get("KITSUNE_TEST_APPLICATION_ID", "net.armatik.Kitsune")
+    env["GSETTINGS_BACKEND"] = "keyfile"
+    path = Path(env["XDG_CONFIG_HOME"]) / "glib-2.0" / "settings" / "keyfile"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        tabs = json.dumps(["catalog", "genres", "franchises", "tags"])
+        path.write_text(f"[{app_id.replace('.', '/')}]\nnavbar-desktop='{tabs}'\nnavbar-mobile='{tabs}'\n")
+
+
 def run_mode(binary, fixture, mode, narrow):
     storage_profile = os.environ.get("KITSUNE_TEST_STORAGE_PROFILE", "kitsune")
     with tempfile.TemporaryDirectory(prefix=f"kitsune-slice-{mode}-") as home:
@@ -273,6 +284,7 @@ def run_mode(binary, fixture, mode, narrow):
             env["KITSUNE_WINDOW_WIDTH"] = "480"
         else:
             env.pop("KITSUNE_WINDOW_WIDTH", None)
+        use_catalog_navigation(env)
         process = subprocess.Popen([binary], env=env, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True)
         started = time.monotonic()

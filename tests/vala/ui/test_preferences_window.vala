@@ -989,9 +989,9 @@ private GLib.Settings category_settings (string raw) {
 
 private void test_order_raw_codec () {
     assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order ("[not json")) ==
-        "catalog,genres,franchises,tags");
+        "catalog,genres,franchises,tags,home");
     assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order ("{}")) ==
-        "catalog,genres,franchises,tags");
+        "catalog,genres,franchises,tags,home");
     assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order (
         "[\"tags\",\"tags\",\"unknown\",7,\"catalog\"]")) == "tags,catalog");
     assert (string.joinv (",", Kitsune.NavbarRegistry.parse_order ("[]")) == "catalog");
@@ -1019,7 +1019,7 @@ private void test_order_controller_nonempty_fallback () {
     var navbar = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.NAVBAR, "[]");
     assert (string.joinv (",", navbar.visible_ids) == "catalog");
-    assert (string.joinv (",", navbar.ordered_ids) == "catalog,genres,franchises,tags");
+    assert (string.joinv (",", navbar.ordered_ids) == "catalog,genres,franchises,tags,home");
 
     var search = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.SEARCH_CATEGORIES, "[]");
@@ -1039,9 +1039,9 @@ private void test_order_hidden_insertion () {
     var rows = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.NAVBAR, "[\"franchises\"]");
     assert (string.joinv (",", rows.visible_ids) == "franchises");
-    assert (string.joinv (",", rows.ordered_ids) == "franchises,catalog,genres,tags");
+    assert (string.joinv (",", rows.ordered_ids) == "franchises,catalog,genres,tags,home");
     assert (rows.move ("franchises", 1));
-    assert (string.joinv (",", rows.ordered_ids) == "catalog,franchises,genres,tags");
+    assert (string.joinv (",", rows.ordered_ids) == "catalog,franchises,genres,tags,home");
     assert (string.joinv (",", rows.visible_ids) == "franchises");
     assert (rows.set_visible ("catalog", true));
     assert (string.joinv (",", rows.visible_ids) == "catalog,franchises");
@@ -1052,19 +1052,19 @@ private void test_order_hidden_insertion () {
 private void test_order_move_and_drop () {
     var rows = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.NAVBAR, "[]");
-    // Full default order: catalog,genres,franchises,tags.
+    // The only visible tab is Catalog. Hidden tabs can still be reordered.
     assert (rows.move ("tags", -3));
-    assert (string.joinv (",", rows.ordered_ids) == "tags,catalog,genres,franchises");
+    assert (string.joinv (",", rows.ordered_ids) == "tags,catalog,genres,franchises,home");
     assert (string.joinv (",", rows.visible_ids) == "catalog");
     // Out-of-range and no-op moves fail.
-    assert (!rows.move ("tags", 4));
+    assert (!rows.move ("tags", 5));
     assert (!rows.move ("tags", 0));
     assert (!rows.move ("nope", 1));
 
     var drop_rows = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.NAVBAR, "[]");
     assert (!drop_rows.drop ("tags", "catalog", false));
-    assert (string.joinv (",", drop_rows.ordered_ids) == "catalog,genres,franchises,tags");
+    assert (string.joinv (",", drop_rows.ordered_ids) == "catalog,genres,franchises,tags,home");
     assert (string.joinv (",", drop_rows.visible_ids) == "catalog");
     assert (!drop_rows.drop ("tags", "catalog", true));
     assert (!drop_rows.drop ("nope", "catalog", true));
@@ -1072,9 +1072,9 @@ private void test_order_move_and_drop () {
     var successful = new Kitsune.PreferenceOrderRows (
         Kitsune.PreferenceOrderKind.NAVBAR, "");
     assert (successful.drop ("tags", "catalog", false));
-    assert (string.joinv (",", successful.ordered_ids) == "tags,catalog,genres,franchises");
+    assert (string.joinv (",", successful.ordered_ids) == "tags,catalog,genres,franchises,home");
     assert (successful.drop ("catalog", "franchises", true));
-    assert (string.joinv (",", successful.ordered_ids) == "tags,genres,franchises,catalog");
+    assert (string.joinv (",", successful.ordered_ids) == "tags,genres,franchises,catalog,home");
 }
 
 private void test_order_last_visible_protection () {
@@ -1705,8 +1705,8 @@ private void test_native_order_rows_visibility_and_external_changes () {
     var mobile = pref_order_list (fixture.dialog, "navbar_mobile_list");
     var search = pref_order_list (fixture.dialog, "search_categories_list");
     assert (string.joinv (",", pref_order_titles (desktop)) ==
-        "Catalog,Genres,Franchises,Favorites and Tags");
-    assert (pref_order_titles (mobile).length == 4);
+        "Home,Catalog,Genres,Franchises,Favorites and Tags");
+    assert (pref_order_titles (mobile).length == 5);
     assert (string.joinv (",", pref_order_titles (search)) ==
         "Anime,Genres,Franchises,Tags");
     for (int index = 0; index < 4; index++) {
@@ -1715,16 +1715,17 @@ private void test_native_order_rows_visibility_and_external_changes () {
         assert (pref_order_switch (search, index).active);
     }
 
-    pref_order_switch (desktop, 1).active = false;
+    assert (pref_order_switch (desktop, 4).active && pref_order_switch (mobile, 4).active);
+    pref_order_switch (desktop, 2).active = false;
     assert (fixture.settings.get_string ("navbar-desktop") ==
-        "[\"catalog\",\"franchises\",\"tags\"]");
+        "[\"home\",\"catalog\",\"franchises\",\"tags\"]");
     pref_order_switch (search, 0).active = false;
     assert (fixture.settings.get_string ("search-category-order") ==
         "[\"genres\",\"franchises\",\"tags\"]");
 
     fixture.settings.set_string ("navbar-desktop", "[\"tags\"]");
     assert (string.joinv (",", pref_order_titles (desktop)) ==
-        "Favorites and Tags,Catalog,Genres,Franchises");
+        "Favorites and Tags,Catalog,Genres,Franchises,Home");
     assert (pref_order_switch (desktop, 0).active);
     assert (!pref_order_switch (desktop, 1).active);
     fixture.settings.set_string ("search-category-order", "[\"tags\",\"anime\"]");
@@ -1739,6 +1740,10 @@ private void test_native_order_move_drop_and_invalid_hidden () {
     var fixture = new PreferencesFixture ();
     var desktop = pref_order_list (fixture.dialog, "navbar_desktop_list");
     var mobile = pref_order_list (fixture.dialog, "navbar_mobile_list");
+    // An explicitly saved pre-Home order must keep working, with Home hidden.
+    fixture.settings.set_string ("navbar-desktop", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
+    fixture.settings.set_string ("navbar-mobile", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
+    assert (!pref_order_switch (desktop, 4).active);
     pref_order_button (desktop, 0, "Move Down").clicked ();
     emit_pref_drop (mobile, 1, "catalog", true);
     assert (fixture.settings.get_string ("navbar-desktop") ==

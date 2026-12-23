@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+namespace Kitsune {
+    public class HomeSlide : Object {
+        public string heading = "";
+        public string title = "";
+        public string subtitle = "";
+        public string image = "";
+        public string action = "";
+        public int release_id;
+        public double ordinal;
+        public double progress;
+        public string remaining = "";
+    }
+
+    // The device illustration and the two screen rectangles share one coordinate
+    // system, so window resizing never separates the screenshots from the bezels.
+    private class HomeArtwork : Gtk.Widget {
+        private Gdk.Texture? picture;
+        private Gdk.Texture? laptop;
+        private Gdk.Texture? phone;
+        private string kind;
+
+        internal HomeArtwork (ImageLoader loader, string image, string kind, Cancellable cancel) {
+            this.kind = kind;
+            can_target = false;
+            load.begin (this, loader, image, kind, cancel);
+        }
+
+        private static async Gdk.Texture asset (string name, Cancellable cancel) throws Error {
+            var bytes = resources_lookup_data ("/net/armatik/Kitsune/home/" + name + ".webp", ResourceLookupFlags.NONE);
+            return yield new ImageDecode (null, bytes).decode (cancel);
+        }
+
+        private static async void load (HomeArtwork artwork, ImageLoader loader, string image,
+                                        string kind, Cancellable cancel) {
+            Gdk.Texture? picture = null;
+            Gdk.Texture? laptop = null;
+            Gdk.Texture? phone = null;
+            try {
+                if (kind == "platforms") {
+                    picture = yield asset ("devices-dusk", cancel);
+                    laptop = yield asset ("catalog-dark", cancel);
+                    phone = yield asset ("release-mobile-dark", cancel);
+                } else if (kind == "catalog") {
+                    picture = yield asset ("kitsune-spirit", cancel);
+                } else if (image != "") {
+                    picture = yield loader.load_with (image, cancel);
+                }
+            } catch (Error error) {
+                if (!cancel.is_cancelled ()) {
+                    warning ("Cannot load home artwork: %s", error.message);
+                }
+            }
+            if (!cancel.is_cancelled ()) {
+                artwork.picture = picture;
+                artwork.laptop = laptop;
+                artwork.phone = phone;
+                artwork.queue_draw ();
+            }
+        }
+
+        public override void snapshot (Gtk.Snapshot snapshot) {
+            if (picture == null) {
+                return;
+            }
+            float w = get_width ();
+            float h = get_height ();
+            if (kind == "platforms") {
+                float height = (w / 2.25f).clamp (h * 0.83f, h * 1.12f);
+                float y = (h - height) / 2;
+                snapshot.append_texture (picture, Graphene.Rect ().init (0, y, w, height));
+                if (laptop != null && phone != null) {
+                    snapshot.append_texture (laptop, Graphene.Rect ().init (
+                        w * 0.52f, y + height * 0.36f, w * 0.276f, height * 0.392f));
+                    snapshot.append_texture (phone, Graphene.Rect ().init (
+                        w * 0.823f, y + height * 0.437f, w * 0.069f, height * 0.365f));
+                }
+            } else {
+                float scale = float.max (w / picture.width, h / picture.height);
+                float x = (w - picture.width * scale) * (kind == "catalog" ? 0.78f : 0.5f);
+                snapshot.append_texture (picture, Graphene.Rect ().init (
+                    x, (h - picture.height * scale) / 2, picture.width * scale, picture.height * scale));
+            }
+        }
+    }
+
+    public class HomeCarousel : Gtk.Box {
+        public signal void play (int release_id, double ordinal);
+        public signal void open_release (int release_id);
+        public signal void catalog_requested ();
+
+        private const string CSS = """
+            .home-slide { border-radius: 16px; background: #111932; color: white; }
+            .home-slide .shade {
+                background: linear-gradient(to top, rgba(10,9,16,0.96), rgba(15,9,9,0.42) 60%, transparent);
+            }
+            .home-slide.catalog { background: #ffedd5; color: #251f2b; }
+            .home-slide.catalog .shade {
+                background: linear-gradient(to right, #ffedd5, rgba(255,237,213,0.93) 40%, transparent 76%);
+            }
+            .home-slide.platforms .shade {
+                background: linear-gradient(to right, #111932, rgba(17,25,50,0.75) 38%, transparent 52%);
+            }
+            .home-slide .slide-title { font-size: 1.85em; font-weight: 800; }
+            .compact-home .slide-title { font-size: 1.3em; }
+            .compact-home .slide-heading { font-size: 1.1em; }
+            .home-slide .slide-action { padding: 8px 14px; min-height: 24px; }
+            .compact-home .slide-action { padding: 7px 10px; }
+            .home-slide .slide-close { background: rgba(15,14,24,0.75); color: white; }
+            .home-slide .slide-close:hover { background: rgba(15,14,24,0.9); }
+            .home-strip { min-width: 0; min-height: 34px; padding: 0 2px; }
+            .home-strip progressbar, .home-strip trough, .home-strip progress { min-width: 0; min-height: 4px; }
+            .home-strip trough { background: alpha(@window_fg_color, 0.25); }
+            .home-strip.current trough { background: alpha(@accent_color, 0.5); }
+            .home-strip progress { background: @accent_color; }
+            .home-slide trough, .home-slide progress { min-height: 4px; }
+        """;
+        private static bool styled;
+        private ImageLoader loader;
+        private GLib.Settings? prefs;
+        private Gtk.Stack titles;
+        private Gtk.Stack cards;
+        private Gtk.Box strips;
+        private Gtk.Box controls;
+        private HomeSlide[] slides = {};
+        private HomeSlide[] content = {};
+        private HomeSlide platforms = new HomeSlide ();
+        private HomeSlide catalog = new HomeSlide ();
+        private bool hide_platforms;
+        private bool hide_catalog;
+        private GLib.Cancellable cancel = new GLib.Cancellable ();
+        private int current;
+        private double elapsed;
+        private int64 last_tick;
+        private uint clock_id;
+        private bool hovering;
+        private bool compact;
+        private Gtk.Label? catalog_label;
+        private Gtk.EventControllerFocus focus_controller;
+
+        public HomeCarousel (ImageLoader loader, GLib.Settings? settings) {
+            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 10, hexpand: true);
+            this.loader = loader;
+            prefs = settings;
+            if (!styled) {
+                var provider = new Gtk.CssProvider ();
+                provider.load_from_string (CSS);
+                Gtk.StyleContext.add_provider_for_display (
+                    Gdk.Display.get_default (), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+                styled = true;
+            }
+            hide_platforms = prefs != null && prefs.get_boolean ("home-hide-platforms");
+            hide_catalog = prefs != null && prefs.get_boolean ("home-hide-catalog");
+            platforms.heading = _("Other platforms");
+            platforms.title = _("Kitsune for desktop and mobile");
+            platforms.subtitle = _("Linux, Android and macOS");
+            platforms.action = _("Visit website");
+            catalog.title = _("Find your anime in Kitsune");
+            catalog.action = _("Open catalog");
+
+            var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { height_request = 40 };
+            titles = new Gtk.Stack () {
+                transition_type = Gtk.StackTransitionType.CROSSFADE, transition_duration = 380, hexpand = true
+            };
+            strips = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { homogeneous = true };
+            controls = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4) { valign = Gtk.Align.CENTER };
+            var previous = new Gtk.Button.from_icon_name ("go-previous-symbolic") {
+                tooltip_text = _("Previous slide"), css_classes = { "circular" }
+            };
+            previous.clicked.connect (go_previous);
+            var next = new Gtk.Button.from_icon_name ("go-next-symbolic") {
+                tooltip_text = _("Next slide"), css_classes = { "circular" }
+            };
+            next.clicked.connect (go_next);
+            controls.append (previous);
+            controls.append (next);
+            header.append (titles);
+            header.append (strips);
+            header.append (controls);
+            append (header);
+            cards = new Gtk.Stack () {
+                transition_type = Gtk.StackTransitionType.CROSSFADE,
+                transition_duration = 440, height_request = 286
+            };
+            append (cards);
+            controls.visible = false;
+            var motion = new Gtk.EventControllerMotion ();
+            motion.enter.connect (on_enter);
+            motion.leave.connect (on_leave);
+            add_controller (motion);
+            focus_controller = new Gtk.EventControllerFocus ();
+            add_controller (focus_controller);
+            map.connect (start);
+            unmap.connect (on_leave);
+            unmap.connect (stop);
+            set_narrow (false);
+            get_settings ().notify["gtk-enable-animations"].connect (sync_animation);
+        }
+
+        public void set_narrow (bool narrow) {
+            compact = narrow;
+            if (catalog_label != null) catalog_label.label = narrow ? _("Catalog") : catalog.action;
+            cards.height_request = narrow ? 210 : 286;
+            strips.width_request = narrow ? 82 : 136;
+            if (narrow) {
+                add_css_class ("compact-home");
+            } else {
+                remove_css_class ("compact-home");
+            }
+        }
+
+        public void set_slides (HomeSlide[] items) {
+            bool unchanged = slides.length > 0 && items.length == content.length;
+            for (int i = 0; unchanged && i < items.length; i++) {
+                var a = items[i];
+                var b = content[i];
+                unchanged = a.release_id == b.release_id && a.ordinal == b.ordinal &&
+                    a.remaining == b.remaining && a.progress == b.progress && a.title == b.title && a.heading == b.heading &&
+                    a.action == b.action && a.subtitle == b.subtitle && a.image == b.image;
+            }
+            if (!unchanged) {
+                bool had_content = content.length > 0;
+                content = items;
+                rebuild (had_content);
+            }
+        }
+
+        private void rebuild (bool preserve = true) {
+            HomeSlide? selected = preserve && slides.length > 0 ? slides[current] : null;
+            cancel.cancel ();
+            cancel = new Cancellable ();
+            while (cards.get_first_child () != null) {
+                cards.remove (cards.get_first_child ());
+                titles.remove (titles.get_first_child ());
+                strips.remove (strips.get_first_child ());
+            }
+            catalog_label = null;
+            slides = {};
+            foreach (var item in content) {
+                slides += item;
+            }
+            if (!hide_platforms) {
+                slides += platforms;
+            }
+            if (!hide_catalog || content.length == 0) {
+                catalog.heading = content.length == 0 ? _("Getting started") : _("Catalog");
+                catalog.subtitle = content.length == 0
+                    ? _("Start watching to continue here later.")
+                    : _("Choose a genre or search by title.");
+                slides += catalog;
+            }
+            int target = content.length == 0 ? slides.length - 1 : 0;
+            for (int i = 0; i < slides.length; i++) {
+                var item = slides[i];
+                if (selected != null && (item == selected || (item.release_id > 0 &&
+                    item.release_id == selected.release_id && item.ordinal == selected.ordinal))) {
+                    target = i;
+                }
+                var title = new Gtk.Label (item.heading) {
+                    xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
+                    lines = 2, ellipsize = Pango.EllipsizeMode.END,
+                    css_classes = { "title-3", "slide-heading" }
+                };
+                titles.add_named (title, i.to_string ());
+                cards.add_named (card (item), i.to_string ());
+                var strip = new Gtk.Button () {
+                    tooltip_text = item.heading, css_classes = { "flat", "home-strip" },
+                    child = new Gtk.ProgressBar () { valign = Gtk.Align.CENTER }
+                };
+                strip.clicked.connect (on_strip);
+                strips.append (strip);
+            }
+            controls.visible = strips.visible = slides.length > 1;
+            select_index (target);
+            sync_animation ();
+        }
+
+        private Gtk.Widget card (HomeSlide item) {
+            var frame = new Gtk.Overlay () {
+                overflow = Gtk.Overflow.HIDDEN, css_classes = { "home-slide" }
+            };
+            string kind = item == platforms ? "platforms" : item == catalog ? "catalog" : "release";
+            frame.add_css_class (kind);
+            frame.child = new HomeArtwork (loader, item.image, kind, cancel);
+            frame.add_overlay (new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
+                css_classes = { "shade" }, can_target = false
+            });
+            var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { homogeneous = true };
+            var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) {
+                valign = kind == "release" ? Gtk.Align.END : Gtk.Align.CENTER,
+                margin_start = 16, margin_end = 12, margin_bottom = kind == "release" ? 18 : 0
+            };
+            text.append (new Gtk.Label (item.title) {
+                xalign = 0, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, lines = 3,
+                ellipsize = Pango.EllipsizeMode.END, css_classes = { "slide-title" }
+            });
+            text.append (new Gtk.Label (item.subtitle) {
+                xalign = 0, wrap = true, lines = 2, ellipsize = Pango.EllipsizeMode.END,
+                visible = item.subtitle != ""
+            });
+            var label = new Gtk.Label (item.action) { ellipsize = Pango.EllipsizeMode.END };
+            if (item == catalog) {
+                catalog_label = label;
+                if (compact) label.label = _("Catalog");
+            }
+            var button = new Gtk.Button () {
+                css_classes = { "suggested-action", "pill", "slide-action" },
+                halign = Gtk.Align.START, margin_top = 6, tooltip_text = item.action
+            };
+            var body = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            if (item.ordinal > 0) {
+                body.append (new Gtk.Image.from_icon_name ("media-playback-start-symbolic"));
+            }
+            body.append (label);
+            button.child = body;
+            button.clicked.connect (activate_current);
+            var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12) { halign = Gtk.Align.START };
+            actions.append (button);
+            if (item.remaining != "") {
+                actions.append (new Gtk.Label (item.remaining) {
+                    margin_top = 6, ellipsize = Pango.EllipsizeMode.END
+                });
+            }
+            text.append (actions);
+            row.append (text);
+            if (kind != "release") {
+                row.append (new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0));
+            }
+            frame.add_overlay (row);
+            if (item.progress > 0) {
+                frame.add_overlay (new Gtk.ProgressBar () {
+                    valign = Gtk.Align.END, fraction = item.progress.clamp (0, 1)
+                });
+            }
+            if (item == platforms || (item == catalog && content.length > 0)) {
+                var close = new Gtk.Button.from_icon_name ("window-close-symbolic") {
+                    tooltip_text = _("Hide banner"), halign = Gtk.Align.END, valign = Gtk.Align.START,
+                    margin_top = 10, margin_end = 10, css_classes = { "circular", "slide-close" }
+                };
+                close.clicked.connect (dismiss);
+                frame.add_overlay (close);
+            }
+            return frame;
+        }
+
+        private void dismiss () {
+            if (slides[current] == platforms) {
+                hide_platforms = true;
+                if (prefs != null) {
+                    prefs.set_boolean ("home-hide-platforms", true);
+                }
+            } else {
+                hide_catalog = true;
+                if (prefs != null) {
+                    prefs.set_boolean ("home-hide-catalog", true);
+                }
+            }
+            rebuild ();
+        }
+
+        private void activate_current () {
+            var slide = slides[current];
+            if (slide == platforms) {
+                new Gtk.UriLauncher ("https://kitsune.armatik.net/downloads.html").launch.begin (
+                    get_root () as Gtk.Window, null);
+            } else if (slide == catalog) {
+                catalog_requested ();
+            } else if (slide.ordinal > 0) {
+                play (slide.release_id, slide.ordinal);
+            } else {
+                open_release (slide.release_id);
+            }
+        }
+
+        private void on_strip (Gtk.Button button) {
+            int idx = 0;
+            for (var child = strips.get_first_child (); child != null; child = child.get_next_sibling ()) {
+                if (child == button) {
+                    select_index (idx);
+                    return;
+                }
+                idx++;
+            }
+        }
+
+        private void go_previous () {
+            select_index ((current + slides.length - 1) % slides.length);
+        }
+
+        private void go_next () {
+            select_index ((current + 1) % slides.length);
+        }
+
+        private void select_index (int idx) {
+            current = idx;
+            elapsed = 0;
+            titles.visible_child_name = cards.visible_child_name = idx.to_string ();
+            int i = 0;
+            for (var child = strips.get_first_child (); child != null; child = child.get_next_sibling ()) {
+                var bar = (Gtk.ProgressBar) ((Gtk.Button) child).child;
+                if (i++ == current) {
+                    child.add_css_class ("current");
+                    bar.fraction = get_settings ().gtk_enable_animations ? 0 : 1;
+                } else {
+                    child.remove_css_class ("current");
+                    bar.fraction = 0;
+                }
+            }
+        }
+
+        private void on_enter (double x, double y) {
+            hovering = true;
+        }
+
+        private void on_leave () {
+            hovering = false;
+        }
+
+        private void sync_animation () {
+            if (slides.length < 2 || !get_settings ().gtk_enable_animations) {
+                stop ();
+                if (slides.length > 0) select_index (current);
+            } else if (get_mapped ()) {
+                start ();
+            }
+        }
+
+        private void start () {
+            if (clock_id == 0 && slides.length > 1 && get_settings ().gtk_enable_animations) {
+                last_tick = get_monotonic_time ();
+                clock_id = Timeout.add (50, tick);
+            }
+        }
+
+        private void stop () {
+            if (clock_id != 0) {
+                Source.remove (clock_id);
+                clock_id = 0;
+            }
+        }
+
+        private bool tick () {
+            int64 now = get_monotonic_time ();
+            double delta = (now - last_tick) / 1000000.0;
+            last_tick = now;
+            if (hovering || (focus_controller.contains_focus && get_root () is Gtk.Window &&
+                    ((Gtk.Window) get_root ()).focus_visible)) {
+                return Source.CONTINUE;
+            }
+            var scroll = get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+            Graphene.Rect bounds = Graphene.Rect ();
+            if (scroll != null && cards.compute_bounds (scroll, out bounds) &&
+                (bounds.origin.y + bounds.size.height <= 0 || bounds.origin.y >= scroll.get_height ())) {
+                return Source.CONTINUE;
+            }
+            elapsed += delta;
+            if (elapsed >= 8) {
+                go_next ();
+            } else {
+                var button = (Gtk.Button) strips.get_first_child ();
+                for (int i = 0; i < current; i++) {
+                    button = (Gtk.Button) button.get_next_sibling ();
+                }
+                ((Gtk.ProgressBar) button.child).fraction = elapsed / 8;
+            }
+            return Source.CONTINUE;
+        }
+
+        public override void dispose () {
+            stop ();
+            cancel.cancel ();
+            base.dispose ();
+        }
+    }
+}

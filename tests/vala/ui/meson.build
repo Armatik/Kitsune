@@ -469,3 +469,12 @@ test('vala_application_actions', vala_application_actions_tests,
   timeout: 120,
   is_parallel: false,
 )
+
+vala_home_view_tests = executable('vala-home-view-tests',
+  'test_home_view.vala', vala_catalog_test_server, store_test_utils_mirror,
+  c_args: ['-DGETTEXT_PACKAGE="kitsune"'],
+  dependencies: kitsune_vala_dep,
+)
+test('vala_home_view', vala_home_view_tests,
+  env: vala_test_env, depends: vala_test_schemas, is_parallel: false, timeout: 60,
+)

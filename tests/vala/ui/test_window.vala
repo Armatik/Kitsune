@@ -1163,6 +1163,33 @@ private Gtk.Button? button_by_label (Gtk.Widget root, string label) {
     return null;
 }
 
+private void test_home_default_and_hidden_catalog () {
+    critical_count = 0;
+    var directory = GLib.DirUtils.make_tmp ("kitsune-window-home-XXXXXX");
+    var library = make_window_library (directory);
+    var settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
+    var endpoints = new WindowEndpoints ();
+    var window = show_window_with_library (endpoints, library, settings);
+    var stack = content_stack (window);
+    var home = stack.visible_child as Kitsune.HomeView;
+    assert (home != null && stack.visible_child_name == "home");
+    assert (stack.get_child_by_name ("catalog") == null);
+    assert (!button_by_tooltip (window, "Filters").visible);
+    assert (button_by_tooltip (window, "Refresh").visible);
+    var sidebar = sidebar_list (window);
+    assert (sidebar.get_selected_row () == sidebar_row (sidebar, "Home"));
+    settings.set_string ("navbar-desktop", "[\"home\"]");
+    assert (sidebar_row (sidebar, "Catalog") == null);
+    home.catalog_requested ();
+    assert (stack.visible_child is Kitsune.CatalogView);
+    assert (button_by_tooltip (window, "Filters").visible);
+    assert (sidebar.get_selected_row () == null);
+    sidebar.select_row (sidebar_row (sidebar, "Home"));
+    assert (stack.visible_child == home);
+    assert (critical_count == 0);
+    window.destroy ();
+}
+
 private void test_initial_tab_follows_visible_settings_and_defaults_to_catalog () {
     critical_count = 0;
     var directory = GLib.DirUtils.make_tmp ("kitsune-window-initial-tags-XXXXXX");
@@ -1979,6 +2006,8 @@ private class WindowSessionFixture : Object {
             transport = new Kitsune.ApiTransport (endpoints.base_url, "test");
             client = new Kitsune.ApiClient (transport);
             settings = new GLib.Settings.with_backend (Kitsune.ApplicationProfile.ID, new_memory_settings_backend ());
+            // The session scenarios exercise a catalog request (retry, cancellation, offline).
+            settings.set_string ("navbar-desktop", "[\"catalog\",\"genres\",\"franchises\",\"tags\"]");
             settings.set_boolean ("auto-collections-watch-events", false);
             settings.set_boolean ("auto-collections-idle-scan", false);
             var paths = Kitsune.StoragePaths.for_profile (directory, directory, "kitsune-devel");
@@ -4193,6 +4222,7 @@ public int run_tests (string[] args) {
     Test.add_func ("/window/home", test_home_returns_to_main_navigation);
     Test.add_func ("/window/offline-retry", test_offline_banner_retry_reloads_catalog);
     Test.add_func ("/window/narrow", test_width_override_applies_narrow_layout);
+    Test.add_func ("/window/home-hidden-catalog", test_home_default_and_hidden_catalog);
     Test.add_func ("/window/initial-visible-tab", test_initial_tab_follows_visible_settings_and_defaults_to_catalog);
     Test.add_func ("/window/tags-navigation", test_tags_tab_navigation_and_header_matrix);
     Test.add_func ("/window/tags-live-view-mode", test_tags_view_mode_setting_updates_existing_view);

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
   <gresource prefix="/net/armatik/Kitsune">
+    <file>home/devices-dusk.webp</file>
+    <file>home/catalog-dark.webp</file>
+    <file>home/release-mobile-dark.webp</file>
+    <file>home/kitsune-spirit.webp</file>
     <file preprocess="xml-stripblanks">window.ui</file>
     <file preprocess="xml-stripblanks">preferences_window.ui</file>
     <file preprocess="xml-stripblanks">search_dialog.ui</file>

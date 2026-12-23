@@ -29,6 +29,10 @@ src/vala/ui/adult-content-policy.vala
 src/vala/ui/auth-dialog.vala
 src/vala/ui/auth-rows.vala
 src/vala/ui/catalog-view.vala
+src/vala/ui/home-carousel.vala
+src/vala/ui/home-library.vala
+src/vala/ui/home-sections.vala
+src/vala/ui/home-view.vala
 src/vala/ui/comment-composer.vala
 src/vala/ui/comment-row.vala
 src/vala/ui/comment-thread.vala

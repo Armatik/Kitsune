@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist gettext-domain="kitsune">
   <schema id="@APPLICATION_ID@" path="@APPLICATION_PATH@">
+    <key name="home-hide-platforms" type="b">
+      <default>false</default>
+      <summary>Hide the other platforms slide</summary>
+    </key>
+    <key name="home-hide-catalog" type="b">
+      <default>false</default>
+      <summary>Hide the catalog suggestion on the home page</summary>
+    </key>
     <key name="preferred-quality" type="s">
       <default>'1080'</default>
       <summary>Preferred video quality</summary>
@@ -77,12 +85,12 @@
       </choices>
     </key>
     <key name="navbar-desktop" type="s">
-      <default>'["catalog","genres","franchises","tags"]'</default>
+      <default>'["home","catalog","genres","franchises","tags"]'</default>
       <summary>Desktop navigation tabs</summary>
       <description>JSON array of tab IDs defining order and visibility in wide layout</description>
     </key>
     <key name="navbar-mobile" type="s">
-      <default>'["catalog","genres","franchises","tags"]'</default>
+      <default>'["home","catalog","genres","franchises","tags"]'</default>
       <summary>Mobile navigation tabs</summary>
       <description>JSON array of tab IDs defining order and visibility in narrow layout</description>
     </key>

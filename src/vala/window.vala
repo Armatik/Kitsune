@@ -53,7 +53,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     public PositionClock idle_scan_clock { get; construct; }
     public PositionClock sync_clock { get; construct; }
 
-    private CatalogView catalog_view;
+    private HomeView? home_view;
+    private CatalogView? catalog_view;
     private FilterDialog? filter_dialog = null;
     private GLib.Cancellable? filter_metadata_cancellable = null;
     private uint filter_metadata_generation = 0;
@@ -205,22 +206,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         refresh_btn.visible = true;
         back_btn.visible = false;
         narrow_back_btn.visible = false;
-        wide_content_title.title = _("Catalog");
-        narrow_content_title.title = _("Catalog");
-
-        catalog_view = new CatalogView (client, image_loader, library);
-        catalog_view.release_activated.connect (show_release);
-        content_stack.add_named (catalog_view, "catalog");
-
-        // Lazy discovery placeholders: the concrete views are built on the
-        // first tab switch (library-backed), the labels are the fallback for
-        // library-less windows.
-        content_stack.add_named (new Gtk.Label (_("Genres")) { vexpand = true }, "genres");
-        content_stack.add_named (new Gtk.Label (_("Franchises")) { vexpand = true }, "franchises");
         rebuild_navigation ();
-        mode_btn.visible = false;
-        add_tag_btn.visible = false;
-        delete_tag_btn.visible = false;
 
         client.transport.network_error.connect (() => { offline_banner.revealed = true; });
         client.transport.network_ok.connect (() => { offline_banner.revealed = false; });
@@ -239,7 +225,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
                     update_mode_button ();
                 }
             });
-            switch_tab (sidebar_tab_ids[0]);
         }
         nav_view.pushed.connect (() => update_content_header ());
         nav_view.popped.connect (() => update_content_header ());
@@ -375,7 +360,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         });
         auth_rows.narrow_grid_button.clicked.connect (on_narrow_auth_activated);
         update_auth_sidebar ();
-        build_bottom_bar (narrow_tab_source ());
+        build_bottom_bar (available_tabs (true));
+        update_nav_tabs (content_stack.visible_child_name);
     }
 
     private void on_narrow_auth_activated () {
@@ -747,14 +733,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void rebuild_navigation () {
         string active = content_stack.visible_child_name;
         clear_children (sidebar_list);
-        sidebar_tab_ids = NavbarRegistry.visible_tabs (settings, false);
-        if (sidebar_tab_ids.length == 0) {
-            sidebar_tab_ids = NavbarRegistry.clone_all ();
-        }
-        string[] all_narrow_tab_ids = NavbarRegistry.visible_tabs (settings, true);
-        if (all_narrow_tab_ids.length == 0) {
-            all_narrow_tab_ids = NavbarRegistry.clone_all ();
-        }
+        sidebar_tab_ids = available_tabs (false);
+        var all_narrow_tab_ids = available_tabs (true);
         foreach (var tab_id in sidebar_tab_ids) {
             var row = new Adw.ActionRow () {
                 title = NavbarRegistry.label_for (tab_id),
@@ -763,40 +743,31 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             };
             sidebar_list.append (row);
         }
-        suppress_sidebar_callback = true;
-        Gtk.ListBoxRow? selected = null;
-        for (uint index = 0; index < sidebar_tab_ids.length; index++) {
-            if (sidebar_tab_ids[index] == active) {
-                selected = sidebar_list.get_row_at_index ((int) index);
-                break;
-            }
-        }
-
-        sidebar_list.select_row (selected ?? sidebar_list.get_row_at_index (0));
-        suppress_sidebar_callback = false;
-
-
-
-
-
-
-
-
-
-
-
-
-
         build_bottom_bar (all_narrow_tab_ids);
         string[] active_ids = narrow ? all_narrow_tab_ids : sidebar_tab_ids;
         if (active == null || !contains_id (active_ids, active)) {
             switch_tab (active_ids[0]);
+        } else {
+            sync_sidebar_selection (active);
+            update_nav_tabs (active);
         }
     }
 
-    private string[] narrow_tab_source () {
-        var ids = NavbarRegistry.visible_tabs (settings, true);
-        return ids.length == 0 ? NavbarRegistry.clone_all () : ids;
+    private string[] available_tabs (bool mobile) {
+        var ids = NavbarRegistry.visible_tabs (settings, mobile);
+        if (library != null) {
+            return ids;
+        }
+        string[] result = {};
+        foreach (var id in ids) {
+            if (id != "home") {
+                result += id;
+            }
+        }
+        if (result.length == 0) {
+            result += "catalog";
+        }
+        return result;
     }
 
     private void append_narrow_auth_list (bool grid_style) {
@@ -1019,6 +990,37 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         return false;
     }
 
+    private void ensure_home_view () {
+        if (home_view != null || library == null) {
+            return;
+        }
+        home_view = new HomeView (client, image_loader, library, settings);
+        home_view.release_activated.connect (show_release);
+        home_view.episode_activated.connect (play_episode);
+        home_view.toast_requested.connect (on_home_toast);
+        home_view.catalog_requested.connect (on_home_catalog);
+        home_view.set_narrow (narrow);
+        content_stack.add_named (home_view, "home");
+    }
+
+    private void on_home_toast (string message) {
+        add_toast (new Adw.Toast (message));
+    }
+
+    private void on_home_catalog () {
+        switch_tab ("catalog");
+    }
+
+    private void ensure_catalog_view () {
+        if (catalog_view != null) {
+            return;
+        }
+        catalog_view = new CatalogView (client, image_loader, library);
+        catalog_view.release_activated.connect (show_release);
+        catalog_view.set_narrow (narrow);
+        content_stack.add_named (catalog_view, "catalog");
+    }
+
     private void ensure_tags_view () {
         if (tags_view != null || library == null) {
             return;
@@ -1041,7 +1043,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         genres_view.release_activated.connect (show_release);
         genres_view.navigation_changed.connect (() => { update_content_header (); });
         genres_view.set_narrow (narrow);
-        content_stack.remove (content_stack.get_child_by_name ("genres"));
         content_stack.add_named (genres_view, "genres");
     }
 
@@ -1053,7 +1054,6 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         franchises_view.release_activated.connect (show_release);
         franchises_view.navigation_changed.connect (() => { update_content_header (); });
         franchises_view.set_narrow (narrow);
-        content_stack.remove (content_stack.get_child_by_name ("franchises"));
         content_stack.add_named (franchises_view, "franchises");
     }
 
@@ -1070,7 +1070,15 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         if (franchises_view != null && franchises_view.in_releases) {
             franchises_view.go_back ();
         }
-        if (name == "tags") {
+        if (name == "catalog") {
+            ensure_catalog_view ();
+        } else if (library == null && name != "profile") {
+            if (content_stack.get_child_by_name (name) == null) {
+                content_stack.add_named (new Gtk.Label (NavbarRegistry.label_for (name)) { vexpand = true }, name);
+            }
+        } else if (name == "home") {
+            ensure_home_view ();
+        } else if (name == "tags") {
             ensure_tags_view ();
             tags_view.refresh ();
             update_mode_button ();
@@ -1099,6 +1107,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             }
             sidebar_list.unselect_all ();
         } else {
+            sidebar_list.unselect_all ();
             int index = 0;
             foreach (var tab_id in sidebar_tab_ids) {
                 if (tab_id == name) {
@@ -1137,14 +1146,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         bool genres_in_releases = tab == "genres" && genres_view != null && genres_view.in_releases;
         bool franchises_in_releases = tab == "franchises" && franchises_view != null && franchises_view.in_releases;
         bool profile_in_releases = at_main && tab == "profile-tag" && profile_tag_view != null;
-        string title = tab == "tags" ? _("Favorites and Tags") : _("Catalog");
-        if (tab == "profile") {
-            title = _("Profile");
-        } else if (tab == "genres") {
-            title = _("Genres");
-        } else if (tab == "franchises") {
-            title = _("Franchises");
-        }
+        string title = tab == "profile" ? _("Profile") : NavbarRegistry.label_for (tab);
         if (at_main && tags_in_releases) {
             title = tags_view.current_tag_name;
         }
@@ -1167,8 +1169,8 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             || profile_in_releases;
         narrow_back_btn.visible = back_btn.visible;
         filter_btn.visible = tab == "catalog";
-        refresh_btn.visible = tab == "catalog" || tab == "genres" || tab == "franchises"
-            || pushed_tag_page != null || profile_in_releases;
+        refresh_btn.visible = tab == "home" || (!narrow && (tab == "catalog" || tab == "genres"
+            || tab == "franchises" || pushed_tag_page != null || profile_in_releases));
         mode_btn.visible = at_main && tab == "tags" && tags_view != null && !tags_in_releases;
         if (mode_btn.visible) {
             update_mode_button ();
@@ -1272,10 +1274,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
         view.episode_activated.connect (play_episode);
         view.related_activated.connect (show_release);
         view.genre_activated.connect (show_search_genre);
-        view.home_requested.connect (() => {
-            nav_view.pop_to_tag ("main");
-            update_content_header ();
-        });
+        view.home_requested.connect (go_home);
         view.tag_pill_clicked.connect (navigate_to_tag);
         view.toast_requested.connect (add_toast);
         connect_release_login (view, this);
@@ -1344,8 +1343,12 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     }
 
     private void go_home () {
-        nav_view.pop_to_tag ("main");
-        update_content_header ();
+        if (contains_id (available_tabs (narrow), "home")) {
+            switch_tab ("home");
+        } else {
+            nav_view.pop_to_tag ("main");
+            update_content_header ();
+        }
     }
 
     private void invalidate_quick_play () {
@@ -1663,11 +1666,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             discovery.refresh_visible ();
             return;
         }
-        if (visible == catalog_view || visible == tags_view || visible == profile_tag_view) {
-            var root = visible as RefreshableView;
-            if (root != null) {
-                root.refresh ();
-            }
+        var root = visible as RefreshableView;
+        if (root != null) {
+            root.refresh ();
         }
     }
 
@@ -1714,7 +1715,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void on_narrow_apply () {
         narrow = true;
         update_nav_tabs (content_stack.visible_child_name);
-        catalog_view.set_narrow (true);
+        update_content_header ();
+        home_view?.set_narrow (true);
+        catalog_view?.set_narrow (true);
         if (genres_view != null) {
             genres_view.set_narrow (true);
         }
@@ -1740,7 +1743,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
     private void on_narrow_unapply () {
         narrow = false;
         update_nav_tabs (content_stack.visible_child_name);
-        catalog_view.set_narrow (false);
+        update_content_header ();
+        home_view?.set_narrow (false);
+        catalog_view?.set_narrow (false);
         if (genres_view != null) {
             genres_view.set_narrow (false);
         }
@@ -1865,6 +1870,9 @@ public class Kitsune.Window : Adw.ApplicationWindow {
 
     [GtkCallback]
     private void on_filter_clicked () {
+        if (catalog_view == null) {
+            return;
+        }
         if (filter_dialog == null) {
             filter_dialog = new FilterDialog ();
             filter_dialog.filters_changed.connect (apply_catalog_filters);

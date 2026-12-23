@@ -2,16 +2,14 @@
 
 namespace Kitsune {
     public class NavbarRegistry : Object {
-        public const string[] ALL_TAB_IDS = { "catalog", "genres", "franchises", "tags" };
+        public const string[] ALL_TAB_IDS = { "catalog", "genres", "franchises", "tags", "home" };
 
-        private const string[] LABELS = {
-            N_("Catalog"), N_("Genres"), N_("Franchises"), N_("Favorites and Tags")
-        };
         private const string[] ICONS = {
             "net.armatik.Kitsune.view-grid-symbolic",
             "net.armatik.Kitsune.genres-symbolic",
             "net.armatik.Kitsune.franchises-symbolic",
-            "net.armatik.Kitsune.starred-symbolic"
+            "net.armatik.Kitsune.starred-symbolic",
+            "net.armatik.Kitsune.home-symbolic"
         };
 
         public static string[] parse_order (string raw) {
@@ -90,7 +88,13 @@ namespace Kitsune {
         }
 
         public static string label_for (string id) {
-            return _(LABELS[index_for (id)]) ?? _("Catalog");
+            switch (id) {
+                case "home": return C_("navigation", "Home");
+                case "genres": return _("Genres");
+                case "franchises": return _("Franchises");
+                case "tags": return _("Favorites and Tags");
+                default: return _("Catalog");
+            }
         }
 
         public static string icon_for (string id) {

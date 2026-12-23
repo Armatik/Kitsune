@@ -46,7 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from test_slice_smoke import COMMENTS_PATH, EMPTY_COMMENTS, X11, wait_for
+from test_slice_smoke import COMMENTS_PATH, EMPTY_COMMENTS, X11, use_catalog_navigation, wait_for
 
 HERE = Path(__file__).resolve().parent
 HELPER = HERE / "platform" / "secret_service_helper.py"
@@ -414,6 +414,7 @@ def launch_app(binary, home, base_url, bus_address, narrow):
         env["KITSUNE_WINDOW_WIDTH"] = "480"
     else:
         env.pop("KITSUNE_WINDOW_WIDTH", None)
+    use_catalog_navigation(env)
     return subprocess.Popen([binary], env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True)
 
@@ -752,7 +753,7 @@ def scenario_narrow(binary, fixture_dir, x11, root):
             banner = (width // 2, height - 35)
             toast_close = (width - 68, height - 52)
             catalog_tab = (int(width * 0.25), height - 35)
-            card = (width // 2, 200)
+            card = (width // 4, 200)
             fav = (width - 166, 28)
             back = (27, 27)
             otp_buttons = [(width // 2, 469), (width // 2, 522)]
