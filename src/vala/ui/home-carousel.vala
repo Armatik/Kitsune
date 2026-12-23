@@ -66,8 +66,12 @@ namespace Kitsune {
             }
             float w = get_width ();
             float h = get_height ();
-            // Extend the texture and shade beyond the same rounded clip at fractional scales.
+            // Composite the artwork and shade before applying the slide mask. Both
+            // layers extend past the edge even when a pixel spans the clip.
             const float BLEED = 2;
+            var bounds = Graphene.Rect ().init (-BLEED, -BLEED, w + 2 * BLEED, h + 2 * BLEED);
+            snapshot.push_blend (Gsk.BlendMode.DEFAULT);
+            snapshot.push_clip (bounds);
             if (kind == "platforms") {
                 float height = (w / 2.25f).clamp (h * 0.83f, h * 1.12f);
                 float y = (h - height) / 2;
@@ -83,6 +87,35 @@ namespace Kitsune {
                 float x = -BLEED + (w + 2 * BLEED - picture.width * scale) * (kind == "catalog" ? 0.78f : 0.5f);
                 snapshot.append_texture (picture, Graphene.Rect ().init (
                     x, (h - picture.height * scale) / 2, picture.width * scale, picture.height * scale));
+            }
+            snapshot.pop ();
+            snapshot.pop ();
+            append_shade (snapshot, bounds, w, h);
+            snapshot.pop ();
+        }
+
+        private void append_shade (Gtk.Snapshot snapshot, Graphene.Rect bounds, float w, float h) {
+            var transparent = Gdk.RGBA ();
+            if (kind == "release") {
+                Gsk.ColorStop[] shade = {
+                    { 0, Gdk.RGBA () { red = 10 / 255f, green = 9 / 255f, blue = 16 / 255f, alpha = 0.96f } },
+                    { 0.6f, Gdk.RGBA () { red = 15 / 255f, green = 9 / 255f, blue = 9 / 255f, alpha = 0.42f } },
+                    { 1, transparent }
+                };
+                snapshot.append_linear_gradient (bounds, Graphene.Point ().init (0, h),
+                    Graphene.Point ().init (0, 0), shade);
+            } else {
+                bool catalog = kind == "catalog";
+                var base_color = Gdk.RGBA ();
+                base_color.parse (catalog ? "#ffedd5" : "#111932");
+                var middle = base_color;
+                middle.alpha = catalog ? 0.93f : 0.75f;
+                Gsk.ColorStop[] shade = {
+                    { 0, base_color }, { catalog ? 0.4f : 0.38f, middle },
+                    { catalog ? 0.76f : 0.52f, transparent }, { 1, transparent }
+                };
+                snapshot.append_linear_gradient (bounds, Graphene.Point ().init (0, 0),
+                    Graphene.Point ().init (w, 0), shade);
             }
         }
     }
@@ -109,17 +142,7 @@ namespace Kitsune {
 
         private const string CSS = """
             .home-slide { background: #111932; color: white; }
-            .home-slide .shade {
-                min-width: 4px; min-height: 4px; margin: -2px;
-                background: linear-gradient(to top, rgba(10,9,16,0.96), rgba(15,9,9,0.42) 60%, transparent);
-            }
             .home-slide.catalog { background: #ffedd5; color: #251f2b; }
-            .home-slide.catalog .shade {
-                background: linear-gradient(to right, #ffedd5, rgba(255,237,213,0.93) 40%, transparent 76%);
-            }
-            .home-slide.platforms .shade {
-                background: linear-gradient(to right, #111932, rgba(17,25,50,0.75) 38%, transparent 52%);
-            }
             .home-slide .slide-title { font-size: 1.85em; font-weight: 800; }
             .compact-home .slide-title { font-size: 1.3em; }
             .compact-home .slide-heading { font-size: 1.1em; }
@@ -301,9 +324,6 @@ namespace Kitsune {
             string kind = item == platforms ? "platforms" : item == catalog ? "catalog" : "release";
             frame.add_css_class (kind);
             frame.child = new HomeArtwork (loader, item.image, kind, cancel);
-            frame.add_overlay (new Gtk.Box (Gtk.Orientation.VERTICAL, 0) {
-                css_classes = { "shade" }, can_target = false
-            });
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { homogeneous = true };
             var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) {
                 valign = kind == "release" ? Gtk.Align.END : Gtk.Align.CENTER,

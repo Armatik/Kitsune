@@ -118,23 +118,27 @@ namespace Kitsune {
             columns = video ? 4 : 6;
             min_width = video ? 218 : 128;
             var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            header.append (new Gtk.Label (title) {
+            var heading = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) {
+                hexpand = true, valign = Gtk.Align.CENTER
+            };
+            heading.append (new Gtk.Label (title) {
                 css_classes = {"title-2"}, hexpand = true, xalign = 0, wrap = true
             });
+            caption = new Gtk.Label (null) { xalign = 0, css_classes = {"dim-label"},
+                visible = false, ellipsize = Pango.EllipsizeMode.END };
+            heading.append (caption);
+            header.append (heading);
             prev = new Gtk.Button.from_icon_name ("go-previous-symbolic") {
-                css_classes = {"flat","circular"}, tooltip_text = _("Previous")
+                valign = Gtk.Align.CENTER, css_classes = {"flat","circular"}, tooltip_text = _("Previous")
             };
             next = new Gtk.Button.from_icon_name ("go-next-symbolic") {
-                css_classes = {"flat","circular"}, tooltip_text = _("Next")
+                valign = Gtk.Align.CENTER, css_classes = {"flat","circular"}, tooltip_text = _("Next")
             };
             prev.clicked.connect (move);
             next.clicked.connect (move);
             header.append (prev);
             header.append (next);
             append (header);
-            caption = new Gtk.Label (null) { xalign = 0, css_classes = {"dim-label"},
-                visible = false, ellipsize = Pango.EllipsizeMode.END };
-            append (caption);
             strip = new Gtk.Box (Gtk.Orientation.HORIZONTAL, SPACING) {
                 margin_top = GUTTER, margin_start = GUTTER, margin_end = GUTTER, margin_bottom = 4
             };

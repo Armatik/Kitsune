@@ -93,11 +93,9 @@ private void capture (Gtk.Widget window, string name, float scale = 1) {
         node = snapshot.to_node ();
         return node != null;
     }));
-    var renderer = new Gsk.CairoRenderer ();
-    assert (renderer.realize_for_display (Gdk.Display.get_default ()));
+    var renderer = window.get_native ().get_renderer ();
     var texture = renderer.render_texture (node, null);
     assert (texture.save_to_png (Path.build_filename (Environment.get_variable ("KITSUNE_HOME_FIXTURES"),name)));
-    renderer.unrealize ();
 }
 
 private void capture_schedule (Adw.ApplicationWindow window, string name) {
@@ -122,6 +120,14 @@ private void assert_shelf_layout (Gtk.Widget view) {
     Graphene.Rect bounds;
     assert (detail.compute_bounds (scroll, out bounds));
     assert (bounds.origin.y + bounds.size.height <= scroll.get_height ());
+    var heading = widget_for (view, "You might like").get_parent ();
+    var subtitle = heading.get_last_child ();
+    assert (subtitle.visible && subtitle.compute_bounds (heading, out bounds));
+    assert (bounds.origin.y <= heading.get_first_child ().get_height () + 2);
+    for (var arrow = heading.get_next_sibling (); arrow != null; arrow = arrow.get_next_sibling ()) {
+        assert (arrow.visible && arrow.compute_bounds (heading, out bounds));
+        assert ((bounds.origin.y * 2 + bounds.size.height - heading.get_height ()).abs () <= 1);
+    }
     var title = widget_for (view, "Short");
     assert (title.get_next_sibling () == widget_for (view, "2018"));
     assert (title.get_parent ().get_type () == typeof (Gtk.Box));
@@ -155,8 +161,8 @@ private void home_view () {
             var scroll = widget_for (app, _("New episodes")).get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
             scroll.vadjustment.value = scroll.vadjustment.upper;
             capture (app, "shelves.png");
-            var videos = widget_for (app, _("Videos from the AniLiberty team")).get_parent ().get_parent ();
-            var rail = videos.get_last_child ().get_first_child () as Gtk.ScrolledWindow;
+            var heading = widget_for (app, _("Videos from the AniLiberty team")).get_parent ();
+            var rail = heading.get_parent ().get_next_sibling ().get_first_child () as Gtk.ScrolledWindow;
             var video = ((Gtk.Viewport) rail.child).child.get_first_child ();
             video.set_state_flags (Gtk.StateFlags.PRELIGHT, false);
             capture (app, "hover.png");
