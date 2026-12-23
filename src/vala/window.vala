@@ -814,7 +814,10 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             valign = Gtk.Align.CENTER
         };
         box.append (new Gtk.Image.from_icon_name (icon_name));
-        box.append (new Gtk.Label (title) { css_classes = { "caption" } });
+        box.append (new Gtk.Label (title) {
+            css_classes = { "caption" }, wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR,
+            lines = 2, ellipsize = Pango.EllipsizeMode.END, justify = Gtk.Justification.CENTER
+        });
         return new Gtk.Button () {
             css_classes = { "flat", "sheet-grid-item" },
             child = box
@@ -834,7 +837,7 @@ public class Kitsune.Window : Adw.ApplicationWindow {
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { halign = Gtk.Align.CENTER };
             box.append (new Gtk.Image.from_icon_name (NavbarRegistry.icon_for (tab_id)));
             box.append (new Gtk.Label (tab_id == "tags" ? _("Favorites") : NavbarRegistry.label_for (tab_id)) {
-                css_classes = { "caption" }
+                css_classes = { "caption" }, ellipsize = Pango.EllipsizeMode.END
             });
             button.child = box;
             button.set_data<string> ("kitsune-tab", tab_id);
