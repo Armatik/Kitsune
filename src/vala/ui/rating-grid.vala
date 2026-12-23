@@ -20,7 +20,7 @@ internal class Kitsune.RatingGrid : Gtk.Grid {
                 tooltip_text = _("Rate %d").printf (score),
                 accessible_role = Gtk.AccessibleRole.RADIO
             };
-            button.add_css_class ("desktop-rating-score");
+            button.add_css_class ("rating-score");
             if (first == null) {
                 first = button;
             } else {

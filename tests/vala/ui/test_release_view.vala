@@ -1274,11 +1274,10 @@ private void test_rating_editor_follows_narrow_window () {
             assert (window.visible_dialog == dialog);
             assert (find_poster (view).visible == (width == 600));
             assert (dialog.presentation_mode == Adw.DialogPresentationMode.BOTTOM_SHEET);
-            assert (find_button_by_tooltip (dialog, "Do not rate") != null);
+            assert (has_label (dialog, "Do not rate"));
             assert (!has_label (dialog, "With the same rating"));
             assert (find_descendant (dialog, typeof (Adw.NavigationSplitView)) == null);
-            var carousel = find_descendant (dialog, typeof (Adw.Carousel)) as Adw.Carousel;
-            assert (carousel != null && spin_until (() => Math.fabs (carousel.position - 8) < 0.01));
+            assert (((Gtk.ToggleButton) find_button_by_tooltip (dialog, "Rate 8")).active);
         }
         settings.gtk_xft_dpi = 120 * 1024;
         window.set_default_size (551, 700);

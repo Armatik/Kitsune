@@ -389,7 +389,6 @@ public class Kitsune.OwnRatingControl : Gtk.Box {
         connect_editor (this, editor);
         dialog.child = editor;
         editor.configure_dialog (dialog);
-        // Focusing the first carousel page or score would change the preview.
         dialog.set_focus (editor.initial_focus ());
     }
 
