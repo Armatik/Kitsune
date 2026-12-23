@@ -4,6 +4,7 @@ namespace Kitsune {
     public class HomeEntry : Object {
         public Release release;
         public double published;
+        public double duration;
         public double expected;
         public bool complete;
     }
@@ -36,20 +37,23 @@ namespace Kitsune {
             return root.get_array ();
         }
 
-        private static Release decode_release (Json.Node? node) throws ApiError {
+        private static Release decode_release (Json.Node? node, bool latest_only = false) throws ApiError {
             try {
                 var object = JsonUtils.require_object (node);
                 var release = new Release.from_json (node);
                 if (release.id <= 0 || release.name.main.strip () == "") {
                     throw new ApiError.DECODE ("Missing home release details");
                 }
-                // /latest supplies only the latest episode. Never infer its number from the season total.
-                var latest = JsonUtils.object_member (object, "latest_episode");
-                if (latest != null && release.episodes.length == 0) {
-                    var episode = new Episode.from_json (JsonUtils.node_from_object (latest));
-                    if (episode.ordinal > 0) {
-                        release.episodes = { episode };
+                if (latest_only) {
+                    var latest = JsonUtils.object_member (object, "latest_episode");
+                    Episode? episode = latest != null ? new Episode.from_json (JsonUtils.node_from_object (latest)) : null;
+                    if (episode == null || episode.ordinal <= 0) {
+                        episode = null;
+                        foreach (var candidate in release.episodes) {
+                            if (candidate.ordinal > (episode == null ? 0 : episode.ordinal)) episode = candidate;
+                        }
                     }
+                    release.episodes = episode == null ? new Episode[0] : new Episode[] { episode };
                 }
                 return release;
             } catch (CoreError error) {
@@ -57,10 +61,10 @@ namespace Kitsune {
             }
         }
 
-        internal static Release[] releases (Json.Node root) throws ApiError {
+        internal static Release[] releases (Json.Node root, bool latest_only = false) throws ApiError {
             Release[] result = {};
             foreach (var node in items (root).get_elements ()) {
-                result += decode_release (node);
+                result += decode_release (node, latest_only);
             }
             return result;
         }
@@ -77,6 +81,7 @@ namespace Kitsune {
                 result += new HomeEntry () {
                     release = decode_release (object.get_member ("release")),
                     published = episode == null ? 0 : JsonUtils.double_member (episode, "ordinal"),
+                    duration = episode == null ? 0 : JsonUtils.double_member (episode, "duration"),
                     expected = JsonUtils.double_member (object, "next_release_episode_number"),
                     complete = JsonUtils.bool_member (object, "full_season_is_released")
                 };

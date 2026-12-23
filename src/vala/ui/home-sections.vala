@@ -269,6 +269,7 @@ namespace Kitsune {
         private Adw.ToggleGroup days;
         private Adw.Dialog? dialog;
         private Gtk.Box? full;
+        private HomeRow[] entries = {};
 
         internal HomeAgenda (ImageLoader loader) {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 10, hexpand: false);
@@ -320,13 +321,14 @@ namespace Kitsune {
             swipe.set_steps (schedule != null && days.active > 0, schedule != null && days.active < 2);
             if (schedule == null) {
                 if (dialog != null) dialog.close ();
+                entries = {};
                 all.visible = false;
                 fill (preview, {}, 0, _("No schedule available"));
                 return;
             }
-            var entries = days.active == 0 ? profile.rank (schedule.yesterday) :
+            entries = days.active == 0 ? profile.rank (schedule.yesterday) :
                 days.active == 2 ? profile.rank (schedule.tomorrow) : profile.rank (schedule.today);
-            all.visible = entries.length > 3;
+            all.visible = entries.length > 0;
             all.label = _("All %d").printf (entries.length) + "  ›";
             fill (preview, entries, 3, _("No releases scheduled"));
             if (full != null) fill (full, entries, entries.length, _("No releases scheduled"));
@@ -347,7 +349,7 @@ namespace Kitsune {
                 var entry = row.entry;
                 var r = entry.release;
                 var button = new HomeButton (loader, r, r.poster_preview, true);
-                button.ordinal = entry.published;
+                button.ordinal = row.playable ? entry.published : 0;
                 var content = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { height_request = 78 };
                 button.art.width_request = 78;
                 content.append (button.art);
@@ -364,7 +366,7 @@ namespace Kitsune {
                 text.append (new Gtk.Label (status) { xalign = 0, css_classes = {"caption","dim-label"},
                     ellipsize = Pango.EllipsizeMode.END, max_width_chars = 1 });
                 content.append (text);
-                if (entry.published > 0) content.append (new Gtk.Image.from_icon_name ("media-playback-start-symbolic"));
+                if (row.playable) content.append (new Gtk.Image.from_icon_name ("media-playback-start-symbolic"));
                 content.margin_end = 12;
                 button.child = content;
                 button.caption = (Gtk.Label) text.get_first_child ();
@@ -403,8 +405,7 @@ namespace Kitsune {
             content.append (button.art);
             var text = new Gtk.Box (Gtk.Orientation.VERTICAL, 5) { hexpand = true, valign = Gtk.Align.CENTER };
             text.append (line (release.name.main, "heading"));
-            bool playable = entry.published > 0 && row.position >= 0;
-            if (!playable) text.append (line (episode_status (entry), "accent"));
+            if (!row.playable) text.append (line (episode_status (entry), "accent"));
             string[] meta = {};
             if (release.year > 0) meta += release.year.to_string ();
             if (release.type != "") meta += release.type;
@@ -430,7 +431,7 @@ namespace Kitsune {
                 css_classes = {"card"}, overflow = Gtk.Overflow.HIDDEN
             };
             panel.append (button);
-            if (playable) {
+            if (row.playable) {
                 var play = new QuickPlayButton (entry.published,
                     row.position > 0 ? QuickPlayKind.CONTINUE : QuickPlayKind.NEW_EPISODE);
                 play.margin_start = play.margin_end = play.margin_bottom = 12;
@@ -469,7 +470,7 @@ namespace Kitsune {
             toolbar.content = new Gtk.ScrolledWindow () { child = full, hscrollbar_policy = Gtk.PolicyType.NEVER };
             dialog.child = toolbar;
             dialog.closed.connect (on_closed);
-            render ();
+            fill (full, entries, entries.length, _("No releases scheduled"));
             dialog.present (this);
         }
 

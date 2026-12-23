@@ -8,6 +8,10 @@ namespace Kitsune {
         internal int score;
         internal double position;
 
+        internal bool playable {
+            get { return entry.published > 0 && !WatchPositions.is_completed (position, entry.duration); }
+        }
+
         internal static int compare (HomeRow a, HomeRow b) {
             if (a.rank != b.rank) return a.rank - b.rank;
             if (a.score != b.score) return b.score - a.score;

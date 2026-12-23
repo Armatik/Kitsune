@@ -74,7 +74,7 @@ private class HomeFixture : Object {
                 {"release":{"id":3,"name":{"main":"A"}}},{"release":{"id":4,"name":{"main":"C"},"year":2024,
                 "rating":{"average":9.2,"votes":5,"distribution":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":4,"10":1}},
                 "genres":[{"name":"Drama"}]},
-                "published_release_episode":{"ordinal":7}},
+                "published_release_episode":{"ordinal":7,"duration":600}},
                 {"release":{"id":5,"name":{"main":"D"}}}],"tomorrow":[]}""";
         } else if (path == "/anime/releases/latest") body = "[" + release + "]";
         else if (path == "/anime/releases/42") body = release;
@@ -284,14 +284,16 @@ private void home_view () {
             assert (wait_for (() => scheduled && window.visible_dialog == null));
             ((Gtk.Button) widget_for (view,"Episode 1")).clicked ();
             assert (wait_for (() => played));
-            assert (library.mark_completed (4, 7, "e7"));
+            assert (library.save_position (4, 7, 540, "e7"));
             assert (wait_for (() => widget_for (view, "All 4  ›") != null));
             ((Gtk.Button) widget_for (view, "home-schedule-all")).clicked ();
             assert (wait_for (() => window.visible_dialog != null &&
                 widget_for (window.visible_dialog, "Episode 7") != null));
             assert (widget_for (window.visible_dialog, "New episode 7") == null);
-            window.visible_dialog.close ();
-            assert (wait_for (() => window.visible_dialog == null));
+            assert (library.mark_completed (4, 7, "e7"));
+            var schedule = window.visible_dialog;
+            schedule.close ();
+            assert (wait_for (() => window.visible_dialog == null && !schedule.get_mapped ()));
             assert (window.get_width () == 320);
             view.set_narrow (false);
             window.set_default_size (1000,720);
@@ -312,6 +314,9 @@ private void home_view () {
             library.rating_history.record (rated, 10);
             assert (wait_for (() => widget_for (view, "C") != null && widget_for (view, "B") == null));
             assert (widget_for (view, "A") != null && widget_for (view, "D") != null);
+            opened = false;
+            ((Gtk.Button) widget_for (view, "C").get_ancestor (typeof (Gtk.Button))).clicked ();
+            assert (opened);
             assert (library.set_membership ("abandoned",42,true));
             assert (wait_for (() => widget_for (view,"Getting started") != null));
             window.destroy ();

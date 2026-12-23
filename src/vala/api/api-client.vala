@@ -123,7 +123,7 @@ namespace Kitsune {
         }
 
         public async Release[] get_home_latest (GLib.Object? cancellable = null) throws ApiError {
-            return HomeFeed.releases (yield read_home ("/anime/releases/latest?limit=12", cancellable));
+            return HomeFeed.releases (yield read_home ("/anime/releases/latest?limit=12", cancellable), true);
         }
 
         public async GLib.List<ProjectMember> get_project_members (GLib.Object? cancellable = null) throws ApiError {

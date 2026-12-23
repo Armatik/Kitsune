@@ -18,14 +18,15 @@ private class FeedFixture : Object {
             case "/anime/schedule/now":
                 if (!broken) {
                     body = """{"yesterday":[],"today":[{"release":{"id":21,"name":{"main":"Today"}},
-                        "published_release_episode":{"ordinal":5.5},"full_season_is_released":true}],
+                        "published_release_episode":{"ordinal":5.5,"duration":600},"full_season_is_released":true}],
                         "tomorrow":[{"release":{"id":22,"name":{"main":"Tomorrow"}},
                         "next_release_episode_number":7}]}""";
                 }
                 break;
             case "/anime/releases/latest":
                 body = """[{"id":21,"name":{"main":"Today"},"episodes_total":12,
-                    "latest_episode":{"id":"e","ordinal":5.5}}]""";
+                    "episodes":[{"id":"first","ordinal":1}],"latest_episode":{"id":"e","ordinal":5.5}},
+                    {"id":22,"name":{"main":"Fallback"},"episodes":[{"ordinal":1},{"ordinal":3},{"ordinal":2}]}]""";
                 break;
             case "/anime/releases/recommended":
                 if ((message.get_uri ().get_query () ?? "").contains ("release_id")) {
@@ -68,7 +69,9 @@ private async void check_feed () throws Error {
     assert (schedule.today[0].complete && schedule.today[0].expected == 0);
     assert (schedule.tomorrow[0].published == 0 && schedule.tomorrow[0].expected == 7);
     var latest = yield client.get_home_latest ();
-    assert (latest.length == 1 && latest[0].episodes_total == 12);
+    assert (schedule.today[0].duration == 600);
+    assert (latest.length == 2 && latest[0].episodes_total == 12);
+    assert (latest[1].episodes.length == 1 && latest[1].episodes[0].ordinal == 3);
     assert (latest[0].episodes.length == 1 && latest[0].episodes[0].ordinal == 5.5);
     var recommendations = yield client.get_home_recommendations (21);
     assert (recommendations.length == 1 && recommendations[0].id == 1);
