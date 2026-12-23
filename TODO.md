@@ -1,5 +1,25 @@
 # TODO
 
+## Adaptive home page
+
+- [ ] Keep Catalog accessible and respect saved desktop and mobile tab preferences.
+- [ ] Rank each day from `/anime/schedule/now` locally. Use Favorites first,
+  then Watching, Watched, On hold, Dropped, Planned and uncategorized.
+  Use the highest matching group once per release. Within each group sort by
+  personal score descending (unrated last), then localized title and release ID.
+  Preview the first three and open the same ordered list for the entire day.
+  Keep the list stable while scrolling and refresh it when the library changes.
+- [ ] Show the most recently interrupted episode first. Otherwise offer a newly
+  published episode if the viewer was caught up, then the next unwatched episode
+  of a started title. Never skip a gap or auto-resume dropped titles. Use cached
+  local progress before network responses and keep the hero height stable.
+- [ ] Without a playback candidate, offer a suitable title from
+  `/media/promotions` using its release ID. Respect content filters, skip ads
+  and keep external links separate. Fall back to the Kitsune icon and a catalog
+  action. Keep team notices dismissible by ID and channel links near videos.
+- [ ] Add new episodes, team videos from `/media/videos` under “Видео от команды
+  Aniliberty” and `/anime/releases/recommended` with an optional release ID.
+
 ## Kitsune website
 
 - [ ] Once the Kitsune site is live, set the About dialog website and support URL to its homepage and support page. Keep the community chat available in Details.
