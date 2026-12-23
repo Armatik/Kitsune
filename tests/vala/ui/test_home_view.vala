@@ -178,6 +178,13 @@ private void home_view () {
             capture (app, "fractional.png", 5.0f / 3);
             next.clicked ();
             capture (app,"devices.png");
+            app.set_default_size (360, 720);
+            capture (app, "devices-small.png");
+            app.set_default_size (720, 840);
+            capture (app, "devices-wide.png");
+            app.set_default_size (1540, 900);
+            capture (app, "devices-desktop.png");
+            app.set_default_size (390, 844);
             next.clicked ();
             capture (app,"catalog.png");
             app.set_default_size (320,640);
@@ -261,6 +268,11 @@ private void test_carousel () {
     carousel.play.connect ((id, ordinal) => { played = id == 17 && ordinal == 3; });
     ((Gtk.Button) widget_for (carousel, "Play")).clicked ();
     assert (played);
+    var website = widget_for (carousel, "Visit website") as Gtk.Button;
+    carousel.set_narrow (true);
+    assert (widget_for (website, "Website") != null);
+    carousel.set_narrow (false);
+    assert (widget_for (website.child, "Visit website") != null);
     ((Gtk.Button) widget_for (carousel, "Next slide")).clicked ();
     ((Gtk.Button) widget_for (carousel, "Hide banner")).clicked ();
     assert (prefs.get_boolean ("home-hide-platforms") && !prefs.get_boolean ("home-hide-catalog"));

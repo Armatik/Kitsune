@@ -73,15 +73,7 @@ namespace Kitsune {
             snapshot.push_blend (Gsk.BlendMode.DEFAULT);
             snapshot.push_clip (bounds);
             if (kind == "platforms") {
-                float height = (w / 2.25f).clamp (h * 0.83f, h * 1.12f);
-                float y = (h - height) / 2;
-                snapshot.append_texture (picture, Graphene.Rect ().init (0, y, w, height));
-                if (laptop != null && phone != null) {
-                    snapshot.append_texture (laptop, Graphene.Rect ().init (
-                        w * 0.52f, y + height * 0.36f, w * 0.276f, height * 0.392f));
-                    snapshot.append_texture (phone, Graphene.Rect ().init (
-                        w * 0.823f, y + height * 0.437f, w * 0.069f, height * 0.365f));
-                }
+                draw_devices (snapshot, bounds);
             } else {
                 float scale = float.max ((w + 2 * BLEED) / picture.width, (h + 2 * BLEED) / picture.height);
                 float x = -BLEED + (w + 2 * BLEED - picture.width * scale) * (kind == "catalog" ? 0.78f : 0.5f);
@@ -92,6 +84,48 @@ namespace Kitsune {
             snapshot.pop ();
             append_shade (snapshot, bounds, w, h);
             snapshot.pop ();
+        }
+
+        private void draw_devices (Gtk.Snapshot snapshot, Graphene.Rect bounds) {
+            float ratio = (float) picture.width / picture.height;
+            // Limit cropping at both extremes so the text clears the laptop
+            // and the keyboard remains visible on wide screens.
+            float natural_width = bounds.size.height * ratio;
+            float width = float.min (bounds.size.width * 1.08f, natural_width);
+            width = float.max (width, float.min (bounds.size.width, natural_width * 1.12f));
+            float height = width / ratio;
+            float extra = float.max (0, bounds.size.height - height);
+            float x = bounds.origin.x + bounds.size.width - width;
+            float y = bounds.origin.y + (bounds.size.height - height) / 2;
+
+            // Keep the devices and both screen inserts at a single scale. On
+            // narrow cards only extend the sky and the table beyond the devices.
+            if (extra > 0) {
+                const float SKY = 0.30f;
+                const float TABLE = 0.09f;
+                y = bounds.origin.y + extra * SKY / (SKY + TABLE);
+                float stretched = height + extra / (SKY + TABLE);
+                float top = y + height * SKY;
+                float bottom = y + height * (1 - TABLE);
+                float end = bounds.origin.y + bounds.size.height;
+                snapshot.push_clip (Graphene.Rect ().init (x, bounds.origin.y, width, top - bounds.origin.y + 1));
+                snapshot.append_texture (picture, Graphene.Rect ().init (x, bounds.origin.y, width, stretched));
+                snapshot.pop ();
+                snapshot.push_clip (Graphene.Rect ().init (x, bottom - 1, width, end - bottom + 1));
+                snapshot.append_texture (picture, Graphene.Rect ().init (x, end - stretched, width, stretched));
+                snapshot.pop ();
+                snapshot.push_clip (Graphene.Rect ().init (x, top, width, bottom - top));
+            }
+            snapshot.save ();
+            snapshot.translate (Graphene.Point ().init (x, y));
+            snapshot.scale (width, height);
+            snapshot.append_texture (picture, Graphene.Rect ().init (0, 0, 1, 1));
+            if (laptop != null && phone != null) {
+                snapshot.append_texture (laptop, Graphene.Rect ().init (0.52f, 0.36f, 0.276f, 0.392f));
+                snapshot.append_texture (phone, Graphene.Rect ().init (0.823f, 0.437f, 0.069f, 0.365f));
+            }
+            snapshot.restore ();
+            if (extra > 0) snapshot.pop ();
         }
 
         private void append_shade (Gtk.Snapshot snapshot, Graphene.Rect bounds, float w, float h) {
@@ -111,7 +145,8 @@ namespace Kitsune {
                 var middle = base_color;
                 middle.alpha = catalog ? 0.93f : 0.75f;
                 Gsk.ColorStop[] shade = {
-                    { 0, base_color }, { catalog ? 0.4f : 0.38f, middle },
+                    { catalog ? 0 : 0.30f, base_color },
+                    { catalog ? 0.4f : 0.38f, middle },
                     { catalog ? 0.76f : 0.52f, transparent }, { 1, transparent }
                 };
                 snapshot.append_linear_gradient (bounds, Graphene.Point ().init (0, 0),
@@ -178,6 +213,7 @@ namespace Kitsune {
         private bool hovering;
         private bool compact;
         private Gtk.Label? catalog_label;
+        private Gtk.Label? platforms_label;
         private Gtk.EventControllerFocus focus_controller;
 
         public HomeCarousel (ImageLoader loader, GLib.Settings? settings) {
@@ -242,6 +278,7 @@ namespace Kitsune {
         public void set_narrow (bool narrow) {
             compact = narrow;
             if (catalog_label != null) catalog_label.label = narrow ? _("Catalog") : catalog.action;
+            if (platforms_label != null) platforms_label.label = narrow ? _("Website") : platforms.action;
             cards.height_request = narrow ? 210 : 286;
             strips.width_request = narrow ? 82 : 136;
             if (narrow) {
@@ -277,6 +314,7 @@ namespace Kitsune {
                 strips.remove (strips.get_first_child ());
             }
             catalog_label = null;
+            platforms_label = null;
             slides = {};
             foreach (var item in content) {
                 slides += item;
@@ -341,6 +379,9 @@ namespace Kitsune {
             if (item == catalog) {
                 catalog_label = label;
                 if (compact) label.label = _("Catalog");
+            } else if (item == platforms) {
+                platforms_label = label;
+                if (compact) label.label = _("Website");
             }
             var button = new Gtk.Button () {
                 css_classes = { "suggested-action", "pill", "slide-action" },

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kitsune\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 13:19+0300\n"
+"POT-Creation-Date: 2026-12-23 13:49+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -530,8 +530,8 @@ msgstr ""
 msgid "Main Menu"
 msgstr ""
 
-#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:221
-#: src/vala/ui/home-carousel.vala:265 src/vala/ui/home-carousel.vala:323
+#: src/kitsune/ui/window.blp:125 src/vala/ui/home-carousel.vala:280
+#: src/vala/ui/home-carousel.vala:326 src/vala/ui/home-carousel.vala:381
 #: src/vala/ui/navbar-registry.vala:96
 msgid "Catalog"
 msgstr ""
@@ -1110,51 +1110,55 @@ msgstr ""
 msgid "Nothing matches the current filters"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:173
+#: src/vala/ui/home-carousel.vala:232
 msgid "Other platforms"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:174
+#: src/vala/ui/home-carousel.vala:233
 msgid "Kitsune for desktop and mobile"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:175
+#: src/vala/ui/home-carousel.vala:234
 msgid "Linux, Android and macOS"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:176
+#: src/vala/ui/home-carousel.vala:235
 msgid "Visit website"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:177
+#: src/vala/ui/home-carousel.vala:236
 msgid "Find your anime in Kitsune"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:178
+#: src/vala/ui/home-carousel.vala:237
 msgid "Open catalog"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:187
+#: src/vala/ui/home-carousel.vala:246
 msgid "Previous slide"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:191
+#: src/vala/ui/home-carousel.vala:250
 msgid "Next slide"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:265
+#: src/vala/ui/home-carousel.vala:281 src/vala/ui/home-carousel.vala:384
+msgid "Website"
+msgstr ""
+
+#: src/vala/ui/home-carousel.vala:326
 msgid "Getting started"
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:267
+#: src/vala/ui/home-carousel.vala:328
 msgid "Start watching to continue here later."
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:268
+#: src/vala/ui/home-carousel.vala:329
 msgid "Choose a genre or search by title."
 msgstr ""
 
-#: src/vala/ui/home-carousel.vala:356
+#: src/vala/ui/home-carousel.vala:417
 msgid "Hide banner"
 msgstr ""
 
@@ -1170,7 +1174,7 @@ msgstr ""
 msgid "Return to title"
 msgstr ""
 
-#: src/vala/ui/home-library.vala:147 src/vala/ui/home-sections.vala:343
+#: src/vala/ui/home-library.vala:147 src/vala/ui/home-sections.vala:347
 #: src/vala/ui/home-view.vala:304 src/vala/ui/episode-preview-card.vala:227
 #: src/vala/ui/player-view.vala:307 src/vala/ui/quick-play-button.vala:28
 #, c-format
@@ -1183,57 +1187,57 @@ msgstr ""
 msgid "Remaining: %d min"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:125
+#: src/vala/ui/home-sections.vala:132
 msgid "Previous"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:128
+#: src/vala/ui/home-sections.vala:135
 msgid "Next"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:255 src/vala/ui/home-sections.vala:423
+#: src/vala/ui/home-sections.vala:259 src/vala/ui/home-sections.vala:427
 msgid "Schedule"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:263
+#: src/vala/ui/home-sections.vala:267
 msgid "Yesterday"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:264
+#: src/vala/ui/home-sections.vala:268
 msgid "Today"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:265
+#: src/vala/ui/home-sections.vala:269
 msgid "Tomorrow"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:289
+#: src/vala/ui/home-sections.vala:293
 msgid "No schedule available"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:295
+#: src/vala/ui/home-sections.vala:299
 #, c-format
 msgid "All %d"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:296 src/vala/ui/home-sections.vala:297
+#: src/vala/ui/home-sections.vala:300 src/vala/ui/home-sections.vala:301
 msgid "No releases scheduled"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:344
+#: src/vala/ui/home-sections.vala:348
 msgid "Full season"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:345
+#: src/vala/ui/home-sections.vala:349
 #, c-format
 msgid "Waiting for episode %s"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:346
+#: src/vala/ui/home-sections.vala:350
 msgid "Coming soon"
 msgstr ""
 
-#: src/vala/ui/home-sections.vala:377 src/vala/ui/release-view.vala:1058
+#: src/vala/ui/home-sections.vala:381 src/vala/ui/release-view.vala:1058
 #: src/vala/ui/release-view.vala:1175
 #, c-format
 msgid "%d episode"
